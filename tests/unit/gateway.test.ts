@@ -1,19 +1,32 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { GatewayIdentity } from '../../src/gateway/auth';
-import { verifyCredential } from '../../src/gateway/auth';
+import { Bytes, Credential, JSON2Bytes } from '@kernel';
+import { sessionOf } from '../../src/gateway/auth';
 import type { ClientCallRequest } from '../../src/gateway/protocol';
 import { withCredential } from '../../src/gateway/request';
 
-const identity: GatewayIdentity = { uid: 'alice', token: 'not-checked' };
+const identity = Credential.create('alice', 'session-token');
 
-test('握手校验当前一律放行，uid 和 token 都保留', () => {
-  const result = verifyCredential('alice', 'not-checked');
-  assert.equal(result.ok, true);
-  if (result.ok) {
-    assert.equal(result.identity.uid, 'alice');
-    assert.equal(result.identity.token, 'not-checked');
-  }
+test('sessionOf 解析 continue 的会话', () => {
+  const session = sessionOf(
+    JSON2Bytes({ uid: 'alice', token: 't', guest: false }),
+  );
+  assert.deepEqual(session, { uid: 'alice', token: 't' });
+});
+
+test('sessionOf 也接受游客 uid 为空', () => {
+  const session = sessionOf(
+    JSON2Bytes({ uid: '', token: 'temp', guest: true }),
+  );
+  assert.deepEqual(session, { uid: '', token: 'temp' });
+});
+
+test('sessionOf 拒绝坏数据', () => {
+  assert.equal(sessionOf(Bytes.from('not json')), undefined);
+  assert.equal(
+    sessionOf(JSON2Bytes({ uid: 'alice' })),
+    undefined,
+  );
 });
 
 test('带身份的方法把 Credential 补到第一个参数', () => {
@@ -29,8 +42,7 @@ test('带身份的方法把 Credential 补到第一个参数', () => {
   for (const name of names) {
     const request = { name, args: [] } as unknown as ClientCallRequest;
     const filled = withCredential(request, identity);
-    // kernel 只拿到 uid，token 留在 gateway。
-    assert.deepEqual(filled.args[0], { uid: 'alice' }, `${name} 应注入 Credential`);
+    assert.equal(filled.args[0], identity, `${name} 应注入 Credential`);
     assert.equal(request.args.length, 0, `${name} 不应修改原请求`);
   }
 });

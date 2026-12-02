@@ -1,7 +1,7 @@
 import net from 'node:net';
 import fs from 'node:fs';
 import { IOEmitter } from '@utils/io-emitter';
-import { StoreCallResult, StoreNetFrame } from './store-utils';
+import { StoreNetFrame } from './store-utils';
 import { Kernel } from './kernel';
 
 /**
@@ -95,37 +95,37 @@ export class KernelServer {
   }
 
   private async dispatch(socket: net.Socket, line: string): Promise<void> {
-    try {
-      const frame = StoreNetFrame.fromWire(JSON.parse(line));
+    const frame = parseFrame(line);
+    if (frame === undefined) return;
 
-      if (frame.kind === 'hello') {
-        socket.write(
-          `${JSON.stringify(StoreNetFrame.toWire({ kind: 'hello' }))}\n`,
-        );
-        return;
-      }
-      if (frame.kind !== 'call') return;
-
-      // store 抛异常也要回一帧：不回的话对面会一直等下去。
-      let result: StoreCallResult;
-      try {
-        result = await this.kernel.invoke(frame.request);
-      } catch {
-        result = StoreCallResult.error('call failed');
-      }
-
-      // 必须带换行：对面按行扫描，少了这个分隔符会一直等下去。
+    if (frame.kind === 'hello') {
       socket.write(
-        `${JSON.stringify(
-          StoreNetFrame.toWire({
-            kind: 'return',
-            id: frame.id,
-            result,
-          }),
-        )}\n`,
+        `${JSON.stringify(StoreNetFrame.toWire({ kind: 'hello' }))}\n`,
       );
-    } catch {
       return;
     }
+    if (frame.kind !== 'call') return;
+
+    // invoke 自己会把 store 的异常收成 StoreCallResult，这里不用再包一层。
+    const result = await this.kernel.invoke(frame.request);
+
+    // 必须带换行：对面按行扫描，少了这个分隔符会一直等下去。
+    socket.write(
+      `${JSON.stringify(
+        StoreNetFrame.toWire({
+          kind: 'return',
+          id: frame.id,
+          result,
+        }),
+      )}\n`,
+    );
+  }
+}
+
+function parseFrame(line: string): StoreNetFrame | undefined {
+  try {
+    return StoreNetFrame.fromWire(JSON.parse(line));
+  } catch {
+    return undefined;
   }
 }

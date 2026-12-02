@@ -3,11 +3,10 @@ import { Registry } from './registry';
 import { StoreCallRequest, StoreCallResult, StoreResult } from './store-utils';
 
 /**
- * 内核：一个 registry + 一份并发排序，是 store 调用的唯一入口。
+ * 内核：一个 registry + 一条串行队列，是 store 调用的唯一入口。
  *
- * - commit：结构变更（挂载/卸载/热重载）先等在途 request 收尾再执行，彼此串行；
- * - request：普通请求，排在已登记的 commit 之后，并计入 activeRequests；
- * - invoke：外部发来的 store 调用，按方法名落到 master store。
+ * - commit：结构变更（挂载/卸载/热重载）按登记顺序串行执行；
+ * - invoke：外部 store 调用，不排队，直接落到 master store。
  *
  * 进程边界在 server.ts / client.ts，这里不区分调用来自本地还是另一个进程。
  */
@@ -15,33 +14,25 @@ export class Kernel {
   readonly registry: Registry;
   readonly logger = new IOEmitter();
 
-  private activeRequests = new Set<Promise<unknown>>();
   private tail: Promise<unknown> = Promise.resolve();
 
   constructor(registry: Registry) {
     this.registry = registry;
   }
 
-  // ----- 并发：commit 与之前发出的 request 互斥，之后的 request 排在 commit 后面
-
-  /** 原子提交：先等在途的 request 收尾，再执行 fn；多个 commit 也按序串行。 */
+  /** 结构变更串行执行；前面的 commit 失败不会卡住后面的。 */
   commit<T>(fn: () => T | Promise<T>): Promise<T> {
-    const inflight = [...this.activeRequests];
-    const run = this.tail.then(async () => {
-      await Promise.allSettled(inflight);
-      return fn();
-    });
-    this.tail = Promise.allSettled([run]).then(() => undefined);
+    const run = this.tail.then(() => fn());
+    this.tail = this.settle(run);
     return run;
   }
 
-  /** 普通请求：排在已登记的 commit 之后执行，并计入 activeRequests。 */
-  request<T>(fn: () => T | Promise<T>): Promise<T> {
-    const result = this.tail.then(() => fn());
-    this.activeRequests.add(result);
-    return result.finally(() => {
-      this.activeRequests.delete(result);
-    });
+  private async settle(run: Promise<unknown>): Promise<void> {
+    try {
+      await run;
+    } catch {
+      /* 失败不阻塞后续 commit */
+    }
   }
 
   // ----- 向内
@@ -49,13 +40,8 @@ export class Kernel {
   /**
    * 接受外部调用：按方法名索引 store，结果原样回帧。
    *
-   * 直接调用，不进 request：store 调用不再占用 commit 的互斥窗口，
-   * 非 IO 的部分可以和 IO 完全并行。request/commit 留给需要显式排序的场合
-   * （挂载/卸载、批量迁移）。
-   *
-   * 代价：commit 不再等待在途的 store 调用，所以结构变更与正在跑的调用之间
-   * 没有隔离——卸载时被 drop 的句柄会让那次调用后续的 read/write 返回
-   * 'fd not exists'，调用方要能接受这种结果。
+   * 不排队。结构变更与在途调用之间没有隔离——卸载时被 drop 的句柄会让
+   * 那次调用后续的 read/write 返回 'fd not exists'，调用方要能接受。
    */
   async invoke(call: StoreCallRequest): Promise<StoreCallResult> {
     const master = this.registry.getMaster();

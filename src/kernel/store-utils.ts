@@ -1,5 +1,6 @@
 import { ulid } from 'ulid';
 import { MethodUnion } from '@utils/method';
+import { Credential } from './cred';
 import { Path } from './path';
 import { Kernel } from './kernel';
 import { Registry } from './registry';
@@ -64,17 +65,21 @@ export class StoreHandle {
   readonly type: StoreType;
   readonly path: StorePath;
   readonly options: StoreOptions;
+  /** open 时的身份快照：continue / logout 这类节点靠它拿 uid / token。 */
+  readonly credential: Credential;
 
   private constructor(
     fd: StoreFd,
     type: StoreType,
     path: StorePath,
     options: StoreOptions,
+    credential: Credential,
   ) {
     this.fd = fd;
     this.type = type;
     this.path = path;
     this.options = options;
+    this.credential = credential;
   }
 
   /**
@@ -86,8 +91,15 @@ export class StoreHandle {
     type: StoreType,
     path: StorePath,
     options: StoreOptions,
+    credential: Credential,
   ): Promise<StoreResult<StoreHandle>> {
-    const handle = new StoreHandle(StoreFd.generate(), type, path, options);
+    const handle = new StoreHandle(
+      StoreFd.generate(),
+      type,
+      path,
+      options,
+      credential,
+    );
     const result = registry.registerHandle(handle);
     if (!result.ok) return result;
     return StoreResult.ok(handle);
@@ -203,6 +215,20 @@ export const Bytes = {
   },
 };
 
+/** 把 JSON 值编码成 store 的字节。 */
+export function JSON2Bytes(value: unknown): Bytes {
+  return Bytes.from(JSON.stringify(value) ?? '');
+}
+
+/** 把 store 字节解成 JSON；解析失败返回 undefined。 */
+export function Bytes2JSON<T = unknown>(value: Bytes): T | undefined {
+  try {
+    return JSON.parse(Bytes.to(value)) as T;
+  } catch {
+    return undefined;
+  }
+}
+
 // ----- options
 
 /** open 时申请的权限。 */
@@ -265,7 +291,6 @@ export type StoreNetFrame =
       readonly kind: 'return';
       readonly id: string;
       readonly result: StoreCallResult;
-      readonly innerError?: string;
     };
 
 function isUint8Array(v: unknown): v is Uint8Array {

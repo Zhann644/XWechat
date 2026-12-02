@@ -16,6 +16,7 @@ export type KernelProcess = {
 export async function startKernel(
   repoRoot: string,
   socketPath: string,
+  dbPath?: string,
 ): Promise<KernelProcess> {
   let output = '';
 
@@ -28,7 +29,11 @@ export async function startKernel(
     ],
     {
       cwd: repoRoot,
-      env: { ...process.env, XWECHAT_SOCKET: socketPath },
+      env: {
+        ...process.env,
+        XWECHAT_SOCKET: socketPath,
+        ...(dbPath === undefined ? {} : { XWECHAT_DB: dbPath }),
+      },
       stdio: ['pipe', 'pipe', 'pipe'],
     },
   );

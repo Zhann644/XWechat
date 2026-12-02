@@ -2,7 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   Bytes,
+  Bytes2JSON,
   Credential,
+  JSON2Bytes,
   Path,
   ReadOptions,
   StoreCallResult,
@@ -21,6 +23,12 @@ test('StoreResult 的 void 重载', () => {
   const failed = StoreResult.error('not found');
   assert.equal(failed.ok, false);
   if (!failed.ok) assert.equal(failed.error, 'not found');
+});
+
+test('JSON2Bytes / Bytes2JSON 往返', () => {
+  const bytes = JSON2Bytes({ uid: 'alice', token: 't' });
+  assert.deepEqual(Bytes2JSON(bytes), { uid: 'alice', token: 't' });
+  assert.equal(Bytes2JSON(Bytes.from('not json')), undefined);
 });
 
 test('Bytes 编解码与切片', () => {

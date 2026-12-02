@@ -41,12 +41,18 @@ export class RecordingStore implements Store {
   }
 
   async open(
-    _cred: Credential,
+    cred: Credential,
     path: StorePath,
     options: StoreOptions,
   ): Promise<StoreResult<StoreFd>> {
     this.record('open', path);
-    const handle = await StoreHandle.create(this.registry, 'f', path, options);
+    const handle = await StoreHandle.create(
+      this.registry,
+      'f',
+      path,
+      options,
+      cred,
+    );
     return handle.ok ? StoreResult.ok(handle.value.fd) : handle;
   }
 

@@ -1,5 +1,9 @@
 import os from 'node:os';
 import path from 'node:path';
+import * as bufferModule from 'node:buffer';
+import * as cryptoModule from 'node:crypto';
+import { env as processEnv } from 'node:process';
+import * as utilModule from 'node:util';
 import chokidar from 'chokidar';
 import { ulid } from 'ulid';
 import { ModuleGraph, ModuleExports } from '@utils/module-graph';
@@ -7,8 +11,10 @@ import { ModuleGraph, ModuleExports } from '@utils/module-graph';
 import { Kernel } from './kernel';
 import { Registry } from './registry';
 import { Path } from './path';
+import { DatabaseSync } from './sqlite';
 import { KernelServer } from './server';
 import { StoreConstructor } from './store-utils';
+import type { Store } from './store';
 import { initLogger } from './cli';
 import * as credModule from './cred';
 import * as kernelModule from './kernel';
@@ -34,6 +40,13 @@ const storeExternals = new Map<string, ModuleExports>([
     },
   ],
   ['ulid', { ulid }],
+  // stores 里用到的 Node 内置模块：esbuild 会把 node:xxx 归一成裸名，
+  // vm 的模块图只认这里显式提供的键。
+  ['buffer', bufferModule],
+  ['crypto', cryptoModule],
+  ['process', { env: processEnv }],
+  ['util', utilModule],
+  ['@kernel/sqlite', { DatabaseSync }],
 ]);
 
 const storeRegistry = new Registry();
@@ -89,6 +102,7 @@ function remount(stores: readonly StoreConstructor[]): string[] {
     const StoreClass = byName.get(name);
 
     if (StoreClass === undefined) {
+      disposeStore(store);
       storeRegistry.unregister(prefixPath);
       storeRegistry.dropHandles(prefixPath);
       notes.push(`-${prefixPath.toString()} (${name} gone)`);
@@ -96,6 +110,7 @@ function remount(stores: readonly StoreConstructor[]): string[] {
     }
 
     // 旧句柄指向旧实例的语义，换代码后一律作废。
+    disposeStore(store);
     storeRegistry.dropHandles(prefixPath);
     storeRegistry.register(
       prefixPath,
@@ -105,6 +120,12 @@ function remount(stores: readonly StoreConstructor[]): string[] {
   }
 
   return notes;
+}
+
+/** 有 dispose 的 store（比如占着 SQLite 连接的）在卸载/热重载时释放掉。 */
+function disposeStore(store: Store): void {
+  const disposable = store as unknown as { dispose?: () => void };
+  disposable.dispose?.();
 }
 
 function storesOf(api: ModuleExports): StoreConstructor[] {
@@ -204,9 +225,11 @@ async function runCommand(cmd: string, args: string[]) {
       }
       // 卸载同样是结构变更；顺便把该前缀名下的句柄一起作废。
       const report = await storeKernel.commit(() => {
-        if (storeRegistry.get(prefix) === undefined) {
+        const mounted = storeRegistry.get(prefix);
+        if (mounted === undefined) {
           return { failure: `${prefix.toString()} is not mounted` };
         }
+        disposeStore(mounted);
         storeRegistry.unregister(prefix);
         const dropped = storeRegistry.dropHandles(prefix);
         return { failure: undefined, dropped };

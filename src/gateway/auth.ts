@@ -1,23 +1,15 @@
-/**
- * gateway 自己的身份：握手带来的 uid + token，完整保存在连接上。
- * token 只属于 gateway 这一层，kernel 的 Credential 只拿 uid。
- */
-export type GatewayIdentity = {
-  readonly uid: string;
-  readonly token: string;
-};
-
-export type AuthResult =
-  | { readonly ok: true; readonly identity: GatewayIdentity }
-  | { readonly ok: false; readonly error: string };
+import { Bytes, Bytes2JSON, Credential } from '@kernel';
 
 /**
- * 校验客户端握手。
- *
- * 登录与账号的具体形态还没定，现在一律放行，只把 uid / token 都留在
- * GatewayIdentity 里。以后在这里查账号库、验 token、拒绝非法 uid——
- * 校验完成后仍然只把 uid 交给 kernel。
+ * gateway 只解析 continue 的返回值，把当前会话缓存成 Credential。
+ * token 的签发、存储、校验全部在 AccountStore；gateway 不做认证判断。
  */
-export function verifyCredential(uid: string, token: string): AuthResult {
-  return { ok: true, identity: { uid, token } };
+export function sessionOf(value: Bytes): Credential | undefined {
+  const record = Bytes2JSON<Record<string, unknown>>(value);
+  if (record === undefined || typeof record !== 'object') return undefined;
+
+  const uid = record['uid'];
+  const token = record['token'];
+  if (typeof uid !== 'string' || typeof token !== 'string') return undefined;
+  return Credential.create(uid, token);
 }

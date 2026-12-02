@@ -1,12 +1,14 @@
 /**
- * 身份：只带 uid。token 的签发与校验由 gateway 负责，store 只按 uid 判权限。
+ * 统一身份：uid + token。gateway 缓存并把它填进调用，AccountStore 负责
+ * token 的签发、存储和校验；握手前 uid / token 都是空串。
  */
 export type Credential = {
   readonly uid: string;
+  readonly token: string;
 };
 
 export const Credential = {
-  create(uid: string): Credential {
-    return { uid };
+  create(uid: string, token: string = ''): Credential {
+    return { uid, token };
   },
 };

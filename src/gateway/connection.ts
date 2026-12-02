@@ -1,27 +1,33 @@
 import type { Socket } from 'node:net';
-import type { KernelClient } from '@kernel';
-import { fromWire, toWire } from '@kernel';
-import type { GatewayIdentity } from './auth';
-import { verifyCredential } from './auth';
+import type {
+  Credential,
+  KernelClient,
+  StoreCallResult,
+  StoreFd,
+} from '@kernel';
+import { Credential as credentialOf, fromWire, toWire } from '@kernel';
+import { sessionOf } from './auth';
 import type { ClientCallRequest, ClientFrame, ServerFrame } from './protocol';
 import { withCredential } from './request';
 
 /**
- * 一条客户端连接 = 一个独立的 async 任务（Node 里对应你说的「单开线程」）：
- * 局部变量 identity 保存这次连接的身份（含 token），while 循环逐帧处理。
- *
- * - 握手成功前只接受 hello，成功后把 GatewayIdentity 存进 identity；
- * - 之后的 call 帧不再带身份，由 withCredential 补齐后转给 kernel；
- * - 任何一帧不合法就回 error 并结束这条连接，不影响其他连接。
+ * gateway 只做转发和缓存：
+ * - 每条 call 帧可以带一个 Credential；没带就用缓存的身份，再没有就用空身份；
+ * - 普通调用原样 invoke，权限全部由 AccountStore 判断；
+ * - 客户端读 /account/continue 时，gateway 捕获返回的会话并缓存成 Credential。
  */
+
+const ANONYMOUS = credentialOf.create('');
+
 export async function serveConnection(
   socket: Socket,
   client: KernelClient,
 ): Promise<void> {
   socket.setEncoding('utf8');
 
-  // 这条连接的身份，握手成功后才有值。
-  let identity: GatewayIdentity | undefined;
+  let identity: Credential | undefined;
+  /** 这条连接打开过的 continue fd；读结果时用来捕获会话。 */
+  const continueFds = new Set<StoreFd>();
 
   for await (const line of readLines(socket)) {
     if (line.trim() === '') continue;
@@ -32,37 +38,51 @@ export async function serveConnection(
       break;
     }
 
-    // ----- 握手
+    const credential = frame.credential ?? identity ?? ANONYMOUS;
+    const result = await client.invoke(
+      withCredential(frame.request, credential),
+    );
 
-    if (identity === undefined) {
-      if (frame.kind !== 'hello') {
-        send(socket, { kind: 'error', error: 'handshake required' });
-        break;
+    if (frame.request.name === 'open') {
+      captureContinueOpen(frame.request, result, continueFds);
+    } else if (frame.request.name === 'read') {
+      const fd = frame.request.args[0];
+      if (continueFds.has(fd)) {
+        const session = captureContinueRead(result);
+        if (session !== undefined) identity = session;
       }
-
-      const auth = verifyCredential(frame.uid, frame.token);
-      if (!auth.ok) {
-        send(socket, { kind: 'error', error: auth.error });
-        break;
-      }
-
-      identity = auth.identity;
-      send(socket, { kind: 'welcome' });
-      continue;
+    } else if (frame.request.name === 'close') {
+      continueFds.delete(frame.request.args[0]);
     }
 
-    if (frame.kind === 'hello') {
-      send(socket, { kind: 'error', error: 'already handshaken' });
-      break;
-    }
-
-    // ----- 文件系统请求：用连接上的身份补齐 Credential
-
-    const result = await client.invoke(withCredential(frame.request, identity));
     send(socket, { kind: 'return', id: frame.id, result });
   }
 
   socket.end();
+}
+
+/** 记下 continue 的 fd，之后 read 时才能捕获会话。 */
+function captureContinueOpen(
+  request: ClientCallRequest,
+  result: StoreCallResult,
+  fds: Set<StoreFd>,
+): void {
+  if (request.name !== 'open') return;
+  if (!result.ok || !result.value.ok) return;
+  const fd = result.value.value;
+  if (typeof fd !== 'string') return;
+  if (request.args[0].absolute.toString() === '/account/continue')
+    fds.add(fd);
+}
+
+/** continue 的 read 结果就是当前会话；guest 的 uid 为空串。 */
+function captureContinueRead(
+  result: StoreCallResult,
+): Credential | undefined {
+  if (!result.ok || !result.value.ok) return undefined;
+  const value = result.value.value;
+  if (!(value instanceof Uint8Array)) return undefined;
+  return sessionOf(value);
 }
 
 /** 把 socket 的字节流切成行；连接关闭时结束。 */
@@ -114,27 +134,27 @@ function parseClientFrame(line: string): ClientFrame | undefined {
   const value = parseJson(line);
   if (!value || typeof value !== 'object') return undefined;
   const record = value as Record<string, unknown>;
+  if (record['kind'] !== 'call') return undefined;
 
-  switch (record['kind']) {
-    case 'hello': {
-      const uid = record['uid'];
-      const token = record['token'];
-      if (typeof uid !== 'string' || typeof token !== 'string') return undefined;
-      return { kind: 'hello', uid, token };
-    }
-    case 'call': {
-      const id = record['id'];
-      const request = record['request'];
-      if (typeof id !== 'string' || request === undefined) return undefined;
-      return {
-        kind: 'call',
-        id,
-        request: fromWire(request) as ClientCallRequest,
-      };
-    }
-    default:
-      return undefined;
-  }
+  const id = record['id'];
+  const request = record['request'];
+  if (typeof id !== 'string' || request === undefined) return undefined;
+
+  const frame: ClientFrame = {
+    kind: 'call',
+    id,
+    request: fromWire(request) as ClientCallRequest,
+  };
+
+  const credential = record['credential'];
+  if (credential === undefined) return frame;
+  if (!credential || typeof credential !== 'object') return undefined;
+
+  const fields = credential as Record<string, unknown>;
+  const uid = fields['uid'];
+  const token = fields['token'];
+  if (typeof uid !== 'string' || typeof token !== 'string') return undefined;
+  return { ...frame, credential: credentialOf.create(uid, token) };
 }
 
 function parseJson(line: string): unknown {

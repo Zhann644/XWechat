@@ -13,7 +13,7 @@ import {
  */
 export class KernelClient {
   private readonly socket: net.Socket;
-  private readonly pending = new Map<string, (frame: StoreNetFrame) => void>();
+  private readonly pending = new Map<string, (result: StoreCallResult) => void>();
   private buffer = '';
   private sequence = 0;
 
@@ -21,8 +21,8 @@ export class KernelClient {
     this.socket = socket;
     socket.setEncoding('utf8');
     socket.on('data', (chunk: string) => this.consume(chunk));
-    socket.on('close', () => this.failAll('kernel closed the connection'));
-    socket.on('error', (error) => this.failAll(error.message));
+    socket.on('close', () => this.failAll());
+    socket.on('error', () => this.failAll());
   }
 
   static connect(socketPath: string): Promise<KernelClient | string> {
@@ -46,16 +46,9 @@ export class KernelClient {
     const id = String(this.sequence);
 
     return new Promise((resolve) => {
-      this.pending.set(id, (frame) => {
+      this.pending.set(id, (result) => {
         this.pending.delete(id);
-
-        if (frame.kind !== 'return') {
-          resolve(StoreCallResult.error('call failed'));
-          return;
-        }
-
-        // 内层是 store 的业务结果，外层是传输是否成功。
-        resolve(frame.result);
+        resolve(result);
       });
 
       this.socket.write(
@@ -85,20 +78,15 @@ export class KernelClient {
     try {
       const frame = StoreNetFrame.fromWire(JSON.parse(line));
       if (frame.kind !== 'return') return;
-      this.pending.get(frame.id)?.(frame);
+      this.pending.get(frame.id)?.(frame.result);
     } catch {
       return;
     }
   }
 
-  private failAll(message: string): void {
+  private failAll(): void {
     for (const [, settle] of this.pending) {
-      settle({
-        kind: 'return',
-        id: '',
-        result: StoreCallResult.error('call failed'),
-        innerError: message,
-      });
+      settle(StoreCallResult.error('call failed'));
     }
     this.pending.clear();
   }

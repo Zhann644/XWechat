@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  Credential,
   Kernel,
   Path,
   Registry,
@@ -48,6 +49,7 @@ test('fd 句柄注册、重复与注销', async () => {
     'f',
     target,
     StoreOptions.readWrite,
+    Credential.create('tester'),
   );
   assert.ok(created.ok);
   if (!created.ok) return;
@@ -69,6 +71,7 @@ test('卸载前缀只作废它名下的句柄', async () => {
       'f',
       StorePath.of(path(target)),
       StoreOptions.readWrite,
+      Credential.create('tester'),
     );
     assert.ok(created.ok);
     if (!created.ok) assert.fail('handle create failed');

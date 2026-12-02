@@ -1,15 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import net from 'node:net';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Bytes2JSON, JSON2Bytes } from '@kernel';
+import { FrameSocket } from '../helpers/frames';
+import { startKernel } from '../helpers/kernel';
 
 /**
- * 端到端：真的起 dist/kernel.js，真的走 unix socket，
- * 用 kernel 的 NDJSON 帧格式走 unix socket 发 store 调用。
+ * 端到端：真的起 dist/kernel.js，走 unix socket。
+ * 验证 token 节点、register/login 转正、continue 回显、游客权限。
  */
 
 const repoRoot = path.resolve(
@@ -17,174 +18,172 @@ const repoRoot = path.resolve(
   '../..',
 );
 
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+type Inner = { ok: boolean; value?: unknown; error?: string };
+type Frame = {
+  kind: string;
+  id?: string;
+  result?: { ok: boolean; value?: Inner; error?: string };
+};
 
-/** 外层是传输结果，内层是 store 的业务结果。 */
-type CallValue = { ok: boolean; value?: unknown; error?: string };
-type CallEnvelope = { ok: boolean; value?: CallValue; error?: string };
-type ReturnFrame = { kind: string; id: string; result: CallEnvelope };
+const target = (value: string) => ({ absolute: value, relative: value });
+const empty = { uid: '', token: '' };
+const guest = (token: string) => ({ uid: '', token });
 
-async function waitFor(check: () => boolean, label: string): Promise<void> {
-  const start = Date.now();
-  while (!check()) {
-    if (Date.now() - start > 10000) assert.fail(`timeout waiting for ${label}`);
-    await sleep(50);
-  }
-}
-
-async function connect(socketPath: string): Promise<net.Socket> {
-  const start = Date.now();
-  for (;;) {
-    const socket = await new Promise<net.Socket | undefined>((resolve) => {
-      const candidate = net.createConnection(socketPath);
-      candidate.once('connect', () => resolve(candidate));
-      candidate.once('error', () => {
-        candidate.destroy();
-        resolve(undefined);
-      });
-    });
-    if (socket !== undefined) return socket;
-    if (Date.now() - start > 10000) assert.fail('cannot connect to kernel socket');
-    await sleep(50);
-  }
-}
-
-function call(
-  socket: net.Socket,
+async function call(
+  socket: FrameSocket,
   id: string,
   request: unknown,
-): Promise<ReturnFrame> {
-  return new Promise((resolve) => {
-    const onData = (chunk: string) => {
-      for (const line of chunk.split('\n')) {
-        if (line.trim() === '') continue;
-        const frame = JSON.parse(line) as ReturnFrame;
-        if (frame.kind === 'return' && frame.id === id) {
-          socket.off('data', onData);
-          resolve(frame);
-        }
-      }
-    };
-    socket.on('data', onData);
-    socket.write(`${JSON.stringify({ kind: 'call', id, request })}\n`);
-  });
+): Promise<Inner> {
+  socket.send({ kind: 'call', id, request });
+  const frame = (await socket.read()) as Frame;
+  assert.equal(frame.kind, 'return');
+  assert.equal(frame.id, id);
+  const result = frame.result;
+  assert.ok(result);
+  return result.value ?? { ok: false, error: 'missing result' };
 }
 
-const encoded = (text: string) => ({
-  data: Buffer.from(text).toString('base64'),
-  __bytes: 'Bytes',
-});
-const target = (value: string) => ({ absolute: value, relative: value });
+async function open(
+  socket: FrameSocket,
+  id: string,
+  path: string,
+  options: { read: boolean; write: boolean },
+  who: { uid: string; token: string } = empty,
+): Promise<string> {
+  const result = await call(socket, id, {
+    name: 'open',
+    args: [who, target(path), options],
+  });
+  assert.equal(result.ok, true);
+  return result.value as string;
+}
 
-test('kernel 通过 unix socket 提供 store 调用', { timeout: 30000 }, async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xwechat-test-'));
+async function closeFd(
+  socket: FrameSocket,
+  id: string,
+  fd: string,
+): Promise<void> {
+  await call(socket, id, { name: 'close', args: [fd] });
+}
+
+async function guestToken(socket: FrameSocket): Promise<string> {
+  const fd = await open(socket, 't-open', '/account/token', {
+    read: true,
+    write: false,
+  });
+  const read = await call(socket, 't-read', {
+    name: 'read',
+    args: [fd, { offset: 0, limit: 1024 }],
+  });
+  await closeFd(socket, 't-close', fd);
+  assert.equal(read.ok, true);
+  const data = Bytes2JSON<{ token: string }>(read.value as Uint8Array);
+  assert.ok(data);
+  return data.token;
+}
+
+test('kernel：token → register 转正 → continue → 游客权限', { timeout: 30000 }, async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xwechat-kernel-'));
   const socketPath = path.join(dir, 'kernel.sock');
-  let output = '';
+  const dbPath = path.join(dir, 'accounts.db');
 
-  const child = spawn(
-    process.execPath,
-    [
-      '--experimental-vm-modules',
-      '--no-warnings=ExperimentalWarning',
-      'dist/kernel.js',
-    ],
-    {
-      cwd: repoRoot,
-      env: { ...process.env, XWECHAT_SOCKET: socketPath },
-      stdio: ['pipe', 'pipe', 'pipe'],
-    },
-  );
-  child.stdout.setEncoding('utf8');
-  child.stderr.setEncoding('utf8');
-  child.stdout.on('data', (chunk: string) => {
-    output += chunk;
-  });
-  child.stderr.on('data', (chunk: string) => {
-    output += chunk;
-  });
+  const kernel = await startKernel(repoRoot, socketPath, dbPath);
+  const socket = await FrameSocket.connectUnix(socketPath);
 
   t.after(() => {
-    child.kill('SIGKILL');
+    socket.close();
+    kernel.stop();
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  await waitFor(() => fs.existsSync(socketPath), 'kernel socket');
-  child.stdin.write('mkst FsStore /\n');
-  child.stdin.write('mkst AccountStore /account\n');
-  await waitFor(
-    () => output.includes('mounted AccountStore at /account'),
-    'account store mounted',
-  );
+  const token = await guestToken(socket);
+  assert.ok(token.length > 0);
 
-  const socket = await connect(socketPath);
-  socket.setEncoding('utf8');
-  t.after(() => socket.destroy());
-
-  const mkdir = await call(socket, '1', {
-    name: 'mkdir',
-    args: [{ uid: 'alice' }, target('/account/alice')],
-  });
-  const mkdirValue = mkdir.result.value;
-  assert.ok(mkdirValue);
-  assert.equal(mkdirValue.ok, true);
-
-  const opened = await call(socket, '2', {
-    name: 'open',
+  // register 写 uid + password，临时 token 转正
+  const regFd = await open(socket, 'r-open', '/account/register', {
+    read: false,
+    write: true,
+  }, guest(token));
+  const registered = await call(socket, 'r-write', {
+    name: 'write',
     args: [
-      { uid: 'alice' },
-      target('/account/alice/nickname'),
-      { read: true, write: true },
+      regFd,
+      JSON2Bytes({ uid: 'alice', password: 'secret' }),
+      { append: false },
     ],
   });
-  const openedValue = opened.result.value;
-  assert.ok(openedValue);
-  assert.equal(openedValue.ok, true);
-  const fd = openedValue.value as string;
+  assert.equal(registered.ok, true);
+  await closeFd(socket, 'r-close', regFd);
 
-  const write = await call(socket, '3', {
-    name: 'write',
-    args: [fd, encoded('Alice'), { append: false }],
-  });
-  assert.equal(write.result.value?.ok, true);
-
-  const read = await call(socket, '4', {
+  // continue read 回显已登录会话
+  const contFd = await open(socket, 'c-open', '/account/continue', {
+    read: true,
+    write: false,
+  }, { uid: 'alice', token });
+  const resumed = await call(socket, 'c-read', {
     name: 'read',
-    args: [fd, { offset: 0, limit: 64 }],
+    args: [contFd, { offset: 0, limit: 1024 }],
   });
-  const readValue = read.result.value;
-  assert.ok(readValue);
-  assert.equal(readValue.ok, true);
-  const bytes = readValue.value as { data: string };
-  assert.equal(Buffer.from(bytes.data, 'base64').toString('utf8'), 'Alice');
+  assert.equal(resumed.ok, true);
+  const session = Bytes2JSON<{
+    uid: string;
+    token: string;
+    guest: boolean;
+  }>(resumed.value as Uint8Array);
+  assert.ok(session);
+  assert.equal(session.uid, 'alice');
+  assert.equal(session.token, token);
+  assert.equal(session.guest, false);
+  await closeFd(socket, 'c-close', contFd);
 
-  const bobEmail = await call(socket, '5', {
+  // 账号目录已存在
+  const stat = await call(socket, 's', {
+    name: 'getattr',
+    args: [{ uid: 'alice', token }, target('/account/alice')],
+  });
+  assert.equal(stat.ok, true);
+  const info = stat.value as { type: string };
+  assert.equal(info.type, 'd');
+
+  // mkdir 已禁用
+  const mkdir = await call(socket, 'm', {
+    name: 'mkdir',
+    args: [{ uid: 'alice', token }, target('/account/nope')],
+  });
+  assert.equal(mkdir.ok, false);
+  assert.equal(mkdir.error, 'permission denied');
+
+  // 根目录能看到 alice，看不到 account 0
+  const rootFd = await open(socket, 'root-open', '/account', {
+    read: true,
+    write: false,
+  }, { uid: 'alice', token });
+  const listed = await call(socket, 'root-readdir', {
+    name: 'readdir',
+    args: [rootFd],
+  });
+  assert.equal(listed.ok, true);
+  const names = listed.value as string[];
+  assert.ok(names.includes('alice'));
+  assert.equal(names.includes('0'), false);
+  await closeFd(socket, 'root-close', rootFd);
+
+  // 游客 token 能读公开字段，不能读私密字段
+  const guestTokenValue = await guestToken(socket);
+  const board = await open(socket, 'g-board', '/account/alice/board', {
+    read: true,
+    write: false,
+  }, guest(guestTokenValue));
+  await closeFd(socket, 'g-board-close', board);
+
+  const email = await call(socket, 'g-email', {
     name: 'open',
     args: [
-      { uid: 'bob' },
+      guest(guestTokenValue),
       target('/account/alice/selfspace/email'),
       { read: true, write: false },
     ],
   });
-  const denied = bobEmail.result.value;
-  assert.ok(denied);
-  assert.equal(denied.ok, false);
-  assert.equal(denied.error, 'permission denied');
-
-  const root = await call(socket, '6', {
-    name: 'open',
-    args: [{ uid: 'alice' }, target('/'), { read: true, write: false }],
-  });
-  const rootValue = root.result.value;
-  assert.ok(rootValue);
-  assert.equal(rootValue.ok, true);
-  const rootFd = rootValue.value as string;
-
-  const listed = await call(socket, '7', {
-    name: 'readdir',
-    args: [rootFd],
-  });
-  const names = listed.result.value;
-  assert.ok(names);
-  assert.equal(names.ok, true);
-  assert.deepEqual(names.value, ['account']);
+  assert.equal(email.ok, false);
+  assert.equal(email.error, 'permission denied');
 });

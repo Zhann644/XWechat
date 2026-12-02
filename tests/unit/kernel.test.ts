@@ -6,50 +6,6 @@ import { RecordingStore } from '../helpers/stores';
 
 const cred = Credential.create('u');
 
-test('commit 等待在途 request', async () => {
-  const kernel = new Kernel(new Registry());
-  const order: string[] = [];
-  let release = () => {};
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-
-  const request = kernel.request(async () => {
-    order.push('request:start');
-    await gate;
-    order.push('request:end');
-  });
-  const commit = kernel.commit(() => {
-    order.push('commit');
-  });
-
-  release();
-  await Promise.all([request, commit]);
-  assert.deepEqual(order, ['request:start', 'request:end', 'commit']);
-});
-
-test('commit 之后发的 request 排在它后面', async () => {
-  const kernel = new Kernel(new Registry());
-  const order: string[] = [];
-  let release = () => {};
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-
-  const commit = kernel.commit(async () => {
-    order.push('commit:start');
-    await gate;
-    order.push('commit:end');
-  });
-  const request = kernel.request(() => {
-    order.push('request');
-  });
-
-  release();
-  await Promise.all([commit, request]);
-  assert.deepEqual(order, ['commit:start', 'commit:end', 'request']);
-});
-
 test('多个 commit 串行', async () => {
   const kernel = new Kernel(new Registry());
   const order: string[] = [];

@@ -40,6 +40,8 @@ export {
   ReadOptions,
   WriteOptions,
   Bytes,
+  JSON2Bytes,
+  Bytes2JSON,
   toWire,
   fromWire,
 } from './store-utils';

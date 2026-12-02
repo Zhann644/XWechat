@@ -112,6 +112,7 @@ export class FsStore implements Store {
         'd',
         path,
         options,
+        cred,
       );
       return handle.ok ? StoreResult.ok(handle.value.fd) : handle;
     }
