@@ -1,0 +1,45 @@
+{
+  "name": "xwechat",
+  "version": "1.0.0",
+  "private": true,
+  "description": "文件式存储内核：store 契约、Unix socket 调用通道与 FUSE 挂载",
+  "license": "MIT",
+  "author": "",
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20.11"
+  },
+  "scripts": {
+    "build": "tsup",
+    "build:kernel": "BUILD_ENTRY=kernel tsup",
+    "build:stores": "BUILD_ENTRY=stores tsup",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src tests",
+    "test": "npm run test:unit && npm run test:e2e",
+    "test:unit": "node --import tsx --test tests/unit/*.test.ts",
+    "test:e2e": "npm run build && node --import tsx --test tests/e2e/*.test.ts",
+    "format": "prettier --write .",
+    "start:kernel": "node --experimental-vm-modules --no-warnings=ExperimentalWarning dist/kernel.js"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "@typescript-eslint/eslint-plugin": "^8.72.2",
+    "@typescript-eslint/parser": "^8.72.2",
+    "eslint": "^8.57.1",
+    "prettier": "^3.10.1",
+    "tsup": "^9.0.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3"
+  },
+  "overrides": {
+    "minimatch": "^11.0.1"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
+  },
+  "dependencies": {
+    "chokidar": "^6.0.0",
+    "ulid": "^3.0.2"
+  }
+}
