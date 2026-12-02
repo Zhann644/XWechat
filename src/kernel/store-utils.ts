@@ -281,7 +281,7 @@ function isWireBytes(v: unknown): v is WireBytes {
   );
 }
 
-function toWire(value: unknown): unknown {
+export function toWire(value: unknown): unknown {
   // 原始类型：null / undefined / string / number / boolean / bigint / symbol / function
 
   // eslint-disable-next-line no-restricted-syntax
@@ -335,7 +335,7 @@ function reviveStorePath(value: {
   return { absolute, relative };
 }
 
-function fromWire(value: unknown): unknown {
+export function fromWire(value: unknown): unknown {
   // eslint-disable-next-line no-restricted-syntax
   if (value === null || typeof value !== 'object') {
     return value;
