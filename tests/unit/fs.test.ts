@@ -5,6 +5,7 @@ import {
   Credential,
   Kernel,
   Path,
+  ReadDirOptions,
   ReadOptions,
   Registry,
   StoreOptions,
@@ -78,7 +79,7 @@ test('没挂 store 的祖先合成为目录', async () => {
   assert.ok(opened.ok);
   if (!opened.ok) return;
 
-  const listed = await fs.readdir(opened.value);
+  const listed = await fs.readdir(opened.value, ReadDirOptions.all);
   assert.ok(listed.ok);
   if (listed.ok) assert.deepEqual(listed.value, ['y']);
 
@@ -108,7 +109,7 @@ test('根目录列出挂载点', async () => {
   assert.ok(opened.ok);
   if (!opened.ok) return;
 
-  const listed = await fs.readdir(opened.value);
+  const listed = await fs.readdir(opened.value, ReadDirOptions.all);
   assert.ok(listed.ok);
   if (listed.ok) assert.deepEqual(listed.value, ['a', 'x']);
 });

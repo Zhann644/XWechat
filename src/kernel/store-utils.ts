@@ -261,6 +261,29 @@ export const ReadOptions = {
   },
 };
 
+/** readdir 的分页参数，和 read 的字节片是两套 API。 */
+export type ReadDirOptions = {
+  readonly offset: number;
+  readonly limit: number;
+};
+
+export const ReadDirOptions = {
+  all: { offset: 0, limit: Number.MAX_SAFE_INTEGER } as ReadDirOptions,
+  page(offset: number, limit: number): ReadDirOptions {
+    return { offset, limit };
+  },
+};
+
+/** 按 offset/limit 切名字列表。 */
+export function readdirPage<T>(
+  items: readonly T[],
+  options: ReadDirOptions,
+): T[] {
+  const start = Math.max(0, Math.trunc(options.offset));
+  const end = start + Math.max(0, Math.trunc(options.limit));
+  return items.slice(start, end);
+}
+
 /**
  * 一次 write 的落点：
  * - append=true 追加到末尾，流式上传就靠它；

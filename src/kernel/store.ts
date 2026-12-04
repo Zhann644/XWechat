@@ -3,6 +3,7 @@ import { Registry } from './registry';
 import { Kernel } from './kernel';
 import {
   Bytes,
+  ReadDirOptions,
   ReadOptions,
   StoreStat,
   StoreFd,
@@ -35,7 +36,10 @@ export interface Store {
     data: Bytes,
     options: WriteOptions,
   ): Promise<StoreResult<void>>;
-  readdir(fd: StoreFd): Promise<StoreResult<string[]>>;
+  readdir(
+    fd: StoreFd,
+    options: ReadDirOptions,
+  ): Promise<StoreResult<string[]>>;
   close(fd: StoreFd): Promise<StoreResult<void>>;
 
   rename(

@@ -180,7 +180,7 @@ test('kernel：token → register 生成 uid → login → 游客权限', { time
   }, { uid: uid as string, token });
   const listed = await call(socket, 'root-readdir', {
     name: 'readdir',
-    args: [rootFd],
+    args: [rootFd, { offset: 0, limit: Number.MAX_SAFE_INTEGER }],
   });
   assert.equal(listed.ok, true);
   const names = listed.value as string[];

@@ -28,6 +28,7 @@ Database:
 
 ```text
 Account = {
+    uxid: str,           # 辨识标识符；默认空，非空唯一，>10 字符
     nickname: str,
     email: str,
     passwordSalt: str,   # base64
@@ -65,6 +66,8 @@ AuthName = "token" | "register" | "login" | "continue" | "logout"
 GUEST_TTL   = 10 * 60 * 1000          # 游客 session 的兜底过期时间
 SESSION_TTL = 30 * 24 * 60 * 60 * 1000
 RESERVED    = { "token", "register", "login", "continue", "logout" }
+ACCOUNT_FIELDS = { "uxid", "nickname", "email", "password" }
+UXID_MIN    = 11                       # 必须大于 10 个字符
 ```
 
 ## 4. 存储
@@ -96,11 +99,21 @@ fn save(db: Database):
             entry.uid,
             json.stringify(entry)
         )
+    # uxid_index: 空 uxid 不写
+    DB.exec("delete from uxid_index")
+    for account in db.accounts:
+        if account.profile.uxid != "":
+            DB.exec(
+                "insert into uxid_index (uxid, uid) values (?, ?)",
+                account.profile.uxid,
+                account.uid
+            )
 
 fn emptyEntry() -> AccountEntry:
     return AccountEntry {
         uid: "",
         profile: Account {
+            uxid: "",
             nickname: "",
             email: "",
             passwordSalt: "",
@@ -132,6 +145,22 @@ fn findAccount(db: Database, uid: str) -> AccountEntry | none:
         if account.uid == uid:
             return account
     return none
+
+fn validUxid(uxid: str) -> bool:
+    return (
+        len(uxid) >= UXID_MIN
+        and uxid is a single valid path segment
+        and uxid not in RESERVED
+        and uxid not in ACCOUNT_FIELDS
+    )
+
+# 登录标识：uid 优先，其次非空 uxid。
+fn resolveLogin(identifier: str) -> str | none:
+    account = findAccount(load(), identifier)
+    if account != none:
+        return account.uid
+    row = DB.query("select uid from uxid_index where uxid = ?", identifier)
+    return row.uid if row != none else none
 
 fn isGuest(entry: AccountEntry) -> bool:
     return entry.uid == ""
@@ -189,22 +218,29 @@ fn readToken(fd: Fd) -> Result<bytes>:
         fd.pending = issueGuestToken()
     return Ok(json(fd.pending))
 
-# register 不接收 uid，uid 由系统生成。
-fn register(cred: Credential, password: str) -> Result<void>:
+# register 不接收 uid，uid 由系统生成；uxid 可选。
+fn register(cred: Credential, password: str, uxid: str = "") -> Result<void>:
     require cred.uid == "", "permission denied"
+    require password != "", "invalid argument"
+    require uxid == "" or validUxid(uxid), "invalid argument"
+
     db = load()
     guest = findSession(db.empty, sha256(cred.token))
     require guest != none and not expired(guest), "permission denied"
-    require password != "", "invalid argument"
 
     uid = ulid()
     require findAccount(db, uid) == none, "already exists"
+    require uxid == "" or findAccount(db, uxid) == none, "already exists"
+    require uxid == "" or DB.query(
+        "select uid from uxid_index where uxid = ?", uxid
+    ) == none, "already exists"
 
     salt, hash = scrypt(password)
     removeSession(db.empty, sha256(cred.token))
     db.accounts.push(AccountEntry {
         uid,
         profile: Account {
+            uxid,
             nickname: "",
             email: "",
             passwordSalt: salt,
@@ -220,14 +256,16 @@ fn register(cred: Credential, password: str) -> Result<void>:
     save(db)
     return Ok
 
-# login 的目标 uid 从 cred.uid 取，不从 write payload 里读。
+# login 的目标可以是 uid，也可以是非空 uxid；都从 cred.uid 取。
 fn login(cred: Credential, password: str) -> Result<void>:
     require cred.uid != "", "permission denied"
     db = load()
     guest = findSession(db.empty, sha256(cred.token))
     require guest != none and not expired(guest), "permission denied"
 
-    target = findAccount(db, cred.uid)
+    targetUid = resolveLogin(cred.uid)
+    require targetUid != none, "permission denied"
+    target = findAccount(db, targetUid)
     require target != none, "account not found"
     require verifyPassword(password, target.profile), "permission denied"
 
@@ -282,6 +320,20 @@ fn setPassword(cred: Credential, plaintext: str) -> Result<void>:
     salt, hash = scrypt(plaintext)
     entry.profile.passwordSalt = salt
     entry.profile.passwordHash = hash
+    save(db)
+    return Ok
+
+fn setUxid(cred: Credential, uid: str, uxid: str) -> Result<void>:
+    require cred.uid == uid, "permission denied"
+    require uxid == "" or validUxid(uxid), "invalid argument"
+    db = load()
+    entry = findAccount(db, uid)
+    require entry != none, "not found"
+    require uxid == "" or findAccount(db, uxid) == none, "already exists"
+    row = DB.query("select uid from uxid_index where uxid = ?", uxid)
+    require row == none or row.uid == uid, "already exists"
+
+    entry.profile.uxid = uxid
     save(db)
     return Ok
 ```
@@ -348,6 +400,13 @@ fn open on /account/<uid> (cred: Credential, options: Options) -> Result<Fd>:
     require not options.write, "is a directory"
     return Ok(Fd { path: [uid], cred, options, pending: none })
 
+fn open on /account/<uid>/uxid (cred: Credential, options: Options) -> Result<Fd>:
+    require identityOf(cred) != none, "permission denied"
+    require findAccount(load(), uid) != none, "not found"
+    # 公开读，本人写
+    require options.read or (options.write and cred.uid == uid), "permission denied"
+    return Ok(Fd { path: [uid, "uxid"], cred, options, pending: none })
+
 fn open on /account/<uid>/nickname (cred: Credential, options: Options) -> Result<Fd>:
     require identityOf(cred) != none, "permission denied"
     require findAccount(load(), uid) != none, "not found"
@@ -394,6 +453,11 @@ fn read on /account (fd: Fd, options: ReadOptions) -> Result<bytes>:
 fn read on /account/<uid> (fd: Fd, options: ReadOptions) -> Result<bytes>:
     return Err("is a directory")
 
+fn read on /account/<uid>/uxid (fd: Fd, options: ReadOptions) -> Result<bytes>:
+    account = findAccount(load(), uid)
+    require account != none, "not found"
+    return Ok(bytes(account.profile.uxid))
+
 fn read on /account/<uid>/nickname (fd: Fd, options: ReadOptions) -> Result<bytes>:
     account = findAccount(load(), uid)
     require account != none, "not found"
@@ -434,6 +498,9 @@ fn write on /account (fd: Fd, data: bytes, options: WriteOptions) -> Result<void
 fn write on /account/<uid> (fd: Fd, data: bytes, options: WriteOptions) -> Result<void>:
     return Err("is a directory")
 
+fn write on /account/<uid>/uxid (fd: Fd, data: bytes, options: WriteOptions) -> Result<void>:
+    return setUxid(fd.cred, uid, text(data))
+
 fn write on /account/<uid>/nickname (fd: Fd, data: bytes, options: WriteOptions) -> Result<void>:
     require fd.cred.uid == uid, "permission denied"
     db = load()
@@ -468,7 +535,7 @@ fn readdir on /account (fd: Fd) -> Result<str[]>:
 
 fn readdir on /account/<uid> (fd: Fd) -> Result<str[]>:
     # password 是虚拟节点，不列出来
-    return Ok([ "nickname", "email" ])
+    return Ok([ "uxid", "nickname", "email" ])
 
 fn readdir on /account/token (fd: Fd) -> Result<str[]>:
     return Err("not a directory")
@@ -512,6 +579,12 @@ fn getattr on /account/<uid> (cred: Credential) -> Result<Stat>:
     require identityOf(cred) != none, "permission denied"
     require findAccount(load(), uid) != none, "not found"
     return Ok(Stat { type: "d", size: 0 })
+
+fn getattr on /account/<uid>/uxid (cred: Credential) -> Result<Stat>:
+    require identityOf(cred) != none, "permission denied"
+    account = findAccount(load(), uid)
+    require account != none, "not found"
+    return Ok(Stat { type: "f", size: length(bytes(account.profile.uxid)) })
 
 fn getattr on /account/<uid>/nickname (cred: Credential) -> Result<Stat>:
     require identityOf(cred) != none, "permission denied"

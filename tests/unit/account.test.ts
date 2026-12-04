@@ -10,6 +10,7 @@ import {
   JSON2Bytes,
   Kernel,
   Path,
+  ReadDirOptions,
   ReadOptions,
   Registry,
   StoreOptions,
@@ -71,6 +72,7 @@ async function continueSession(
 async function register(
   store: AccountStore,
   password: string,
+  uxid = '',
 ): Promise<{ uid: string; token: string } | undefined> {
   const token = await guestToken(store);
   const opened = await store.open(
@@ -82,7 +84,7 @@ async function register(
 
   const written = await store.write(
     opened.value,
-    JSON2Bytes({ password }),
+    JSON2Bytes(uxid === '' ? { password } : { password, uxid }),
     WriteOptions.overwrite,
   );
   await store.close(opened.value);
@@ -159,6 +161,45 @@ async function logout(
   return written.ok;
 }
 
+async function setUxid(
+  store: AccountStore,
+  uid: string,
+  token: string,
+  uxid: string,
+): Promise<boolean> {
+  const opened = await store.open(
+    Credential.create(uid, token),
+    StorePath.of(at(`/${uid}/uxid`)),
+    StoreOptions.write,
+  );
+  if (!opened.ok) return false;
+  const written = await store.write(
+    opened.value,
+    Bytes.from(uxid),
+    WriteOptions.overwrite,
+  );
+  await store.close(opened.value);
+  return written.ok;
+}
+
+async function readField(
+  store: AccountStore,
+  uid: string,
+  token: string,
+  field: string,
+): Promise<string | undefined> {
+  const opened = await store.open(
+    Credential.create(uid, token),
+    StorePath.of(at(`/${uid}/${field}`)),
+    StoreOptions.read,
+  );
+  if (!opened.ok) return undefined;
+  const read = await store.read(opened.value, ReadOptions.all);
+  await store.close(opened.value);
+  if (!read.ok) return undefined;
+  return Bytes.to(read.value);
+}
+
 test('mkdir 已禁用', async () => {
   const { store } = setup();
   const result = await store.mkdir(
@@ -196,6 +237,51 @@ test('register 系统生成 uid，游客 token 转正', async () => {
   assert.ok(second);
   if (!second) return;
   assert.notEqual(second.uid, first.uid);
+});
+
+test('uxid：>10 字符、唯一，可用 uid 或 uxid 登录', async () => {
+  const { store } = setup();
+  const uxid = 'uxid_abcdefgh'; // 13 字符
+  const account = await register(store, 'secret', uxid);
+  assert.ok(account);
+  if (!account) return;
+
+  const byUxid = await login(store, uxid, 'secret');
+  assert.ok(byUxid);
+  if (byUxid) assert.ok(await continueSession(store, byUxid, account.uid));
+
+  assert.ok(await login(store, account.uid, 'secret'));
+
+  // 重复 uxid、长度不足、含 / 都被拒
+  assert.equal(await register(store, 'secret', uxid), undefined);
+  assert.equal(await register(store, 'secret', 'abcdefghij'), undefined);
+  assert.equal(await register(store, 'secret', 'abc/defghijk'), undefined);
+
+  // 注册后设置 uxid
+  const other = await register(store, 'secret');
+  assert.ok(other);
+  if (!other) return;
+
+  assert.equal(
+    await setUxid(store, other.uid, other.token, 'abcdefghijk'),
+    true,
+  );
+  assert.equal(
+    await readField(store, other.uid, other.token, 'uxid'),
+    'abcdefghijk',
+  );
+  assert.ok(await login(store, 'abcdefghijk', 'secret'));
+
+  // 不能和已有 uxid / 已有 uid 重复
+  assert.equal(await setUxid(store, other.uid, other.token, uxid), false);
+  assert.equal(
+    await setUxid(store, other.uid, other.token, other.uid),
+    false,
+  );
+  assert.equal(
+    await setUxid(store, other.uid, other.token, 'abcdefghij'),
+    false,
+  );
 });
 
 test('login 用 cred.uid + password 转正；密码错保持游客', async () => {
@@ -259,10 +345,13 @@ test('游客能读 nickname 和账号目录，不能读 email/password', async (
     StoreOptions.read,
   );
   assert.ok(dir.ok);
-  const listed = await store.readdir(dir.value);
+  const listed = await store.readdir(dir.value, ReadDirOptions.all);
+  const page = await store.readdir(dir.value, ReadDirOptions.page(1, 1));
   await store.close(dir.value);
   assert.ok(listed.ok);
-  if (listed.ok) assert.deepEqual(listed.value, ['nickname', 'email']);
+  if (listed.ok) assert.deepEqual(listed.value, ['uxid', 'nickname', 'email']);
+  assert.ok(page.ok);
+  if (page.ok) assert.deepEqual(page.value, ['nickname']);
 });
 
 test('本人能写 nickname/email；改密码不踢已有 token', async () => {
@@ -385,7 +474,7 @@ test('readdir /account 只列账号，不列 empty', async () => {
   );
   assert.ok(root.ok);
   if (!root.ok) return;
-  const listed = await store.readdir(root.value);
+  const listed = await store.readdir(root.value, ReadDirOptions.all);
   await store.close(root.value);
 
   assert.ok(listed.ok);
@@ -414,7 +503,7 @@ test('SQLite 持久化：账号与游客 token 都还在', async () => {
 
   try {
     const first = setup(dbPath);
-    const account = await register(first.store, 'secret');
+    const account = await register(first.store, 'secret', 'persist_uxid');
     assert.ok(account);
     if (!account) return;
     const guest = await guestToken(first.store);
@@ -434,6 +523,7 @@ test('SQLite 持久化：账号与游客 token 都还在', async () => {
     await second.store.close(guestRead.value);
 
     assert.ok(await login(second.store, account.uid, 'secret'));
+    assert.ok(await login(second.store, 'persist_uxid', 'secret'));
     second.store.dispose();
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

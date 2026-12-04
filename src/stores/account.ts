@@ -10,7 +10,10 @@ import {
   Credential,
   JSON2Bytes,
   Kernel,
+  Path,
+  ReadDirOptions,
   ReadOptions,
+  readdirPage,
   Registry,
   Store,
   StoreFd,
@@ -36,6 +39,7 @@ import {
  */
 
 type Account = {
+  uxid: string;
   nickname: string;
   email: string;
   passwordSalt: string;
@@ -68,6 +72,9 @@ const SESSION_TTL = 30 * 24 * 60 * 60 * 1000;
 const KEY_LENGTH = 64;
 const SCRYPT_OPTIONS: ScryptOptions = { N: 16384, r: 8, p: 1 };
 const RESERVED = new Set(['token', 'register', 'login', 'continue', 'logout']);
+/** 账号字段名也不能当 uxid，避免和虚拟节点混淆。 */
+const ACCOUNT_FIELDS = new Set(['uxid', 'nickname', 'email', 'password']);
+const UXID_MIN = 11; // 必须大于 10 个字符
 
 const derive = promisify(scrypt) as (
   password: string,
@@ -81,6 +88,10 @@ CREATE TABLE IF NOT EXISTS state (
   uid TEXT PRIMARY KEY,
   data TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS uxid_index (
+  uxid TEXT PRIMARY KEY,
+  uid TEXT NOT NULL UNIQUE
+);
 `;
 
 function hashToken(token: string): string {
@@ -88,11 +99,25 @@ function hashToken(token: string): string {
 }
 
 function emptyProfile(): Account {
-  return { nickname: '', email: '', passwordSalt: '', passwordHash: '' };
+  return {
+    uxid: '',
+    nickname: '',
+    email: '',
+    passwordSalt: '',
+    passwordHash: '',
+  };
 }
 
 function emptyEntry(): AccountEntry {
   return { uid: '', profile: emptyProfile(), sessions: [] };
+}
+
+/** uxid 的形状：> 10 字符、单个合法路径段、不和虚拟节点/字段名冲突。 */
+function validUxid(uxid: string): boolean {
+  if (uxid.length < UXID_MIN) return false;
+  const path = Path.of(uxid);
+  if (path === undefined || path.length !== 1) return false;
+  return !RESERVED.has(uxid) && !ACCOUNT_FIELDS.has(uxid);
 }
 
 function findSession(
@@ -156,6 +181,7 @@ export class AccountStore implements Store {
       .run('', JSON.stringify(emptyEntry()));
 
     this.data = this.readDatabase();
+    this.syncUxidIndex(this.data);
   }
 
   dispose(): void {
@@ -190,6 +216,12 @@ export class AccountStore implements Store {
 
         // 主键和 data 里的 uid 必须一致。
         if (entry.uid !== String(row['uid'])) continue;
+        if (
+          entry.profile === undefined ||
+          typeof entry.profile !== 'object'
+        )
+          continue;
+        if (typeof entry.profile.uxid !== 'string') entry.profile.uxid = '';
         if (entry.uid === '') empty = entry;
         else accounts.push(entry);
       } catch {
@@ -213,6 +245,71 @@ export class AccountStore implements Store {
     insert.run(db.empty.uid, JSON.stringify(db.empty));
     for (const account of db.accounts)
       insert.run(account.uid, JSON.stringify(account));
+
+    this.syncUxidIndex(db);
+  }
+
+  /** uxid → uid 的索引，和 state 在同一个事务里重建。 */
+  private syncUxidIndex(db: Database): void {
+    this.db.exec('DELETE FROM uxid_index');
+    const insert = this.db.prepare(
+      'INSERT OR IGNORE INTO uxid_index (uxid, uid) VALUES (?, ?)',
+    );
+    for (const account of db.accounts) {
+      if (account.profile.uxid !== '')
+        insert.run(account.profile.uxid, account.uid);
+    }
+  }
+
+  /** 登录标识：uid 优先，其次是非空 uxid。 */
+  private resolveLogin(identifier: string): string | undefined {
+    if (identifier === '') return undefined;
+
+    const byUid = findAccount(this.load(), identifier);
+    if (byUid !== undefined) return byUid.uid;
+
+    const row = this.db
+      .prepare('SELECT uid FROM uxid_index WHERE uxid = ?')
+      .get(identifier) as Record<string, unknown> | undefined;
+    return row === undefined ? undefined : String(row['uid']);
+  }
+
+  private validateUxid(
+    db: Database,
+    uid: string,
+    uxid: string,
+  ): StoreResult<void> | undefined {
+    if (uxid === '') return undefined;
+    if (!validUxid(uxid)) return StoreResult.error('invalid argument');
+    if (findAccount(db, uxid) !== undefined)
+      return StoreResult.error('already exists');
+
+    const row = this.db
+      .prepare('SELECT uid FROM uxid_index WHERE uxid = ?')
+      .get(uxid) as Record<string, unknown> | undefined;
+    if (row !== undefined && String(row['uid']) !== uid)
+      return StoreResult.error('already exists');
+
+    return undefined;
+  }
+
+  private setUxid(
+    cred: Credential,
+    uid: string,
+    uxid: string,
+  ): StoreResult<void> {
+    if (cred.uid !== uid) return StoreResult.error('permission denied');
+
+    return this.mutate((db) => {
+      const account = findAccount(db, uid);
+      if (account === undefined) return StoreResult.error('not found');
+
+      const failure = this.validateUxid(db, uid, uxid);
+      if (failure !== undefined) return failure;
+
+      account.profile.uxid = uxid;
+      return StoreResult.ok();
+    });
   }
 
   private mutate<T>(fn: (db: Database) => StoreResult<T>): StoreResult<T> {
@@ -323,9 +420,12 @@ export class AccountStore implements Store {
   private async registerWith(
     cred: Credential,
     password: string,
+    uxid = '',
   ): Promise<StoreResult<void>> {
     if (cred.uid !== '') return StoreResult.error('permission denied');
     if (password === '') return StoreResult.error('invalid argument');
+    if (uxid !== '' && !validUxid(uxid))
+      return StoreResult.error('invalid argument');
 
     const guest = this.guestSession(cred);
     if (guest === undefined || expired(guest))
@@ -343,10 +443,14 @@ export class AccountStore implements Store {
       if (findAccount(db, uid) !== undefined)
         return StoreResult.error('already exists');
 
+      const uxidFailure = this.validateUxid(db, uid, uxid);
+      if (uxidFailure !== undefined) return uxidFailure;
+
       removeSession(db.empty, tokenHash);
       db.accounts.push({
         uid,
         profile: {
+          uxid,
           nickname: '',
           email: '',
           passwordSalt: profile.salt,
@@ -365,7 +469,11 @@ export class AccountStore implements Store {
     if (cred.uid === '' || password === '')
       return StoreResult.error('permission denied');
 
-    const target = findAccount(this.load(), cred.uid);
+    const targetUid = this.resolveLogin(cred.uid);
+    if (targetUid === undefined)
+      return StoreResult.error('permission denied');
+
+    const target = findAccount(this.load(), targetUid);
     if (target === undefined) return StoreResult.error('permission denied');
     if (!(await this.verifyPassword(target.profile, password)))
       return StoreResult.error('permission denied');
@@ -376,7 +484,7 @@ export class AccountStore implements Store {
       if (guest === undefined || expired(guest))
         return StoreResult.error('permission denied');
 
-      const account = findAccount(db, cred.uid);
+      const account = findAccount(db, targetUid);
       if (account === undefined) return StoreResult.error('not found');
 
       removeSession(db.empty, tokenHash);
@@ -531,6 +639,14 @@ export class AccountStore implements Store {
       return this.newHandle('d', path, options, cred);
     }
 
+    if (field === 'uxid') {
+      if (this.identityOf(cred) === undefined)
+        return StoreResult.error('permission denied');
+      if (options.write && cred.uid !== uid)
+        return StoreResult.error('permission denied');
+      return this.newHandle('f', path, options, cred);
+    }
+
     if (field === 'nickname') {
       if (this.identityOf(cred) === undefined)
         return StoreResult.error('permission denied');
@@ -593,6 +709,10 @@ export class AccountStore implements Store {
 
     const field = relative.rest(1).key();
     if (field === '') return StoreResult.error('is a directory');
+    if (field === 'uxid')
+      return StoreResult.ok(
+        Bytes.slice(Bytes.from(account.profile.uxid), options),
+      );
     if (field === 'nickname')
       return StoreResult.ok(
         Bytes.slice(Bytes.from(account.profile.nickname), options),
@@ -622,11 +742,14 @@ export class AccountStore implements Store {
       if (payload === undefined || typeof payload !== 'object')
         return StoreResult.error('invalid argument');
       const password = payload['password'];
+      const uxid = payload['uxid'];
       if (typeof password !== 'string')
+        return StoreResult.error('invalid argument');
+      if (uxid !== undefined && typeof uxid !== 'string')
         return StoreResult.error('invalid argument');
 
       return key === 'register'
-        ? this.registerWith(handle.credential, password)
+        ? this.registerWith(handle.credential, password, uxid ?? '')
         : this.loginWith(handle.credential, password);
     }
 
@@ -641,6 +764,12 @@ export class AccountStore implements Store {
     if (uid === undefined) return StoreResult.error('not found');
     const field = relative.rest(1).key();
     if (field === '') return StoreResult.error('is a directory');
+
+    if (field === 'uxid') {
+      if (handle.credential.uid !== uid)
+        return StoreResult.error('permission denied');
+      return this.setUxid(handle.credential, uid, Bytes.to(data));
+    }
 
     if (field === 'nickname' || field === 'email') {
       if (handle.credential.uid !== uid)
@@ -663,7 +792,10 @@ export class AccountStore implements Store {
     return StoreResult.error('not found');
   }
 
-  async readdir(fd: StoreFd): Promise<StoreResult<string[]>> {
+  async readdir(
+    fd: StoreFd,
+    options: ReadDirOptions,
+  ): Promise<StoreResult<string[]>> {
     const handle = this.registry.getHandle(fd);
     if (handle === undefined) return StoreResult.error('fd not exists');
     if (!handle.options.read) return StoreResult.error('permission denied');
@@ -673,9 +805,12 @@ export class AccountStore implements Store {
 
     if (key === '')
       return StoreResult.ok(
-        this.load()
-          .accounts.map((account) => account.uid)
-          .filter((uid) => !RESERVED.has(uid)),
+        readdirPage(
+          this.load()
+            .accounts.map((account) => account.uid)
+            .filter((uid) => !RESERVED.has(uid)),
+          options,
+        ),
       );
 
     const uid = relative.at(0);
@@ -685,7 +820,7 @@ export class AccountStore implements Store {
 
     if (relative.rest(1).key() !== '')
       return StoreResult.error('not a directory');
-    return StoreResult.ok(['nickname', 'email']);
+    return StoreResult.ok(readdirPage(['uxid', 'nickname', 'email'], options));
   }
 
   async close(fd: StoreFd): Promise<StoreResult<void>> {
@@ -759,7 +894,7 @@ export class AccountStore implements Store {
       return StoreResult.ok({ type: 'd', size: 0 });
     }
     if (field === 'password') return StoreResult.ok({ type: 'f', size: 0 });
-    if (field === 'nickname' || field === 'email') {
+    if (field === 'nickname' || field === 'email' || field === 'uxid') {
       if (this.identityOf(cred) === undefined)
         return StoreResult.error('permission denied');
       return StoreResult.ok({

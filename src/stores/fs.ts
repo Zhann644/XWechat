@@ -2,9 +2,11 @@ import {
   Bytes,
   Credential,
   Path,
+  ReadDirOptions,
   ReadOptions,
   Registry,
   Kernel,
+  readdirPage,
   Store,
   StoreFd,
   StoreHandle,
@@ -147,7 +149,10 @@ export class FsStore implements Store {
     return route.store.write(fd, data, options);
   }
 
-  async readdir(fd: StoreFd): Promise<StoreResult<string[]>> {
+  async readdir(
+    fd: StoreFd,
+    options: ReadDirOptions,
+  ): Promise<StoreResult<string[]>> {
     const handle = this.registry.getHandle(fd);
     if (handle === undefined) return StoreResult.error('fd not exists');
 
@@ -158,16 +163,16 @@ export class FsStore implements Store {
     if (route === undefined) {
       if (!this.isMountDir(absolute))
         return StoreResult.error('not a directory');
-      return StoreResult.ok(mounted);
+      return StoreResult.ok(readdirPage(mounted, options));
     }
 
     // 真实目录的内容 + 挂在它下面的子 store，合成一份列表。
-    const listed = await route.store.readdir(fd);
+    const listed = await route.store.readdir(fd, options);
     if (!listed.ok) return listed;
 
     const names = [...listed.value];
     for (const name of mounted) if (!names.includes(name)) names.push(name);
-    return StoreResult.ok(names);
+    return StoreResult.ok(readdirPage(names, options));
   }
 
   async close(fd: StoreFd): Promise<StoreResult<void>> {

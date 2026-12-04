@@ -38,6 +38,8 @@ export {
   StoreNetFrame,
   StoreOptions,
   ReadOptions,
+  ReadDirOptions,
+  readdirPage,
   WriteOptions,
   Bytes,
   JSON2Bytes,

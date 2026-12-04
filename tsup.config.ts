@@ -1,10 +1,11 @@
 // tsup.config.ts
 import { defineConfig, type Options } from 'tsup';
 
-/** 可执行入口：kernel 服务端、gateway 客户端网关。 */
+/** 可执行入口：kernel 服务端、gateway 客户端网关、CLI 客户端。 */
 const hostEntry = {
   kernel: 'src/kernel/main.ts',
   gateway: 'src/gateway/index.ts',
+  client: 'src/client/main.ts',
 };
 const storesEntry = { stores: 'src/stores/index.ts' };
 
@@ -43,6 +44,7 @@ export default defineConfig(() => {
       ];
     case 'kernel':
     case 'gateway':
+    case 'client':
       // 输出名跟入口走，产物保持 dist/<入口>.js。
       return build({ [entryName]: hostEntry[entryName] }, false, []);
     case 'stores':

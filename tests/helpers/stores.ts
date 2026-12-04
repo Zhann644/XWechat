@@ -2,6 +2,7 @@ import {
   Bytes,
   Credential,
   Kernel,
+  ReadDirOptions,
   ReadOptions,
   Registry,
   Store,
@@ -73,7 +74,10 @@ export class RecordingStore implements Store {
     return StoreResult.ok();
   }
 
-  async readdir(fd: StoreFd): Promise<StoreResult<string[]>> {
+  async readdir(
+    fd: StoreFd,
+    _options: ReadDirOptions,
+  ): Promise<StoreResult<string[]>> {
     const handle = this.target(fd);
     if (handle === undefined) return StoreResult.error('fd not exists');
     this.record('readdir', handle.path);

@@ -35,13 +35,15 @@
 ## 2. 模型
 
 ```text
-Account = { nickname, email, passwordSalt, passwordHash }
+Account = { uxid, nickname, email, passwordSalt, passwordHash }
 Session = { tokenHash, expiresAt }
 AccountEntry = { uid, profile: Account, sessions: Session[] }
 Database = { empty: AccountEntry, accounts: AccountEntry[] }
 Token = string
 ```
 
+- `uid` 是唯一标识符，系统生成，不可改；
+- `uxid` 是辨识标识符，默认空；非空时唯一，>10 字符；
 - `empty`：`uid === ''`，profile 全空，游客 token 放 `empty.sessions`；
 - `empty` 不属于 `accounts`，不参与账号列表；
 - `Session.tokenHash` 是 SHA-256；`expiresAt` 是绝对时间；
@@ -58,10 +60,16 @@ CREATE TABLE IF NOT EXISTS state (
   uid TEXT PRIMARY KEY,
   data TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS uxid_index (
+  uxid TEXT PRIMARY KEY,
+  uid TEXT NOT NULL UNIQUE
+);
 ```
 
 - 每行一个 `AccountEntry`：`uid` 是主键，`data` 是 `JSON.stringify(AccountEntry)`；
 - `data` 里也存一份 uid；读写时校验主键和 data 里的 uid 一致；
+- `uxid_index` 是 `uxid → uid` 的查找表，`uid` 唯一；空 uxid 不写入；
 - `empty` 也占一行，主键为 `''`；
 - 没有 `accounts` / `sessions` / `tokens` 表；
 - 旧 `state(id, data)` 直接丢掉；旧的 `accounts` / `sessions` / `guest_tokens` 不再使用；
@@ -80,8 +88,8 @@ Credential = { uid, token }
 ```
 
 - `/account/token`：不需要身份；
-- `/account/register`：`cred.uid` 必须为空，token 是游客 token；uid 由系统生成；
-- `/account/login`：目标 uid 从 `cred.uid` 取，write 只传 `{ password }`；
+- `/account/register`：`cred.uid` 必须为空，token 是游客 token；uid 由系统生成；write 可带可选 `uxid`；
+- `/account/login`：目标可以是 uid 或非空 uxid，从 `cred.uid` 取；write 只传 `{ password }`；
 - `/account/continue`：游客拒绝；`cred.uid` 可以为空，由 token 反查 uid；非空时必须和 token 所属 entry 一致；
 - `/account/logout`：token 从 `cred.token` 取，游客/已登录都可以。
 
@@ -89,7 +97,7 @@ register 是唯一“uid 不是从 Credential 取”的地方：因为账号还�
 
 register 生成 uid 后客户端还不知道，所以 continue 允许 `cred.uid === ''`：store 用 token 找到 `AccountEntry` 并返回 uid。这里不限制“第一次”，token 本身不可猜即可；游客（empty entry）仍然拒绝。
 
-login 的 `cred.uid` 是目标账号：客户端需要先拿到 uid（注册后 `continue` 返回，或用户自己保存的 uid），然后把 `{ uid, token: 游客 token }` 放进 Credential；write 只传 `{ password }`。
+login 的 `cred.uid` 可以是 uid，也可以是非空 uxid：store 先按 uid 找，再走 `uxid_index` 找；write 只传 `{ password }`。
 
 ### 4.2 账号路径
 
@@ -115,8 +123,8 @@ login 的 `cred.uid` 是目标账号：客户端需要先拿到 uid（注册后 
 | 路径 | 读/写 | 谁能用 | 行为 |
 | --- | --- | --- | --- |
 | `/account/token` | read | 任何人 | 发游客 token，写进 `empty.sessions` |
-| `/account/register` | write | 游客 | `{ password }`，系统生成 uid，游客 token 转正 |
-| `/account/login` | write | 游客 | `{ password }`，目标 uid 来自 `cred.uid`，游客 token 转正 |
+| `/account/register` | write | 游客 | `{ password, uxid? }`，系统生成 uid，游客 token 转正 |
+| `/account/login` | write | 游客 | `{ password }`，目标 uid/uxid 来自 `cred.uid`，游客 token 转正 |
 | `/account/continue` | read | 已登录 | 返回 `{ uid, token }`，续期 |
 | `/account/logout` | write | 游客/已登录 | 删掉 `cred.token` 对应的 session |
 
@@ -126,13 +134,14 @@ login 的 `cred.uid` 是目标账号：客户端需要先拿到 uid（注册后 
 | --- | --- | --- |
 | `/account` | 游客/已登录 | 否（目录） |
 | `/account/<uid>` | 游客/已登录 | 否（目录） |
+| `/account/<uid>/uxid` | 公开 | 仅本人 |
 | `/account/<uid>/nickname` | 公开 | 仅本人 |
 | `/account/<uid>/email` | 仅本人 | 仅本人 |
 | `/account/<uid>/password` | 否 | 仅本人（写明文） |
 
 - 没有 `board`、`selfspace`、`passwordHash`、`passwordSalt` 路径；
 - `readdir /account` 返回所有 uid（不含 `empty`）；
-- `readdir /account/<uid>` 返回 `['nickname', 'email']`；
+- `readdir /account/<uid>` 返回 `['uxid', 'nickname', 'email']`；
 - `password` 是虚拟节点，不出现在 readdir；
 - `rename` 始终拒绝；`mkdir` / `unlink` 也拒绝。
 
@@ -187,7 +196,15 @@ login 的 `cred.uid` 是目标账号：客户端需要先拿到 uid（注册后 
 2. 重新 scrypt，更新 `profile.passwordSalt` / `passwordHash`；
 3. **不删 sessions**。
 
-### 6.7 rename / rmdir
+### 6.7 设置 uxid
+
+1. 仅本人，write `/account/<uid>/uxid`；
+2. 空字符串表示清除，不参与查找；
+3. 非空时必须 > 10 字符、单个合法路径段，且不等于虚拟节点名、账号字段名、任何 uid 或别人的 uxid；
+4. 更新 `profile.uxid`；`uxid_index` 在 save 时重建；
+5. 不删 sessions。
+
+### 6.8 rename / rmdir
 
 - rename：不支持，直接 `permission denied`；
 - rmdir：仅本人，`path` 必须等于 `cred.uid`，删整个 `AccountEntry`，sessions 随之消失。
@@ -226,10 +243,11 @@ login 的 `cred.uid` 是目标账号：客户端需要先拿到 uid（注册后 
 
 1. **TTL**：游客 10 分钟、登录 30 天，continue 滑动续期。
 2. **token 节点返回**：`{ token, expiresAt }`。
-3. **readdir**：`/account/<uid>` 只列 `nickname`、`email`，`password` 不列。
-4. **token fd 缓存**：同一 fd 多次 read 返回同一 token，用 `Map<Fd, { token, expiresAt }>`。
-5. **uid 生成**：ULID。
-6. **游客断连**：register/login 成功但还没 continue 时断连，`promoted` 已经为 true，因此不会自动 logout。
+3. **readdir**：`/account/<uid>` 列 `uxid`、`nickname`、`email`，`password` 不列。
+4. **uxid**：默认空；非空唯一，>10 字符；`uxid_index(uxid PK, uid UNIQUE)` 负责登录查找。
+5. **token fd 缓存**：同一 fd 多次 read 返回同一 token，用 `Map<Fd, { token, expiresAt }>`。
+6. **uid 生成**：ULID。
+7. **游客断连**：register/login 成功但还没 continue 时断连，`promoted` 已经为 true，因此不会自动 logout。
 
 ---
 

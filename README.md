@@ -3,7 +3,8 @@
 文件式存储内核 + 客户端 gateway。
 
 > 现状：内核、`AccountStore`（新的 `state` JSON 模型）、gateway 的转发 / 游客 token 捕获 /
-> continue 捕获 / 游客断连 logout 已就绪；聊天业务还没写。
+> continue 捕获 / 游客断连 logout，以及一个可注册、登录、读写账号字段的 CLI 客户端已就绪；
+> 聊天业务还没写。
 
 ## 目录
 
@@ -13,6 +14,7 @@
 | `src/kernel/main.ts` | 内核入口，构建成 `dist/kernel.js`；`index.ts` 是纯库出口 |
 | `src/kernel/sqlite.ts` | 给 vm 里的 store 提供 `DatabaseSync`（`@kernel/sqlite`） |
 | `src/gateway/` | 客户端网关：转发 `call`，捕获游客 token 与 continue |
+| `src/client/` | 交互式 CLI 客户端，通过 gateway 操作账号 |
 | `src/stores/` | `FsStore`（前缀路由）、`AccountStore`（账号 / 游客 token / session） |
 | `docs/` | 数据模型说明与伪代码 |
 | `tests/` | `node:test` 单测与端到端测试 |
@@ -47,14 +49,61 @@ npm run start:gateway
 # gateway listening on 127.0.0.1:3081
 ```
 
+再开一个终端：
+
+```sh
+npm run start:client
+```
+
 账号与 session 默认落在 `./xwechat.db`（SQLite），可用 `XWECHAT_DB` 指定路径。
 旧库不迁移：旧的 `state(id, data)` 会被丢掉，新建 `state(uid, data)`；
 旧的 `accounts` / `sessions` / `guest_tokens` 不再使用。
+
+## CLI 客户端
+
+`src/client/main.ts` 是一个交互式客户端，只走 gateway 的 TCP NDJSON 协议。
+
+```sh
+npm run build
+npm run start:client
+# XWECHAT_GATEWAY_HOST / XWECHAT_GATEWAY_PORT 可覆盖 gateway 地址
+```
+
+支持的命令：
+
+| 命令 | 作用 |
+| --- | --- |
+| `register <password>` | 注册，uid 由服务端生成 |
+| `login <uid> <password>` | 登录 |
+| `whoami` | 查看当前 uid（continue 续期） |
+| `get <nickname\|email>` | 读本人字段 |
+| `set <nickname\|email> <value>` | 写本人字段 |
+| `passwd <new-password>` | 改密码 |
+| `ls` | 列出账号 uid |
+| `logout` | 注销当前 token |
+| `help` / `quit` | 帮助 / 退出 |
+
+首次使用：
+
+```text
+> register secret
+registered uid=01...
+> set nickname Alice
+nickname updated
+> get nickname
+nickname=Alice
+> ls
+accounts: 01...
+```
+
+注册只传 password，uid 由 `AccountStore` 生成；CLI 会在注册后自动读一次
+`/account/continue`，拿到生成的 uid 并让 gateway 缓存身份。
 
 ## 数据模型
 
 ```ts
 type Account = {
+  uxid: string;        // 辨识标识符，默认空；非空唯一，>10 字符
   nickname: string;
   email: string;
   passwordSalt: string; // base64
@@ -79,6 +128,7 @@ type Database = {
 ```
 
 - 每个 `AccountEntry` 一行：`state(uid TEXT PRIMARY KEY, data TEXT NOT NULL)`；
+- `uxid_index(uxid TEXT PRIMARY KEY, uid TEXT NOT NULL UNIQUE)` 负责 uxid → uid 查找；
 - `data` 是 `JSON.stringify(AccountEntry)`，里面也存一份 uid；
 - `empty` 也占一行，主键为 `''`；
 - 没有 `Auth` 结构体；身份查询直接返回 `AccountEntry` / `Session`；
@@ -103,8 +153,8 @@ type Credential = { readonly uid: string; readonly token: string };
 | 节点 | 读写 | 输入 | 行为 |
 | --- | --- | --- | --- |
 | `/account/token` | 只读 | — | 发 ULID 游客 token，返回 `{ token, expiresAt }` |
-| `/account/register` | 只写（游客） | `{ password }` | 生成 uid、建号，游客 token 转正 |
-| `/account/login` | 只写（游客） | `{ password }` | 目标 uid 来自 `cred.uid`，校验后转正 |
+| `/account/register` | 只写（游客） | `{ password, uxid? }` | 生成 uid、建号，游客 token 转正 |
+| `/account/login` | 只写（游客） | `{ password }` | 目标是 uid 或 uxid，来自 `cred.uid`，校验后转正 |
 | `/account/continue` | 只读（已登录） | — | 返回 `{ uid, token }` 并续期 |
 | `/account/logout` | 只写 | — | 删除 `cred.token` 对应的 session |
 
@@ -113,6 +163,8 @@ type Credential = { readonly uid: string; readonly token: string };
 - 游客 10 分钟、登录 30 天，continue 滑动续期；
 - token 是 ULID；库里只存 SHA-256；
 - uid 由 register 生成，不支持 rename；
+- uxid 默认空；非空时必须 >10 字符、唯一，不能和虚拟节点、账号字段名、已有 uid 重复；
+- 登录可以用 uid，也可以用非空 uxid；
 - 游客不能 continue；
 - 游客和已登录都可以 logout；
 - register 后客户端还不知道 uid，continue 允许 `cred.uid === ''`，
@@ -124,13 +176,14 @@ type Credential = { readonly uid: string; readonly token: string };
 | --- | --- | --- |
 | `/account` | 游客/已登录 | 否（目录） |
 | `/account/<uid>` | 游客/已登录 | 否（目录） |
+| `/account/<uid>/uxid` | 公开 | 仅本人 |
 | `/account/<uid>/nickname` | 公开 | 仅本人 |
 | `/account/<uid>/email` | 仅本人 | 仅本人 |
 | `/account/<uid>/password` | 否 | 仅本人（写明文，内部转 hash+salt） |
 
 - 没有 `board`、`selfspace`、`passwordHash` / `passwordSalt` 路径；
 - `readdir /account` 返回账号 uid（不含 `empty`）；
-- `readdir /account/<uid>` 返回 `['nickname', 'email']`；
+- `readdir /account/<uid>` 返回 `['uxid', 'nickname', 'email']`；
 - `password` 是虚拟节点，不出现在 readdir；
 - `rename`、`mkdir`、`unlink` 一律 `permission denied`；
 - `rmdir` 仅本人，删除整个 `AccountEntry`，sessions 随之消失。
@@ -138,13 +191,13 @@ type Credential = { readonly uid: string; readonly token: string };
 ## 客户端流程
 
 1. `read /account/token`（无身份）→ `{ token, expiresAt }`
-2. 注册：`write /account/register` `{ password }`
+2. 注册：`write /account/register` `{ password, uxid? }`
    - 用 `{ uid: '', token }`；
-   - 不传 uid，uid 由 store 生成。
+   - 不传 uid，uid 由 store 生成；uxid 可选。
 3. 读一次 `continue`（`cred.uid` 可以为空）→ `{ uid, token }`
 4. 登录：`write /account/login` `{ password }`
-   - Credential 用 `{ uid: 目标 uid, token: 游客 token }`；
-   - 目标 uid 从 `cred.uid` 取，write 只传 password。
+   - Credential 用 `{ uid: 目标 uid 或 uxid, token: 游客 token }`；
+   - 目标从 `cred.uid` 取，write 只传 password。
 5. 之后 `read /account/continue` 续期；正常访问 `/account/<uid>/...`
 
 ## gateway
@@ -173,6 +226,8 @@ gateway 只有一种帧：
 - 数据一律 `Uint8Array`，文本由调用方编解码；
 - 路径是 `StorePath`：`relative` 给业务看，`absolute` 给路由和 fd 用；
 - `open` 拿 `fd`，`read` / `write` / `readdir` 用 `fd`，`close` 释放；
+- `read` 用 `ReadOptions`（字节片）；`readdir` 用独立的 `ReadDirOptions`（offset/limit 分页）；
+- `ReadDirOptions.all` 读全部，`ReadDirOptions.page(offset, limit)` 读一页；
 - 身份是 `Credential`（uid + token）；`StoreHandle` 保存 open 时的 Credential；
 - 权限由各 store 自己判定，路由层不管。
 
@@ -186,9 +241,10 @@ npm run test:unit  # 只跑 tests/unit，直接对源码
 npm run test:e2e   # 先 npm run build，再真起 dist/kernel.js 与 dist/gateway.js
 ```
 
-当前覆盖：账号 / token / session（11 个账号单测）、内核与 gateway（3 个端到端）。
+当前覆盖：账号 / token / session（11 个账号单测）、内核与 gateway（3 个端到端）、
+CLI（1 个端到端）。
 端到端覆盖：游客 token → register 生成 uid → continue → login → 游客公开字段 →
-gateway 免 credential 调用 → 游客断连自动 logout。
+gateway 免 credential 调用 → 游客断连自动 logout → CLI 注册 / 登录 / 改昵称 / 改密码。
 
 ## 环境变量
 
@@ -203,13 +259,13 @@ gateway 免 credential 调用 → 游客断连自动 logout。
 
 | 脚本 | 作用 |
 | --- | --- |
-| `build` | 构建 `dist/kernel.js`、`dist/gateway.js` 与 `dist/stores.js` |
-| `build:kernel` / `build:gateway` / `build:stores` | 单入口构建 |
+| `build` | 构建 `dist/kernel.js`、`dist/gateway.js`、`dist/client.js` 与 `dist/stores.js` |
+| `build:kernel` / `build:gateway` / `build:client` / `build:stores` | 单入口构建 |
 | `typecheck` | `tsc --noEmit`（含 `tests/`） |
 | `lint` | `eslint src tests` |
 | `test` / `test:unit` / `test:e2e` | 见上 |
 | `format` | prettier |
-| `start:kernel` / `start:gateway` | 运行对应入口 |
+| `start:kernel` / `start:gateway` / `start:client` | 运行对应入口 |
 
 ## 当前限制
 
