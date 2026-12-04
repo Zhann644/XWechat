@@ -1,6 +1,6 @@
-# Group 模型（草案）
+# Group 模型
 
-> 状态：设计稿，尚未实现。现有代码不改，保持编译通过。
+> 状态：已实现（GroupStore、消息库懒创建、gxid_index）。
 > 依据：本轮讨论的选择。
 
 ## 1. 已确认的方向
@@ -52,7 +52,7 @@ type GroupSettings = {
 - `gxid → gid` 用 `gid_index` 表解析，类似账号的 `uxid_index`；
 - 没有 `createdAt` / `updatedAt` / `lastMessage` 这些派生字段；
 - 消息顺序按 `mid`（ULID 时间有序）；
-- `visibility` 存在索引里，`join` 存在群自己的 DB 里。
+- `visibility` 和 `join` 都在 `index.db`：`visibility` 在 groups 行，`join` 在 settings 行。
 
 ## 3. 物理组织
 
@@ -234,8 +234,8 @@ apply = false
 | `/group/<gid>/settings` | 成员 | owner/admin |
 | `/group/<gid>/members` | 成员（public 也可见） | 否 |
 | `/group/<gid>/members/<uid>` | 成员 | owner/admin 加人/改角色；unlink 移除 |
-| `/group/<gid>/messages` | 成员（public 也可见） | 成员发消息 |
-| `/group/<gid>/messages/<mid>` | 成员（public 也可见） | 否 |
+| `/group/<gid>/messages` | 成员 | 成员发消息 |
+| `/group/<gid>/messages/<mid>` | 成员 | 否 |
 | `/group/<gid>/invites` | owner/admin | 创建邀请 |
 | `/group/<gid>/invites/<code>` | owner/admin | 读详情；unlink 撤销 |
 | `/group/<gid>/applications` | owner/admin | 否 |
@@ -305,6 +305,7 @@ write /group/<gid>/applications/<uid> { status: "approved" | "rejected" }
 - 解散群：先删 index 行/成员/settings，再 best-effort 删消息文件；
 - 消息文件可能留下 orphan，后续可扫描修复；
 - 账号删除：清理 index 里的 members/applications，**保留 groups 和消息**；群主删除后群主字段保留，后续可做转移/清理。
+- GroupStore 只从 `Credential.uid` 取 owner/member，不自己校验账号 token；需要由 gateway/上层保证 cred 的有效性。
 - index 的 `groups.path` 和实际 hash 目录不一致时以 hash 计算为准，index 只做校验。
 
 ## 9. 实现选择

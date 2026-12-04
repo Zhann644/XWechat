@@ -2,9 +2,9 @@
 
 文件式存储内核 + 客户端 gateway。
 
-> 现状：内核、`AccountStore`（新的 `state` JSON 模型）、gateway 的转发 / 游客 token 捕获 /
-> continue 捕获 / 游客断连 logout，以及一个可注册、登录、读写账号字段的 CLI 客户端已就绪；
-> 聊天业务还没写。
+> 现状：内核、`AccountStore`（新的 `state` JSON 模型）、`GroupStore`（群 / 成员 / 消息）、
+> gateway 的转发 / 游客 token 捕获 / continue 捕获 / 游客断连 logout，以及一个可注册、登录、
+> 读写账号字段的 CLI 客户端已就绪。
 
 ## 目录
 
@@ -15,7 +15,7 @@
 | `src/kernel/sqlite.ts` | 给 vm 里的 store 提供 `DatabaseSync`（`@kernel/sqlite`） |
 | `src/gateway/` | 客户端网关：转发 `call`，捕获游客 token 与 continue |
 | `src/client/` | 交互式 CLI 客户端，通过 gateway 操作账号 |
-| `src/stores/` | `FsStore`（前缀路由）、`AccountStore`（账号 / 游客 token / session） |
+| `src/stores/` | `FsStore`（前缀路由）、`AccountStore`（账号 / 游客 token / session）、`GroupStore`（群 / 成员 / 消息） |
 | `docs/` | 数据模型说明与伪代码 |
 | `tests/` | `node:test` 单测与端到端测试 |
 
@@ -23,6 +23,7 @@
 
 - [docs/account-model.md](docs/account-model.md)
 - [docs/account.pseudo.md](docs/account.pseudo.md)
+- [docs/group-model.md](docs/group-model.md)
 - [docs/pseudocode.md](docs/pseudocode.md)
 
 ## 快速开始
@@ -40,6 +41,8 @@ npm run start:kernel
 mounted FsStore at /
 > mkst AccountStore /account
 mounted AccountStore at /account
+> mkst GroupStore /group
+mounted GroupStore at /group
 ```
 
 另开一个终端：
@@ -56,6 +59,8 @@ npm run start:client
 ```
 
 账号与 session 默认落在 `./xwechat.db`（SQLite），可用 `XWECHAT_DB` 指定路径。
+群默认落在 `./groups`，可用 `XWECHAT_GROUPS_DIR` 指定；群索引是 `groups/index.db`，
+每群消息库在第一次发消息时才创建。
 旧库不迁移：旧的 `state(id, data)` 会被丢掉，新建 `state(uid, data)`；
 旧的 `accounts` / `sessions` / `guest_tokens` 不再使用。
 
@@ -69,18 +74,45 @@ npm run start:client
 # XWECHAT_GATEWAY_HOST / XWECHAT_GATEWAY_PORT 可覆盖 gateway 地址
 ```
 
+token 文件（自动 continue）：
+
+```sh
+node dist/client.js --token-file ~/.xwechat/token.json
+# 或 XWECHAT_TOKEN_FILE=~/.xwechat/token.json
+```
+
+- 登录/注册成功后把 `{ uid, token }` 写入该文件，权限 0600；
+- 启动时如果文件存在，先读出来调用 `/account/continue`，成功就 `resumed uid=...`；
+- `--no-token` 关闭 token 文件；不传参数则不读写任何 token 文件。
+
 支持的命令：
 
 | 命令 | 作用 |
 | --- | --- |
-| `register <password>` | 注册，uid 由服务端生成 |
-| `login <uid> <password>` | 登录 |
+| `register <password> [uxid]` | 注册，uid 由服务端生成，uxid 可选 |
+| `login <uid\|uxid> <password>` | 登录 |
 | `whoami` | 查看当前 uid（continue 续期） |
-| `get <nickname\|email>` | 读本人字段 |
-| `set <nickname\|email> <value>` | 写本人字段 |
+| `get <uxid\|nickname\|email>` | 读本人字段 |
+| `set <uxid\|nickname\|email> <value>` | 写本人字段 |
 | `passwd <new-password>` | 改密码 |
 | `ls` | 列出账号 uid |
 | `logout` | 注销当前 token |
+| `rmaccount` | 删除当前账号（群成员会被清理，消息保留） |
+| `gcreate` | 原子创建群，返回 gid |
+| `gls` / `gdiscover` | 我的群 / 可发现群 |
+| `ginfo <gid>` | 群内节点 |
+| `gget <gid> <name\|gxid\|owner\|settings>` | 读群字段 |
+| `gname <gid> <name>` / `ggxid <gid> <gxid>` | 改群名 / gxid |
+| `gsettings <gid> <json>` | 改 visibility/join |
+| `gmembers <gid>` / `gmember <gid> <uid>` | 成员列表 / 查角色 |
+| `gadd <gid> <uid> [admin\|member]` / `gremove <gid> <uid>` | 加人 / 移除 |
+| `gowner <gid> <uid>` | 转让群主 |
+| `gsend <gid> <body>` | 发消息 |
+| `gmsgs <gid> [offset] [limit]` / `gmsg <gid> <mid>` | 消息分页 / 读消息 |
+| `ginvite <gid> [admin\|member]` / `ginvs <gid>` / `ginv <gid> <code>` / `grevoke <gid> <code>` | 邀请码创建/列表/详情/撤销 |
+| `gjoin <gid> [code]` / `gapply <gid>` | 加入 / 申请 |
+| `gapps <gid>` / `gapp <gid> <uid>` / `gapprove <gid> <uid>` / `greject <gid> <uid>` | 申请列表/状态/审批 |
+| `gleave <gid>` / `gdelete <gid>` | 退出 / 解散 |
 | `help` / `quit` | 帮助 / 退出 |
 
 首次使用：
@@ -96,7 +128,7 @@ nickname=Alice
 accounts: 01...
 ```
 
-注册只传 password，uid 由 `AccountStore` 生成；CLI 会在注册后自动读一次
+注册只传 password（可选 uxid），uid 由 `AccountStore` 生成；CLI 会在注册后自动读一次
 `/account/continue`，拿到生成的 uid 并让 gateway 缓存身份。
 
 ## 数据模型
@@ -241,10 +273,11 @@ npm run test:unit  # 只跑 tests/unit，直接对源码
 npm run test:e2e   # 先 npm run build，再真起 dist/kernel.js 与 dist/gateway.js
 ```
 
-当前覆盖：账号 / token / session（11 个账号单测）、内核与 gateway（3 个端到端）、
-CLI（1 个端到端）。
+当前覆盖：49 个单测（账号 12、GroupStore 7、其余为内核 / 路径 / store-utils 等）
+和 5 个端到端（gateway 2、kernel 1、CLI 2）。
 端到端覆盖：游客 token → register 生成 uid → continue → login → 游客公开字段 →
-gateway 免 credential 调用 → 游客断连自动 logout → CLI 注册 / 登录 / 改昵称 / 改密码。
+gateway 免 credential 调用 → 游客断连自动 logout → CLI 注册 / 登录 / 改昵称 / 改密码 →
+token 文件自动 continue → CLI 建群 / 改名 / 发消息 / 分页 / 解散。
 
 ## 环境变量
 
@@ -252,6 +285,8 @@ gateway 免 credential 调用 → 游客断连自动 logout → CLI 注册 / 登
 | --- | --- |
 | `XWECHAT_SOCKET` | kernel unix socket 路径，默认 `/tmp/xwechat-kernel.sock` |
 | `XWECHAT_DB` | AccountStore 的 SQLite 路径，默认 `./xwechat.db` |
+| `XWECHAT_GROUPS_DIR` | GroupStore 的根目录，默认 `./groups` |
+| `XWECHAT_TOKEN_FILE` | CLI 的 token 文件路径，等价于 `--token-file` |
 | `XWECHAT_GATEWAY_HOST` | gateway 监听地址，默认 `127.0.0.1` |
 | `XWECHAT_GATEWAY_PORT` | gateway 监听端口，默认 `3081`；`0` 表示系统分配 |
 
