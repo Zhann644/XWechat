@@ -4,6 +4,7 @@ import { env } from 'node:process';
 import { promisify } from 'node:util';
 import { DatabaseSync } from '@kernel/sqlite';
 import { ulid } from 'ulid';
+import { removeAccountFromGroups } from './group';
 import {
   Bytes,
   Bytes2JSON,
@@ -843,12 +844,15 @@ export class AccountStore implements Store {
     if (relative.length !== 1 || relative.at(0) !== cred.uid)
       return StoreResult.error('permission denied');
 
-    return this.mutate((db) => {
+    const result = this.mutate((db) => {
       const account = findAccount(db, cred.uid);
       if (account === undefined) return StoreResult.error('not found');
       db.accounts = db.accounts.filter((item) => item.uid !== cred.uid);
       return StoreResult.ok();
     });
+
+    if (result.ok) removeAccountFromGroups(cred.uid);
+    return result;
   }
 
   /** uid 是系统生成的，不支持 rename。 */

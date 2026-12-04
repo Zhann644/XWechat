@@ -2,10 +2,12 @@ import os from 'node:os';
 import path from 'node:path';
 import * as bufferModule from 'node:buffer';
 import * as cryptoModule from 'node:crypto';
+import * as fsModule from 'node:fs';
+import * as nodePathModule from 'node:path';
 import { env as processEnv } from 'node:process';
 import * as utilModule from 'node:util';
 import chokidar from 'chokidar';
-import { ulid } from 'ulid';
+import { monotonicFactory, ulid } from 'ulid';
 import { ModuleGraph, ModuleExports } from '@utils/module-graph';
 
 import { Kernel } from './kernel';
@@ -39,11 +41,13 @@ const storeExternals = new Map<string, ModuleExports>([
       ...storeUtils,
     },
   ],
-  ['ulid', { ulid }],
+  ['ulid', { ulid, monotonicFactory }],
   // stores 里用到的 Node 内置模块：esbuild 会把 node:xxx 归一成裸名，
   // vm 的模块图只认这里显式提供的键。
   ['buffer', bufferModule],
   ['crypto', cryptoModule],
+  ['fs', fsModule],
+  ['path', nodePathModule],
   ['process', { env: processEnv }],
   ['util', utilModule],
   ['@kernel/sqlite', { DatabaseSync }],
