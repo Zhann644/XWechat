@@ -14,7 +14,7 @@ export { initLogger } from './cli';
 
 // ----- 路径与身份
 
-export { Path, Segment } from './path';
+export { Path } from './path';
 export { Credential } from './cred';
 
 // ----- store 契约

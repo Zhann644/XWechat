@@ -4,7 +4,6 @@ import {
   Kernel,
   ReadOptions,
   Registry,
-  Segment,
   Store,
   StoreFd,
   StoreHandle,
@@ -74,7 +73,7 @@ export class RecordingStore implements Store {
     return StoreResult.ok();
   }
 
-  async readdir(fd: StoreFd): Promise<StoreResult<Segment[]>> {
+  async readdir(fd: StoreFd): Promise<StoreResult<string[]>> {
     const handle = this.target(fd);
     if (handle === undefined) return StoreResult.error('fd not exists');
     this.record('readdir', handle.path);
@@ -108,17 +107,11 @@ export class RecordingStore implements Store {
     return StoreResult.ok({ type: 'f', size: 1 });
   }
 
-  async mkdir(
-    _cred: Credential,
-    _path: StorePath,
-  ): Promise<StoreResult<void>> {
+  async mkdir(_cred: Credential, _path: StorePath): Promise<StoreResult<void>> {
     return StoreResult.ok();
   }
 
-  async rmdir(
-    _cred: Credential,
-    _path: StorePath,
-  ): Promise<StoreResult<void>> {
+  async rmdir(_cred: Credential, _path: StorePath): Promise<StoreResult<void>> {
     return StoreResult.ok();
   }
 }

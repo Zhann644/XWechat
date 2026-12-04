@@ -5,7 +5,6 @@ import {
   ReadOptions,
   Registry,
   Kernel,
-  Segment,
   Store,
   StoreFd,
   StoreHandle,
@@ -63,15 +62,15 @@ export class FsStore implements Store {
    * 挂在这个位置下面的子项，用来把挂载点拼成目录项。
    * 只看「下一段」而不是只看直接子目录：`/a/b` 挂上 store 时，`/` 也要能看到 `a`。
    */
-  private mountChildren(path: Path): Segment[] {
-    const names: Segment[] = [];
+  private mountChildren(path: Path): string[] {
+    const names: string[] = [];
 
     for (const [key] of this.registry.list()) {
       const prefix = Path.from(key) as Path;
       if (prefix.isRoot || prefix.length <= path.length) continue;
       if (!prefix.startsWith(path)) continue;
 
-      const name = prefix.at(path.length) as Segment;
+      const name = prefix.at(path.length) as string;
       if (!names.includes(name)) names.push(name);
     }
 
@@ -148,7 +147,7 @@ export class FsStore implements Store {
     return route.store.write(fd, data, options);
   }
 
-  async readdir(fd: StoreFd): Promise<StoreResult<Segment[]>> {
+  async readdir(fd: StoreFd): Promise<StoreResult<string[]>> {
     const handle = this.registry.getHandle(fd);
     if (handle === undefined) return StoreResult.error('fd not exists');
 

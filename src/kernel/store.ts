@@ -1,5 +1,4 @@
 import { Credential } from './cred';
-import { Segment } from './path';
 import { Registry } from './registry';
 import { Kernel } from './kernel';
 import {
@@ -36,7 +35,7 @@ export interface Store {
     data: Bytes,
     options: WriteOptions,
   ): Promise<StoreResult<void>>;
-  readdir(fd: StoreFd): Promise<StoreResult<Segment[]>>;
+  readdir(fd: StoreFd): Promise<StoreResult<string[]>>;
   close(fd: StoreFd): Promise<StoreResult<void>>;
 
   rename(

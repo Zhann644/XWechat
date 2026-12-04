@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Path, Segment } from '@kernel/path';
+import { Path } from '@kernel/path';
 
 test('root 是最短路径', () => {
   assert.equal(Path.root.toString(), '/');
@@ -55,10 +55,4 @@ test('结构操作', () => {
   assert.equal(path.join('d')?.toString(), '/a/b/c/d');
   assert.equal(path.join(Path.root)?.toString(), '/a/b/c');
   assert.equal(path.equals(path), true);
-});
-
-test('Segment 只在校验入口打标', () => {
-  assert.equal(Segment.of('ok'), 'ok');
-  assert.equal(Segment.of('a/b'), undefined);
-  assert.equal(Segment.unsafe('a/b'), 'a/b');
 });

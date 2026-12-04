@@ -4,9 +4,9 @@ const SEGMENT_CHARS = /^[A-Za-z0-9_@.+:-]+$/;
  * 已校验过的一段路径。运行时就是 string，类型上与普通字符串、StoreFd 都不互通。
  * 原始文本走 Path.of / Path.from 校验，或者用 Segment.unsafe 对已校验的数据打标。
  */
-export type Segment = string;
+type Segment = string;
 
-export const Segment = {
+const Segment = {
   /** 校验并构造；不合法返回 undefined。 */
   of(raw: string): Segment | undefined {
     if (isValidSegment(raw)) return Segment.unsafe(raw);
