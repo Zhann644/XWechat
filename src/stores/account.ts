@@ -221,10 +221,7 @@ export class AccountStore implements Store {
 
         // 主键和 data 里的 uid 必须一致。
         if (entry.uid !== String(row['uid'])) continue;
-        if (
-          entry.profile === undefined ||
-          typeof entry.profile !== 'object'
-        )
+        if (entry.profile === undefined || typeof entry.profile !== 'object')
           continue;
         if (typeof entry.profile.uxid !== 'string') entry.profile.uxid = '';
         if (entry.uid === '') empty = entry;
@@ -475,8 +472,7 @@ export class AccountStore implements Store {
       return StoreResult.error('permission denied');
 
     const targetUid = this.resolveLogin(cred.uid);
-    if (targetUid === undefined)
-      return StoreResult.error('permission denied');
+    if (targetUid === undefined) return StoreResult.error('permission denied');
 
     const target = findAccount(this.load(), targetUid);
     if (target === undefined) return StoreResult.error('permission denied');

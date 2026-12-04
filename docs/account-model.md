@@ -12,23 +12,23 @@
 
 ## 1. 已确认的决定
 
-| 问题 | 决定 |
-| --- | --- |
-| 旧库 | **旧 `state(id, data)` 丢弃**；旧的 token 表不再使用；不做迁移 |
-| `Database` 落库 | 每个 `AccountEntry` 一行：`uid` 主键 + `data` JSON；`data` 里也存一份 uid |
-| token 存在哪 | 不建 tokensTable；每个 `AccountEntry.sessions` 自己存 |
-| token 存原文还是 hash | 库里只存 **SHA-256**；原文只给客户端 |
-| expiresAt | 需要，放在 `Session` 里，不放 Auth |
-| `Auth` 结构体 | 删除，不再有 `Auth { uid, token, guest, expiresAt }` |
-| uid 来源 | **系统生成**，register 不再让客户端填 uid |
-| rename | **删除**，uid 不再支持修改 |
-| 认证操作的 uid/token | 一律从 `Credential` 取，不从 write payload 读 |
-| 游客 continue | **不支持**；`cred.uid === ''` 直接拒绝 |
-| 游客断连 | gateway 自动调用 `/account/logout` 删除游客 token |
-| `Account` 字段 | `nickname`、`email`、`passwordSalt`、`passwordHash` |
-| `selfspace` | 删除；`email` 直接挂 uid 下 |
-| 改密码 | 保留 `/account/<uid>/password` 虚拟节点，写明文 |
-| continue 返回 | `{ uid, token }`；游客拒绝；`cred.uid` 可为空，由 token 反查 uid |
+| 问题                  | 决定                                                                      |
+| --------------------- | ------------------------------------------------------------------------- |
+| 旧库                  | **旧 `state(id, data)` 丢弃**；旧的 token 表不再使用；不做迁移            |
+| `Database` 落库       | 每个 `AccountEntry` 一行：`uid` 主键 + `data` JSON；`data` 里也存一份 uid |
+| token 存在哪          | 不建 tokensTable；每个 `AccountEntry.sessions` 自己存                     |
+| token 存原文还是 hash | 库里只存 **SHA-256**；原文只给客户端                                      |
+| expiresAt             | 需要，放在 `Session` 里，不放 Auth                                        |
+| `Auth` 结构体         | 删除，不再有 `Auth { uid, token, guest, expiresAt }`                      |
+| uid 来源              | **系统生成**，register 不再让客户端填 uid                                 |
+| rename                | **删除**，uid 不再支持修改                                                |
+| 认证操作的 uid/token  | 一律从 `Credential` 取，不从 write payload 读                             |
+| 游客 continue         | **不支持**；`cred.uid === ''` 直接拒绝                                    |
+| 游客断连              | gateway 自动调用 `/account/logout` 删除游客 token                         |
+| `Account` 字段        | `nickname`、`email`、`passwordSalt`、`passwordHash`                       |
+| `selfspace`           | 删除；`email` 直接挂 uid 下                                               |
+| 改密码                | 保留 `/account/<uid>/password` 虚拟节点，写明文                           |
+| continue 返回         | `{ uid, token }`；游客拒绝；`cred.uid` 可为空，由 token 反查 uid          |
 
 ---
 
@@ -120,24 +120,24 @@ login 的 `cred.uid` 可以是 uid，也可以是非空 uxid：store 先按 uid 
 
 ### 5.1 认证节点
 
-| 路径 | 读/写 | 谁能用 | 行为 |
-| --- | --- | --- | --- |
-| `/account/token` | read | 任何人 | 发游客 token，写进 `empty.sessions` |
-| `/account/register` | write | 游客 | `{ password, uxid? }`，系统生成 uid，游客 token 转正 |
-| `/account/login` | write | 游客 | `{ password }`，目标 uid/uxid 来自 `cred.uid`，游客 token 转正 |
-| `/account/continue` | read | 已登录 | 返回 `{ uid, token }`，续期 |
-| `/account/logout` | write | 游客/已登录 | 删掉 `cred.token` 对应的 session |
+| 路径                | 读/写 | 谁能用      | 行为                                                           |
+| ------------------- | ----- | ----------- | -------------------------------------------------------------- |
+| `/account/token`    | read  | 任何人      | 发游客 token，写进 `empty.sessions`                            |
+| `/account/register` | write | 游客        | `{ password, uxid? }`，系统生成 uid，游客 token 转正           |
+| `/account/login`    | write | 游客        | `{ password }`，目标 uid/uxid 来自 `cred.uid`，游客 token 转正 |
+| `/account/continue` | read  | 已登录      | 返回 `{ uid, token }`，续期                                    |
+| `/account/logout`   | write | 游客/已登录 | 删掉 `cred.token` 对应的 session                               |
 
 ### 5.2 账号字段
 
-| 路径 | 读 | 写 |
-| --- | --- | --- |
-| `/account` | 游客/已登录 | 否（目录） |
-| `/account/<uid>` | 游客/已登录 | 否（目录） |
-| `/account/<uid>/uxid` | 公开 | 仅本人 |
-| `/account/<uid>/nickname` | 公开 | 仅本人 |
-| `/account/<uid>/email` | 仅本人 | 仅本人 |
-| `/account/<uid>/password` | 否 | 仅本人（写明文） |
+| 路径                      | 读          | 写               |
+| ------------------------- | ----------- | ---------------- |
+| `/account`                | 游客/已登录 | 否（目录）       |
+| `/account/<uid>`          | 游客/已登录 | 否（目录）       |
+| `/account/<uid>/uxid`     | 公开        | 仅本人           |
+| `/account/<uid>/nickname` | 公开        | 仅本人           |
+| `/account/<uid>/email`    | 仅本人      | 仅本人           |
+| `/account/<uid>/password` | 否          | 仅本人（写明文） |
 
 - 没有 `board`、`selfspace`、`passwordHash`、`passwordSalt` 路径；
 - `readdir /account` 返回所有 uid（不含 `empty`）；

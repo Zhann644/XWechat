@@ -150,9 +150,7 @@ export const StoreResult = {
 export type StoreCallRequest = MethodUnion<Store>;
 
 export type StoreCallError =
-  | 'call failed'
-  | 'master store not exists'
-  | 'store method not exists';
+  'call failed' | 'master store not exists' | 'store method not exists';
 
 /**
  * invoke 的 Ok 载荷：store 方法返回的那个 Result（业务结果），

@@ -72,7 +72,11 @@ test('StorePath 过 JSON 后还原成 Path', () => {
     id: '2',
     request: {
       name: 'open',
-      args: [Credential.create('u'), StorePath.of(absolute, relative), StoreOptions.read],
+      args: [
+        Credential.create('u'),
+        StorePath.of(absolute, relative),
+        StoreOptions.read,
+      ],
     },
   };
 

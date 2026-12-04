@@ -235,171 +235,177 @@ async function startGateway(
   return { port: Number(match[1]), stop: () => child.kill('SIGKILL') };
 }
 
-test('gateway：游客 token → register/login 转正 → continue 捕获身份', { timeout: 60000 }, async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xwechat-gateway-'));
-  const socketPath = path.join(dir, 'kernel.sock');
-  const dbPath = path.join(dir, 'accounts.db');
+test(
+  'gateway：游客 token → register/login 转正 → continue 捕获身份',
+  { timeout: 60000 },
+  async (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xwechat-gateway-'));
+    const socketPath = path.join(dir, 'kernel.sock');
+    const dbPath = path.join(dir, 'accounts.db');
 
-  const kernel = await startKernel(repoRoot, socketPath, dbPath);
-  const gateway = await startGateway(socketPath);
-  const sockets: FrameSocket[] = [];
+    const kernel = await startKernel(repoRoot, socketPath, dbPath);
+    const gateway = await startGateway(socketPath);
+    const sockets: FrameSocket[] = [];
 
-  t.after(() => {
-    for (const socket of sockets) socket.close();
-    gateway.stop();
-    kernel.stop();
-    fs.rmSync(dir, { recursive: true, force: true });
-  });
+    t.after(() => {
+      for (const socket of sockets) socket.close();
+      gateway.stop();
+      kernel.stop();
+      fs.rmSync(dir, { recursive: true, force: true });
+    });
 
-  const connect = async (): Promise<FrameSocket> => {
-    const socket = await FrameSocket.connectTcp(gateway.port);
-    sockets.push(socket);
-    return socket;
-  };
+    const connect = async (): Promise<FrameSocket> => {
+      const socket = await FrameSocket.connectTcp(gateway.port);
+      sockets.push(socket);
+      return socket;
+    };
 
-  // ----- alice：游客 token → register 转正 → continue 缓存
-  const alice = await connect();
-  const aliceToken = await guestToken(alice);
-  await register(alice, aliceToken, 'secret');
+    // ----- alice：游客 token → register 转正 → continue 缓存
+    const alice = await connect();
+    const aliceToken = await guestToken(alice);
+    await register(alice, aliceToken, 'secret');
 
-  // register 后 uid 未知，用 uid='' 让 continue 从 token 反查
-  const aliceSession = await continueSession(alice, aliceToken);
-  assert.ok(aliceSession);
-  if (!aliceSession) return;
-  const aliceUid = aliceSession['uid'] as string;
-  assert.ok(aliceUid.length > 0);
-  assert.equal(aliceSession['token'], aliceToken);
+    // register 后 uid 未知，用 uid='' 让 continue 从 token 反查
+    const aliceSession = await continueSession(alice, aliceToken);
+    assert.ok(aliceSession);
+    if (!aliceSession) return;
+    const aliceUid = aliceSession['uid'] as string;
+    assert.ok(aliceUid.length > 0);
+    assert.equal(aliceSession['token'], aliceToken);
 
-  // gateway 已经缓存身份：不带 credential 也能读写
-  const nickFd = await open(
-    alice,
-    'a-nick',
-    `/account/${aliceUid}/nickname`,
-    { read: true, write: true },
-  );
-  const wrote = await call(alice, 'a-write', {
-    name: 'write',
-    args: [nickFd, Bytes.from('Alice'), { append: false }],
-  });
-  assert.equal(wrote.ok, true);
-  const nick = await call(alice, 'a-read', {
-    name: 'read',
-    args: [nickFd, { offset: 0, limit: 64 }],
-  });
-  assert.equal(nick.ok, true);
-  assert.equal(Bytes.to(nick.value as Uint8Array), 'Alice');
-  await closeFd(alice, 'a-close', nickFd);
+    // gateway 已经缓存身份：不带 credential 也能读写
+    const nickFd = await open(
+      alice,
+      'a-nick',
+      `/account/${aliceUid}/nickname`,
+      { read: true, write: true },
+    );
+    const wrote = await call(alice, 'a-write', {
+      name: 'write',
+      args: [nickFd, Bytes.from('Alice'), { append: false }],
+    });
+    assert.equal(wrote.ok, true);
+    const nick = await call(alice, 'a-read', {
+      name: 'read',
+      args: [nickFd, { offset: 0, limit: 64 }],
+    });
+    assert.equal(nick.ok, true);
+    assert.equal(Bytes.to(nick.value as Uint8Array), 'Alice');
+    await closeFd(alice, 'a-close', nickFd);
 
-  // ----- 游客权限：nickname 公开读，email 拒绝，游客不能 continue
-  const guest = await guestToken(alice);
-  const guestCredential: Credential = { uid: '', token: guest };
-  const guestNick = await open(
-    alice,
-    'g-nick',
-    `/account/${aliceUid}/nickname`,
-    { read: true, write: false },
-    guestCredential,
-  );
-  await closeFd(alice, 'g-nick-close', guestNick);
+    // ----- 游客权限：nickname 公开读，email 拒绝，游客不能 continue
+    const guest = await guestToken(alice);
+    const guestCredential: Credential = { uid: '', token: guest };
+    const guestNick = await open(
+      alice,
+      'g-nick',
+      `/account/${aliceUid}/nickname`,
+      { read: true, write: false },
+      guestCredential,
+    );
+    await closeFd(alice, 'g-nick-close', guestNick);
 
-  const email = await call(
-    alice,
-    'g-email',
-    {
-      name: 'open',
-      args: [
-        target(`/account/${aliceUid}/email`),
-        { read: true, write: false },
-      ],
-    },
-    guestCredential,
-  );
-  assert.equal(email.ok, false);
-  assert.equal(email.error, 'permission denied');
+    const email = await call(
+      alice,
+      'g-email',
+      {
+        name: 'open',
+        args: [
+          target(`/account/${aliceUid}/email`),
+          { read: true, write: false },
+        ],
+      },
+      guestCredential,
+    );
+    assert.equal(email.ok, false);
+    assert.equal(email.error, 'permission denied');
 
-  assert.equal(await continueSession(alice, guest), undefined);
+    assert.equal(await continueSession(alice, guest), undefined);
 
-  // ----- alice 重新 login：目标 uid 来自 credential，write 只传 password
-  const loginToken = await guestToken(alice);
-  const loggedIn = await login(alice, loginToken, aliceUid, 'secret');
-  assert.equal(loggedIn.ok, true);
-  const loginSession = await continueSession(alice, loginToken, aliceUid);
-  assert.ok(loginSession);
-  if (loginSession) assert.equal(loginSession['uid'], aliceUid);
+    // ----- alice 重新 login：目标 uid 来自 credential，write 只传 password
+    const loginToken = await guestToken(alice);
+    const loggedIn = await login(alice, loginToken, aliceUid, 'secret');
+    assert.equal(loggedIn.ok, true);
+    const loginSession = await continueSession(alice, loginToken, aliceUid);
+    assert.ok(loginSession);
+    if (loginSession) assert.equal(loginSession['uid'], aliceUid);
 
-  // ----- bob：register → continue → logout 精确吊销
-  const bob = await connect();
-  const bobToken = await guestToken(bob);
-  await register(bob, bobToken, 'secret');
-  const bobSession = await continueSession(bob, bobToken);
-  assert.ok(bobSession);
-  if (!bobSession) return;
-  const bobUid = bobSession['uid'] as string;
+    // ----- bob：register → continue → logout 精确吊销
+    const bob = await connect();
+    const bobToken = await guestToken(bob);
+    await register(bob, bobToken, 'secret');
+    const bobSession = await continueSession(bob, bobToken);
+    assert.ok(bobSession);
+    if (!bobSession) return;
+    const bobUid = bobSession['uid'] as string;
 
-  const bobNick = await open(
-    bob,
-    'b-nick',
-    `/account/${bobUid}/nickname`,
-    { read: true, write: true },
-  );
-  await call(bob, 'b-write', {
-    name: 'write',
-    args: [bobNick, Bytes.from('Bob'), { append: false }],
-  });
-  await closeFd(bob, 'b-close', bobNick);
+    const bobNick = await open(bob, 'b-nick', `/account/${bobUid}/nickname`, {
+      read: true,
+      write: true,
+    });
+    await call(bob, 'b-write', {
+      name: 'write',
+      args: [bobNick, Bytes.from('Bob'), { append: false }],
+    });
+    await closeFd(bob, 'b-close', bobNick);
 
-  const revoked = await logout(bob, bobUid, bobToken);
-  assert.equal(revoked.ok, true);
+    const revoked = await logout(bob, bobUid, bobToken);
+    assert.equal(revoked.ok, true);
 
-  assert.equal(await continueSession(bob, bobToken, bobUid), undefined);
+    assert.equal(await continueSession(bob, bobToken, bobUid), undefined);
 
-  // ----- 密码错误：token 保持游客，后续不能 continue
-  const wrongToken = await guestToken(alice);
-  const wrong = await login(alice, wrongToken, aliceUid, 'wrong');
-  assert.equal(wrong.ok, false);
-  assert.equal(await continueSession(alice, wrongToken), undefined);
-});
+    // ----- 密码错误：token 保持游客，后续不能 continue
+    const wrongToken = await guestToken(alice);
+    const wrong = await login(alice, wrongToken, aliceUid, 'wrong');
+    assert.equal(wrong.ok, false);
+    assert.equal(await continueSession(alice, wrongToken), undefined);
+  },
+);
 
-test('gateway：游客断连会自动 logout 删除 token', { timeout: 60000 }, async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xwechat-gateway-'));
-  const socketPath = path.join(dir, 'kernel.sock');
-  const dbPath = path.join(dir, 'accounts.db');
+test(
+  'gateway：游客断连会自动 logout 删除 token',
+  { timeout: 60000 },
+  async (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xwechat-gateway-'));
+    const socketPath = path.join(dir, 'kernel.sock');
+    const dbPath = path.join(dir, 'accounts.db');
 
-  const kernel = await startKernel(repoRoot, socketPath, dbPath);
-  const gateway = await startGateway(socketPath);
-  const sockets: FrameSocket[] = [];
+    const kernel = await startKernel(repoRoot, socketPath, dbPath);
+    const gateway = await startGateway(socketPath);
+    const sockets: FrameSocket[] = [];
 
-  t.after(() => {
-    for (const socket of sockets) socket.close();
-    gateway.stop();
-    kernel.stop();
-    fs.rmSync(dir, { recursive: true, force: true });
-  });
+    t.after(() => {
+      for (const socket of sockets) socket.close();
+      gateway.stop();
+      kernel.stop();
+      fs.rmSync(dir, { recursive: true, force: true });
+    });
 
-  const connect = async (): Promise<FrameSocket> => {
-    const socket = await FrameSocket.connectTcp(gateway.port);
-    sockets.push(socket);
-    return socket;
-  };
+    const connect = async (): Promise<FrameSocket> => {
+      const socket = await FrameSocket.connectTcp(gateway.port);
+      sockets.push(socket);
+      return socket;
+    };
 
-  const visitor = await connect();
-  const token = await guestToken(visitor);
-  visitor.close();
+    const visitor = await connect();
+    const token = await guestToken(visitor);
+    visitor.close();
 
-  // 等 gateway 的断连清理跑完
-  await new Promise((resolve) => setTimeout(resolve, 200));
+    // 等 gateway 的断连清理跑完
+    await new Promise((resolve) => setTimeout(resolve, 200));
 
-  const probe = await connect();
-  const opened = await call(
-    probe,
-    'probe-open',
-    {
-      name: 'open',
-      args: [target('/account'), { read: true, write: false }],
-    },
-    { uid: '', token },
-  );
-  // token 已被删，身份无效
-  assert.equal(opened.ok, false);
-  assert.equal(opened.error, 'permission denied');
-});
+    const probe = await connect();
+    const opened = await call(
+      probe,
+      'probe-open',
+      {
+        name: 'open',
+        args: [target('/account'), { read: true, write: false }],
+      },
+      { uid: '', token },
+    );
+    // token 已被删，身份无效
+    assert.equal(opened.ok, false);
+    assert.equal(opened.error, 'permission denied');
+  },
+);

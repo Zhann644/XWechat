@@ -274,10 +274,7 @@ test('uxid：>10 字符、唯一，可用 uid 或 uxid 登录', async () => {
 
   // 不能和已有 uxid / 已有 uid 重复
   assert.equal(await setUxid(store, other.uid, other.token, uxid), false);
-  assert.equal(
-    await setUxid(store, other.uid, other.token, other.uid),
-    false,
-  );
+  assert.equal(await setUxid(store, other.uid, other.token, other.uid), false);
   assert.equal(
     await setUxid(store, other.uid, other.token, 'abcdefghij'),
     false,
@@ -510,9 +507,7 @@ test('SQLite 持久化：账号与游客 token 都还在', async () => {
     first.store.dispose();
 
     const second = setup(dbPath);
-    assert.ok(
-      await continueSession(second.store, account.token, account.uid),
-    );
+    assert.ok(await continueSession(second.store, account.token, account.uid));
 
     const guestRead = await second.store.open(
       Credential.create('', guest),

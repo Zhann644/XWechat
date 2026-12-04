@@ -244,9 +244,7 @@ class GatewayClient {
     );
     if (!inner.ok) return inner;
     const bytes = decodeBytes(inner.value);
-    return bytes === undefined
-      ? fail('invalid read response')
-      : ok(bytes);
+    return bytes === undefined ? fail('invalid read response') : ok(bytes);
   }
 
   async write(fd: string, bytes: Uint8Array): Promise<Outcome<void>> {
@@ -260,9 +258,7 @@ class GatewayClient {
   }
 
   async closeFd(fd: string): Promise<Outcome<void>> {
-    const inner = unwrap(
-      await this.call({ name: 'close', args: [fd] }),
-    );
+    const inner = unwrap(await this.call({ name: 'close', args: [fd] }));
     return inner.ok ? ok(undefined) : inner;
   }
 
@@ -387,8 +383,7 @@ class App {
 
   private setSession(session: Credential): void {
     this.session = session;
-    if (this.tokenFile !== undefined)
-      saveTokenFile(this.tokenFile, session);
+    if (this.tokenFile !== undefined) saveTokenFile(this.tokenFile, session);
   }
 
   help(): void {
@@ -592,9 +587,7 @@ class App {
     const written = await this.client.write(
       fd.value,
       bytesOf(
-        JSON.stringify(
-          uxid === undefined ? { password } : { password, uxid },
-        ),
+        JSON.stringify(uxid === undefined ? { password } : { password, uxid }),
       ),
     );
     const closed = await this.client.closeFd(fd.value);
@@ -682,10 +675,7 @@ class App {
     process.stdout.write(`${field}=${textOf(read.value)}\n`);
   }
 
-  private async set(
-    field: string | undefined,
-    value: string,
-  ): Promise<void> {
+  private async set(field: string | undefined, value: string): Promise<void> {
     if (field !== 'uxid' && field !== 'nickname' && field !== 'email') {
       this.error('usage: set <uxid|nickname|email> <value>');
       return;
@@ -1066,19 +1056,14 @@ class App {
     const session = this.requireSession();
     if (session === undefined) return;
 
-    const written = await this.writeJsonPath(
-      `/group/${gid}/owner`,
-      session,
-      { uid },
-    );
+    const written = await this.writeJsonPath(`/group/${gid}/owner`, session, {
+      uid,
+    });
     if (!written.ok) return this.report(written);
     process.stdout.write('owner updated\n');
   }
 
-  private async gsend(
-    gid: string | undefined,
-    body: string,
-  ): Promise<void> {
+  private async gsend(gid: string | undefined, body: string): Promise<void> {
     if (gid === undefined || body === '') {
       this.error('usage: gsend <gid> <body>');
       return;
@@ -1105,7 +1090,8 @@ class App {
       return;
     }
     const offset = rawOffset === undefined ? 0 : Number(rawOffset);
-    const limit = rawLimit === undefined ? Number.MAX_SAFE_INTEGER : Number(rawLimit);
+    const limit =
+      rawLimit === undefined ? Number.MAX_SAFE_INTEGER : Number(rawLimit);
     if (
       !Number.isInteger(offset) ||
       offset < 0 ||
@@ -1118,11 +1104,10 @@ class App {
     const session = this.requireSession();
     if (session === undefined) return;
 
-    const listed = await this.readDirPath(
-      `/group/${gid}/messages`,
-      session,
-      { offset, limit },
-    );
+    const listed = await this.readDirPath(`/group/${gid}/messages`, session, {
+      offset,
+      limit,
+    });
     if (!listed.ok) return this.report(listed);
     process.stdout.write(
       listed.value.length === 0
@@ -1303,7 +1288,9 @@ class App {
     status: 'approved' | 'rejected',
   ): Promise<void> {
     if (gid === undefined || uid === undefined) {
-      this.error(`usage: ${status === 'approved' ? 'gapprove' : 'greject'} <gid> <uid>`);
+      this.error(
+        `usage: ${status === 'approved' ? 'gapprove' : 'greject'} <gid> <uid>`,
+      );
       return;
     }
     const session = this.requireSession();
@@ -1346,10 +1333,7 @@ class App {
     const session = this.requireSession();
     if (session === undefined) return;
 
-    const removed = await this.client.rmdir(
-      `/account/${session.uid}`,
-      session,
-    );
+    const removed = await this.client.rmdir(`/account/${session.uid}`, session);
     if (!removed.ok) return this.report(removed);
 
     this.session = undefined;
@@ -1472,7 +1456,9 @@ async function main(): Promise<number> {
 
   const client = await GatewayClient.connect(host, port);
   if (typeof client === 'string') {
-    process.stderr.write(`cannot connect to gateway ${host}:${port}: ${client}\n`);
+    process.stderr.write(
+      `cannot connect to gateway ${host}:${port}: ${client}\n`,
+    );
     return 2;
   }
 

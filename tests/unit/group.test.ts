@@ -179,7 +179,10 @@ async function sendMessage(
     JSON2Bytes({ body }),
     WriteOptions.overwrite,
   );
-  assert.ok(written.ok, `message write failed: ${written.ok ? '' : written.error}`);
+  assert.ok(
+    written.ok,
+    `message write failed: ${written.ok ? '' : written.error}`,
+  );
   const read = await store.read(opened.value, ReadOptions.all);
   await store.close(opened.value);
   assert.ok(read.ok, `message read failed: ${read.ok ? '' : read.error}`);
@@ -194,12 +197,7 @@ test('create 原子生成 gid；同一个 fd 重复 read 返回同一个 gid', a
     const second = await createGroup(store, 'owner');
     assert.notEqual(first, second);
 
-    const opened = await openPath(
-      store,
-      'owner',
-      '/create',
-      StoreOptions.read,
-    );
+    const opened = await openPath(store, 'owner', '/create', StoreOptions.read);
     assert.ok(opened.ok);
     if (!opened.ok) return;
     const readOne = await store.read(opened.value, ReadOptions.all);
@@ -209,7 +207,9 @@ test('create 原子生成 gid；同一个 fd 重复 read 返回同一个 gid', a
     if (readOne.ok && readTwo.ok)
       assert.equal(Bytes.to(readOne.value), Bytes.to(readTwo.value));
 
-    const extra = Bytes2JSON<{ gid: string }>(readOne.ok ? readOne.value : Bytes.empty);
+    const extra = Bytes2JSON<{ gid: string }>(
+      readOne.ok ? readOne.value : Bytes.empty,
+    );
     assert.ok(extra);
     if (extra) {
       assert.deepEqual(
@@ -230,10 +230,7 @@ test('name/gxid/settings 与 gxid 唯一性', async () => {
   const { root, store } = setup();
   try {
     const gid = await createGroup(store, 'owner');
-    assert.equal(
-      await writeText(store, 'owner', `/${gid}/name`, 'Team'),
-      true,
-    );
+    assert.equal(await writeText(store, 'owner', `/${gid}/name`, 'Team'), true);
     assert.equal(await readText(store, 'owner', `/${gid}/name`), 'Team');
 
     const gxid = 'gxid_abcdefgh';
@@ -316,10 +313,7 @@ test('成员、角色和群主转让', async () => {
       'admin',
     );
 
-    assert.equal(
-      await writeJson(store, 'alice', `/${gid}/leave`, {}),
-      true,
-    );
+    assert.equal(await writeJson(store, 'alice', `/${gid}/leave`, {}), true);
     assert.equal(
       await readText(store, 'owner', `/${gid}/members/alice`),
       undefined,
@@ -348,10 +342,7 @@ test('visibility：private/meta/public 的读权限', async () => {
       }),
       true,
     );
-    assert.equal(
-      await readText(store, 'outsider', `/${gid}/name`),
-      '',
-    );
+    assert.equal(await readText(store, 'outsider', `/${gid}/name`), '');
     assert.equal(
       await readNames(store, 'outsider', `/${gid}/members`),
       undefined,
@@ -367,10 +358,10 @@ test('visibility：private/meta/public 的读权限', async () => {
       }),
       true,
     );
-    assert.deepEqual(
-      await readNames(store, 'outsider', `/${gid}/members`),
-      ['alice', 'owner'],
-    );
+    assert.deepEqual(await readNames(store, 'outsider', `/${gid}/members`), [
+      'alice',
+      'owner',
+    ]);
     assert.equal(
       await readNames(store, 'outsider', `/${gid}/messages`),
       undefined,
@@ -448,14 +439,10 @@ test('邀请码单次使用；申请审批', async () => {
       false,
     );
 
-    assert.equal(
-      await writeJson(store, 'carol', `/${gid}/apply`, {}),
-      true,
-    );
-    assert.deepEqual(
-      await readNames(store, 'owner', `/${gid}/applications`),
-      ['carol'],
-    );
+    assert.equal(await writeJson(store, 'carol', `/${gid}/apply`, {}), true);
+    assert.deepEqual(await readNames(store, 'owner', `/${gid}/applications`), [
+      'carol',
+    ]);
     assert.equal(
       await writeJson(store, 'owner', `/${gid}/applications/carol`, {
         status: 'approved',
@@ -494,7 +481,12 @@ test('rmdir 解散群；账号删除清理成员但保留消息', async () => {
       await readText(store, 'owner', `/${gid}/messages/${mid}`),
       'keep me',
     );
-    assert.equal(await openPath(store, 'alice', `/${gid}`, StoreOptions.read).then((r) => r.ok), false);
+    assert.equal(
+      await openPath(store, 'alice', `/${gid}`, StoreOptions.read).then(
+        (r) => r.ok,
+      ),
+      false,
+    );
 
     const removed = await store.rmdir(
       Credential.create('owner'),

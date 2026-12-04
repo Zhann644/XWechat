@@ -8,7 +8,8 @@ export async function waitFor(
 ): Promise<void> {
   const start = Date.now();
   while (!check()) {
-    if (Date.now() - start > timeout) assert.fail(`timeout waiting for ${label}`);
+    if (Date.now() - start > timeout)
+      assert.fail(`timeout waiting for ${label}`);
     await new Promise<void>((resolve) => setTimeout(resolve, 50));
   }
 }

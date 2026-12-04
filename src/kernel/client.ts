@@ -13,7 +13,10 @@ import {
  */
 export class KernelClient {
   private readonly socket: net.Socket;
-  private readonly pending = new Map<string, (result: StoreCallResult) => void>();
+  private readonly pending = new Map<
+    string,
+    (result: StoreCallResult) => void
+  >();
   private buffer = '';
   private sequence = 0;
 

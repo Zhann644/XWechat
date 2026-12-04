@@ -23,10 +23,7 @@ test('sessionOf 也接受游客 uid 为空', () => {
 
 test('sessionOf 拒绝坏数据', () => {
   assert.equal(sessionOf(Bytes.from('not json')), undefined);
-  assert.equal(
-    sessionOf(JSON2Bytes({ uid: 'alice' })),
-    undefined,
-  );
+  assert.equal(sessionOf(JSON2Bytes({ uid: 'alice' })), undefined);
 });
 
 test('带身份的方法把 Credential 补到第一个参数', () => {

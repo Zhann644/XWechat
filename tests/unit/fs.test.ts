@@ -105,7 +105,11 @@ test('根目录列出挂载点', async () => {
   registry.register(path('/a'), new RecordingStore(registry, kernel, 'a'));
   registry.register(path('/x/y'), new RecordingStore(registry, kernel, 'deep'));
 
-  const opened = await fs.open(cred, StorePath.of(Path.root), StoreOptions.read);
+  const opened = await fs.open(
+    cred,
+    StorePath.of(Path.root),
+    StoreOptions.read,
+  );
   assert.ok(opened.ok);
   if (!opened.ok) return;
 

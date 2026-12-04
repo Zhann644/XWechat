@@ -1,8 +1,4 @@
-import type {
-  Credential,
-  StoreCallRequest,
-  StoreCallResult,
-} from '@kernel';
+import type { Credential, StoreCallRequest, StoreCallResult } from '@kernel';
 
 /**
  * 客户端请求：参数里没有开头的 Credential。

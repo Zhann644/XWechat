@@ -8,16 +8,16 @@
 
 ## 目录
 
-| 路径 | 作用 |
-| --- | --- |
-| `src/kernel/` | 内核：路径、registry、fd 句柄、并发排序、CLI、socket 服务端/客户端 |
-| `src/kernel/main.ts` | 内核入口，构建成 `dist/kernel.js`；`index.ts` 是纯库出口 |
-| `src/kernel/sqlite.ts` | 给 vm 里的 store 提供 `DatabaseSync`（`@kernel/sqlite`） |
-| `src/gateway/` | 客户端网关：转发 `call`，捕获游客 token 与 continue |
-| `src/client/` | 交互式 CLI 客户端，通过 gateway 操作账号 |
-| `src/stores/` | `FsStore`（前缀路由）、`AccountStore`（账号 / 游客 token / session）、`GroupStore`（群 / 成员 / 消息） |
-| `docs/` | 数据模型说明与伪代码 |
-| `tests/` | `node:test` 单测与端到端测试 |
+| 路径                   | 作用                                                                                                   |
+| ---------------------- | ------------------------------------------------------------------------------------------------------ |
+| `src/kernel/`          | 内核：路径、registry、fd 句柄、并发排序、CLI、socket 服务端/客户端                                     |
+| `src/kernel/main.ts`   | 内核入口，构建成 `dist/kernel.js`；`index.ts` 是纯库出口                                               |
+| `src/kernel/sqlite.ts` | 给 vm 里的 store 提供 `DatabaseSync`（`@kernel/sqlite`）                                               |
+| `src/gateway/`         | 客户端网关：转发 `call`，捕获游客 token 与 continue                                                    |
+| `src/client/`          | 交互式 CLI 客户端，通过 gateway 操作账号                                                               |
+| `src/stores/`          | `FsStore`（前缀路由）、`AccountStore`（账号 / 游客 token / session）、`GroupStore`（群 / 成员 / 消息） |
+| `docs/`                | 数据模型说明与伪代码                                                                                   |
+| `tests/`               | `node:test` 单测与端到端测试                                                                           |
 
 设计文档：
 
@@ -95,33 +95,33 @@ node dist/client.js --token-file ~/.xwechat/token.json
 
 支持的命令：
 
-| 命令 | 作用 |
-| --- | --- |
-| `register <password> [uxid]` | 注册，uid 由服务端生成，uxid 可选 |
-| `login <uid\|uxid> <password>` | 登录 |
-| `whoami` | 查看当前 uid（continue 续期） |
-| `get <uxid\|nickname\|email>` | 读本人字段 |
-| `set <uxid\|nickname\|email> <value>` | 写本人字段 |
-| `passwd <new-password>` | 改密码 |
-| `ls` | 列出账号 uid |
-| `logout` | 注销当前 token |
-| `rmaccount` | 删除当前账号（群成员会被清理，消息保留） |
-| `gcreate` | 原子创建群，返回 gid |
-| `gls` / `gdiscover` | 我的群 / 可发现群 |
-| `ginfo <gid>` | 群内节点 |
-| `gget <gid> <name\|gxid\|owner\|settings>` | 读群字段 |
-| `gname <gid> <name>` / `ggxid <gid> <gxid>` | 改群名 / gxid |
-| `gsettings <gid> <json>` | 改 visibility/join |
-| `gmembers <gid>` / `gmember <gid> <uid>` | 成员列表 / 查角色 |
-| `gadd <gid> <uid> [admin\|member]` / `gremove <gid> <uid>` | 加人 / 移除 |
-| `gowner <gid> <uid>` | 转让群主 |
-| `gsend <gid> <body>` | 发消息 |
-| `gmsgs <gid> [offset] [limit]` / `gmsg <gid> <mid>` | 消息分页 / 读消息 |
-| `ginvite <gid> [admin\|member]` / `ginvs <gid>` / `ginv <gid> <code>` / `grevoke <gid> <code>` | 邀请码创建/列表/详情/撤销 |
-| `gjoin <gid> [code]` / `gapply <gid>` | 加入 / 申请 |
-| `gapps <gid>` / `gapp <gid> <uid>` / `gapprove <gid> <uid>` / `greject <gid> <uid>` | 申请列表/状态/审批 |
-| `gleave <gid>` / `gdelete <gid>` | 退出 / 解散 |
-| `help` / `quit` | 帮助 / 退出 |
+| 命令                                                                                           | 作用                                     |
+| ---------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| `register <password> [uxid]`                                                                   | 注册，uid 由服务端生成，uxid 可选        |
+| `login <uid\|uxid> <password>`                                                                 | 登录                                     |
+| `whoami`                                                                                       | 查看当前 uid（continue 续期）            |
+| `get <uxid\|nickname\|email>`                                                                  | 读本人字段                               |
+| `set <uxid\|nickname\|email> <value>`                                                          | 写本人字段                               |
+| `passwd <new-password>`                                                                        | 改密码                                   |
+| `ls`                                                                                           | 列出账号 uid                             |
+| `logout`                                                                                       | 注销当前 token                           |
+| `rmaccount`                                                                                    | 删除当前账号（群成员会被清理，消息保留） |
+| `gcreate`                                                                                      | 原子创建群，返回 gid                     |
+| `gls` / `gdiscover`                                                                            | 我的群 / 可发现群                        |
+| `ginfo <gid>`                                                                                  | 群内节点                                 |
+| `gget <gid> <name\|gxid\|owner\|settings>`                                                     | 读群字段                                 |
+| `gname <gid> <name>` / `ggxid <gid> <gxid>`                                                    | 改群名 / gxid                            |
+| `gsettings <gid> <json>`                                                                       | 改 visibility/join                       |
+| `gmembers <gid>` / `gmember <gid> <uid>`                                                       | 成员列表 / 查角色                        |
+| `gadd <gid> <uid> [admin\|member]` / `gremove <gid> <uid>`                                     | 加人 / 移除                              |
+| `gowner <gid> <uid>`                                                                           | 转让群主                                 |
+| `gsend <gid> <body>`                                                                           | 发消息                                   |
+| `gmsgs <gid> [offset] [limit]` / `gmsg <gid> <mid>`                                            | 消息分页 / 读消息                        |
+| `ginvite <gid> [admin\|member]` / `ginvs <gid>` / `ginv <gid> <code>` / `grevoke <gid> <code>` | 邀请码创建/列表/详情/撤销                |
+| `gjoin <gid> [code]` / `gapply <gid>`                                                          | 加入 / 申请                              |
+| `gapps <gid>` / `gapp <gid> <uid>` / `gapprove <gid> <uid>` / `greject <gid> <uid>`            | 申请列表/状态/审批                       |
+| `gleave <gid>` / `gdelete <gid>`                                                               | 退出 / 解散                              |
+| `help` / `quit`                                                                                | 帮助 / 退出                              |
 
 首次使用：
 
@@ -143,7 +143,7 @@ accounts: 01...
 
 ```ts
 type Account = {
-  uxid: string;        // 辨识标识符，默认空；非空唯一，>10 字符
+  uxid: string; // 辨识标识符，默认空；非空唯一，>10 字符
   nickname: string;
   email: string;
   passwordSalt: string; // base64
@@ -190,13 +190,13 @@ type Credential = { readonly uid: string; readonly token: string };
 
 ## 认证节点
 
-| 节点 | 读写 | 输入 | 行为 |
-| --- | --- | --- | --- |
-| `/account/token` | 只读 | — | 发 ULID 游客 token，返回 `{ token, expiresAt }` |
-| `/account/register` | 只写（游客） | `{ password, uxid? }` | 生成 uid、建号，游客 token 转正 |
-| `/account/login` | 只写（游客） | `{ password }` | 目标是 uid 或 uxid，来自 `cred.uid`，校验后转正 |
-| `/account/continue` | 只读（已登录） | — | 返回 `{ uid, token }` 并续期 |
-| `/account/logout` | 只写 | — | 删除 `cred.token` 对应的 session |
+| 节点                | 读写           | 输入                  | 行为                                            |
+| ------------------- | -------------- | --------------------- | ----------------------------------------------- |
+| `/account/token`    | 只读           | —                     | 发 ULID 游客 token，返回 `{ token, expiresAt }` |
+| `/account/register` | 只写（游客）   | `{ password, uxid? }` | 生成 uid、建号，游客 token 转正                 |
+| `/account/login`    | 只写（游客）   | `{ password }`        | 目标是 uid 或 uxid，来自 `cred.uid`，校验后转正 |
+| `/account/continue` | 只读（已登录） | —                     | 返回 `{ uid, token }` 并续期                    |
+| `/account/logout`   | 只写           | —                     | 删除 `cred.token` 对应的 session                |
 
 规则：
 
@@ -212,14 +212,14 @@ type Credential = { readonly uid: string; readonly token: string };
 
 ## 账号字段
 
-| 路径 | 读 | 写 |
-| --- | --- | --- |
-| `/account` | 游客/已登录 | 否（目录） |
-| `/account/<uid>` | 游客/已登录 | 否（目录） |
-| `/account/<uid>/uxid` | 公开 | 仅本人 |
-| `/account/<uid>/nickname` | 公开 | 仅本人 |
-| `/account/<uid>/email` | 仅本人 | 仅本人 |
-| `/account/<uid>/password` | 否 | 仅本人（写明文，内部转 hash+salt） |
+| 路径                      | 读          | 写                                 |
+| ------------------------- | ----------- | ---------------------------------- |
+| `/account`                | 游客/已登录 | 否（目录）                         |
+| `/account/<uid>`          | 游客/已登录 | 否（目录）                         |
+| `/account/<uid>/uxid`     | 公开        | 仅本人                             |
+| `/account/<uid>/nickname` | 公开        | 仅本人                             |
+| `/account/<uid>/email`    | 仅本人      | 仅本人                             |
+| `/account/<uid>/password` | 否          | 仅本人（写明文，内部转 hash+salt） |
 
 - 没有 `board`、`selfspace`、`passwordHash` / `passwordSalt` 路径；
 - `readdir /account` 返回账号 uid（不含 `empty`）；
@@ -289,27 +289,27 @@ token 文件自动 continue → CLI 建群 / 改名 / 发消息 / 分页 / 解�
 
 ## 环境变量
 
-| 变量 | 作用 |
-| --- | --- |
-| `XWECHAT_SOCKET` | kernel unix socket 路径，默认 `/tmp/xwechat-kernel.sock` |
-| `XWECHAT_DATA_DIR` | 数据根目录，默认 `./data` |
-| `XWECHAT_DB` | AccountStore 的 SQLite 路径，默认 `<data>/accounts.db` |
-| `XWECHAT_GROUPS_DIR` | GroupStore 的根目录，默认 `<data>/groups` |
-| `XWECHAT_TOKEN_FILE` | CLI 的 token 文件路径，等价于 `--token-file` |
-| `XWECHAT_GATEWAY_HOST` | gateway 监听地址，默认 `127.0.0.1` |
-| `XWECHAT_GATEWAY_PORT` | gateway 监听端口，默认 `3081`；`0` 表示系统分配 |
+| 变量                   | 作用                                                     |
+| ---------------------- | -------------------------------------------------------- |
+| `XWECHAT_SOCKET`       | kernel unix socket 路径，默认 `/tmp/xwechat-kernel.sock` |
+| `XWECHAT_DATA_DIR`     | 数据根目录，默认 `./data`                                |
+| `XWECHAT_DB`           | AccountStore 的 SQLite 路径，默认 `<data>/accounts.db`   |
+| `XWECHAT_GROUPS_DIR`   | GroupStore 的根目录，默认 `<data>/groups`                |
+| `XWECHAT_TOKEN_FILE`   | CLI 的 token 文件路径，等价于 `--token-file`             |
+| `XWECHAT_GATEWAY_HOST` | gateway 监听地址，默认 `127.0.0.1`                       |
+| `XWECHAT_GATEWAY_PORT` | gateway 监听端口，默认 `3081`；`0` 表示系统分配          |
 
 ## 脚本
 
-| 脚本 | 作用 |
-| --- | --- |
-| `build` | 构建 `dist/kernel.js`、`dist/gateway.js`、`dist/client.js` 与 `dist/stores.js` |
-| `build:kernel` / `build:gateway` / `build:client` / `build:stores` | 单入口构建 |
-| `typecheck` | `tsc --noEmit`（含 `tests/`） |
-| `lint` | `eslint src tests` |
-| `test` / `test:unit` / `test:e2e` | 见上 |
-| `format` | prettier |
-| `start:kernel` / `start:gateway` / `start:client` | 运行对应入口 |
+| 脚本                                                               | 作用                                                                           |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| `build`                                                            | 构建 `dist/kernel.js`、`dist/gateway.js`、`dist/client.js` 与 `dist/stores.js` |
+| `build:kernel` / `build:gateway` / `build:client` / `build:stores` | 单入口构建                                                                     |
+| `typecheck`                                                        | `tsc --noEmit`（含 `tests/`）                                                  |
+| `lint`                                                             | `eslint src tests`                                                             |
+| `test` / `test:unit` / `test:e2e`                                  | 见上                                                                           |
+| `format`                                                           | prettier                                                                       |
+| `start:kernel` / `start:gateway` / `start:client`                  | 运行对应入口                                                                   |
 
 ## 当前限制
 

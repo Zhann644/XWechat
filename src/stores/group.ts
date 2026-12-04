@@ -182,7 +182,10 @@ export class GroupStore implements Store {
     return path.join(this.root, this.shard(gid), `${gid}.db`);
   }
 
-  private openMessageDb(gid: string, create: boolean): DatabaseSync | undefined {
+  private openMessageDb(
+    gid: string,
+    create: boolean,
+  ): DatabaseSync | undefined {
     const file = this.messagePath(gid);
     if (!create && !existsSync(file)) return undefined;
 
@@ -380,11 +383,7 @@ export class GroupStore implements Store {
     return handle.ok ? StoreResult.ok(handle.value.fd) : handle;
   }
 
-  private addMember(
-    gid: string,
-    uid: string,
-    role: Role,
-  ): StoreResult<void> {
+  private addMember(gid: string, uid: string, role: Role): StoreResult<void> {
     if (role === 'owner') return StoreResult.error('permission denied');
     try {
       this.index
@@ -492,10 +491,7 @@ export class GroupStore implements Store {
       );
     }
 
-    if (
-      field === 'applications' ||
-      field.startsWith('applications/')
-    ) {
+    if (field === 'applications' || field.startsWith('applications/')) {
       if (!this.canManage(role)) return StoreResult.error('permission denied');
       return this.newHandle(
         field === 'applications' ? 'd' : 'f',
@@ -550,9 +546,7 @@ export class GroupStore implements Store {
         gid = created.value;
         this.pendingCreates.set(fd, gid);
       }
-      return StoreResult.ok(
-        Bytes.slice(JSON2Bytes({ gid }), options),
-      );
+      return StoreResult.ok(Bytes.slice(JSON2Bytes({ gid }), options));
     }
 
     if (key === '') return StoreResult.error('is a directory');
@@ -588,9 +582,7 @@ export class GroupStore implements Store {
       if (target === undefined) return StoreResult.error('not found');
       const targetRole = this.role(gid, target);
       if (targetRole === undefined) return StoreResult.error('not found');
-      return StoreResult.ok(
-        Bytes.slice(Bytes.from(targetRole), options),
-      );
+      return StoreResult.ok(Bytes.slice(Bytes.from(targetRole), options));
     }
 
     if (field === 'messages' || field.startsWith('messages/')) {
@@ -657,9 +649,7 @@ export class GroupStore implements Store {
       const target = rest.rest(1).at(0);
       if (target === undefined) return StoreResult.error('not found');
       const row = this.index
-        .prepare(
-          'SELECT status FROM applications WHERE gid = ? AND uid = ?',
-        )
+        .prepare('SELECT status FROM applications WHERE gid = ? AND uid = ?')
         .get(gid, target) as Record<string, unknown> | undefined;
       if (row === undefined) return StoreResult.error('not found');
       return StoreResult.ok(
@@ -756,15 +746,18 @@ export class GroupStore implements Store {
         return StoreResult.error('invalid argument');
       if (this.role(gid, target) === undefined)
         return StoreResult.error('not found');
-      if (target === group.owner)
-        return StoreResult.error('already exists');
+      if (target === group.owner) return StoreResult.error('already exists');
 
       return this.runTransaction(() => {
         this.index
-          .prepare("UPDATE members SET role = 'admin' WHERE gid = ? AND uid = ?")
+          .prepare(
+            "UPDATE members SET role = 'admin' WHERE gid = ? AND uid = ?",
+          )
           .run(gid, group.owner);
         this.index
-          .prepare("UPDATE members SET role = 'owner' WHERE gid = ? AND uid = ?")
+          .prepare(
+            "UPDATE members SET role = 'owner' WHERE gid = ? AND uid = ?",
+          )
           .run(gid, target);
         this.index
           .prepare('UPDATE groups SET owner = ? WHERE gid = ?')
@@ -784,14 +777,13 @@ export class GroupStore implements Store {
       const rawRole = payload?.['role'];
       if (rawRole !== undefined && !isRole(rawRole))
         return StoreResult.error('invalid argument');
-      const memberRole: Role =
-        rawRole === undefined ? 'member' : rawRole;
-      if (memberRole === 'owner')
-        return StoreResult.error('permission denied');
+      const memberRole: Role = rawRole === undefined ? 'member' : rawRole;
+      if (memberRole === 'owner') return StoreResult.error('permission denied');
 
       const existing = this.role(gid, target);
       if (role === 'admin') {
-        if (memberRole === 'admin') return StoreResult.error('permission denied');
+        if (memberRole === 'admin')
+          return StoreResult.error('permission denied');
         if (existing === 'admin' || existing === 'owner')
           return StoreResult.error('permission denied');
       }
@@ -805,7 +797,8 @@ export class GroupStore implements Store {
       if (role === undefined) return StoreResult.error('permission denied');
       const payload = Bytes2JSON<Record<string, unknown>>(data);
       const body = payload?.['body'];
-      if (typeof body !== 'string') return StoreResult.error('invalid argument');
+      if (typeof body !== 'string')
+        return StoreResult.error('invalid argument');
 
       const mid = nextId();
       const db = this.openMessageDb(gid, true);
@@ -835,10 +828,8 @@ export class GroupStore implements Store {
       const rawRole = payload?.['role'];
       if (rawRole !== undefined && !isRole(rawRole))
         return StoreResult.error('invalid argument');
-      const inviteRole: Role =
-        rawRole === undefined ? 'member' : rawRole;
-      if (inviteRole === 'owner')
-        return StoreResult.error('permission denied');
+      const inviteRole: Role = rawRole === undefined ? 'member' : rawRole;
+      if (inviteRole === 'owner') return StoreResult.error('permission denied');
       if (role === 'admin' && inviteRole === 'admin')
         return StoreResult.error('permission denied');
 
@@ -1028,9 +1019,7 @@ export class GroupStore implements Store {
         const rows = db
           .prepare('SELECT mid FROM messages ORDER BY mid LIMIT ? OFFSET ?')
           .all(limit, offset) as Record<string, unknown>[];
-        return StoreResult.ok(
-          rows.map((row) => String(row['mid'])),
-        );
+        return StoreResult.ok(rows.map((row) => String(row['mid'])));
       } finally {
         db.close();
       }
@@ -1085,8 +1074,7 @@ export class GroupStore implements Store {
     if (gid === undefined) return StoreResult.error('not found');
     const group = this.group(gid);
     if (group === undefined) return StoreResult.error('not found');
-    if (group.owner !== cred.uid)
-      return StoreResult.error('permission denied');
+    if (group.owner !== cred.uid) return StoreResult.error('permission denied');
 
     const result = this.runTransaction(() => {
       this.index.prepare('DELETE FROM members WHERE gid = ?').run(gid);
@@ -1133,8 +1121,7 @@ export class GroupStore implements Store {
       if (!this.canManage(role)) return StoreResult.error('permission denied');
       const target = rest.rest(1).at(0);
       if (target === undefined) return StoreResult.error('not found');
-      if (target === group.owner)
-        return StoreResult.error('permission denied');
+      if (target === group.owner) return StoreResult.error('permission denied');
       const targetRole = this.role(gid, target);
       if (targetRole === undefined) return StoreResult.error('not found');
       if (role === 'admin' && targetRole !== 'member')
@@ -1188,8 +1175,12 @@ export class GroupStore implements Store {
       return StoreResult.ok({ type: 'd', size: 0 });
     }
 
-    if (field === 'members' || field === 'messages' ||
-        field === 'invites' || field === 'applications') {
+    if (
+      field === 'members' ||
+      field === 'messages' ||
+      field === 'invites' ||
+      field === 'applications'
+    ) {
       if (field === 'members' && !this.memberVisible(group, role))
         return StoreResult.error('permission denied');
       if (field === 'messages' && role === undefined)
@@ -1206,7 +1197,11 @@ export class GroupStore implements Store {
       if (!this.visible(group, role))
         return StoreResult.error('permission denied');
       const value =
-        field === 'name' ? group.name : field === 'gxid' ? group.gxid : group.owner;
+        field === 'name'
+          ? group.name
+          : field === 'gxid'
+            ? group.gxid
+            : group.owner;
       return StoreResult.ok({ type: 'f', size: Bytes.from(value).length });
     }
     if (field === 'settings') {

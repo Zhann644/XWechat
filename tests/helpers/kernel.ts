@@ -20,10 +20,7 @@ export async function startKernel(
   dbPath?: string,
 ): Promise<KernelProcess> {
   let output = '';
-  const groupsDir = path.join(
-    path.dirname(dbPath ?? socketPath),
-    'groups',
-  );
+  const groupsDir = path.join(path.dirname(dbPath ?? socketPath), 'groups');
 
   const child = spawn(
     process.execPath,

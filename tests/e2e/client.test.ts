@@ -45,97 +45,98 @@ async function startGateway(
   return { port: Number(match[1]), stop: () => child.kill('SIGKILL') };
 }
 
-test('CLI：注册、登录、改昵称、改密码、列出账号', { timeout: 60000 }, async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xwechat-client-'));
-  const socketPath = path.join(dir, 'kernel.sock');
-  const dbPath = path.join(dir, 'accounts.db');
+test(
+  'CLI：注册、登录、改昵称、改密码、列出账号',
+  { timeout: 60000 },
+  async (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xwechat-client-'));
+    const socketPath = path.join(dir, 'kernel.sock');
+    const dbPath = path.join(dir, 'accounts.db');
 
-  const kernel = await startKernel(repoRoot, socketPath, dbPath);
-  const gateway = await startGateway(socketPath);
+    const kernel = await startKernel(repoRoot, socketPath, dbPath);
+    const gateway = await startGateway(socketPath);
 
-  let output = '';
-  const cli = spawn(process.execPath, ['dist/client.js'], {
-    cwd: repoRoot,
-    env: {
-      ...process.env,
-      XWECHAT_GATEWAY_HOST: '127.0.0.1',
-      XWECHAT_GATEWAY_PORT: String(gateway.port),
-    },
-    stdio: ['pipe', 'pipe', 'pipe'],
-  });
-  cli.stdout.setEncoding('utf8');
-  cli.stderr.setEncoding('utf8');
-  cli.stdout.on('data', (chunk: string) => {
-    output += chunk;
-  });
-  cli.stderr.on('data', (chunk: string) => {
-    output += chunk;
-  });
+    let output = '';
+    const cli = spawn(process.execPath, ['dist/client.js'], {
+      cwd: repoRoot,
+      env: {
+        ...process.env,
+        XWECHAT_GATEWAY_HOST: '127.0.0.1',
+        XWECHAT_GATEWAY_PORT: String(gateway.port),
+      },
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    cli.stdout.setEncoding('utf8');
+    cli.stderr.setEncoding('utf8');
+    cli.stdout.on('data', (chunk: string) => {
+      output += chunk;
+    });
+    cli.stderr.on('data', (chunk: string) => {
+      output += chunk;
+    });
 
-  t.after(() => {
-    cli.kill('SIGKILL');
-    gateway.stop();
-    kernel.stop();
-    fs.rmSync(dir, { recursive: true, force: true });
-  });
+    t.after(() => {
+      cli.kill('SIGKILL');
+      gateway.stop();
+      kernel.stop();
+      fs.rmSync(dir, { recursive: true, force: true });
+    });
 
-  const waitOutput = async (
-    check: () => boolean,
-    label: string,
-  ): Promise<void> => {
-    try {
-      await waitFor(check, label, 10000);
-    } catch {
-      assert.fail(`cli output:\n${output}`);
-    }
-  };
+    const waitOutput = async (
+      check: () => boolean,
+      label: string,
+    ): Promise<void> => {
+      try {
+        await waitFor(check, label, 10000);
+      } catch {
+        assert.fail(`cli output:\n${output}`);
+      }
+    };
 
-  cli.stdin.write('register secret\n');
-  await waitOutput(() => output.includes('registered uid='), 'register');
+    cli.stdin.write('register secret\n');
+    await waitOutput(() => output.includes('registered uid='), 'register');
 
-  const registered = /registered uid=(\S+)/.exec(output);
-  assert.ok(registered);
-  const uid = registered[1];
-  assert.ok(uid);
+    const registered = /registered uid=(\S+)/.exec(output);
+    assert.ok(registered);
+    const uid = registered[1];
+    assert.ok(uid);
 
-  cli.stdin.write('whoami\n');
-  await waitOutput(
-    () => output.includes(`\nuid=${uid}\n`),
-    'whoami',
-  );
+    cli.stdin.write('whoami\n');
+    await waitOutput(() => output.includes(`\nuid=${uid}\n`), 'whoami');
 
-  cli.stdin.write('set nickname Alice\n');
-  await waitOutput(() => output.includes('nickname updated'), 'set');
+    cli.stdin.write('set nickname Alice\n');
+    await waitOutput(() => output.includes('nickname updated'), 'set');
 
-  cli.stdin.write('get nickname\n');
-  await waitOutput(() => output.includes('nickname=Alice'), 'get');
+    cli.stdin.write('get nickname\n');
+    await waitOutput(() => output.includes('nickname=Alice'), 'get');
 
-  cli.stdin.write('ls\n');
-  await waitOutput(() => output.includes('accounts: '), 'ls');
+    cli.stdin.write('ls\n');
+    await waitOutput(() => output.includes('accounts: '), 'ls');
 
-  const count = (needle: string): number => output.split(needle).length - 1;
+    const count = (needle: string): number => output.split(needle).length - 1;
 
-  cli.stdin.write('logout\n');
-  await waitOutput(() => count('logged out') >= 1, 'logout');
+    cli.stdin.write('logout\n');
+    await waitOutput(() => count('logged out') >= 1, 'logout');
 
-  cli.stdin.write(`login ${uid} secret\n`);
-  await waitOutput(() => count('logged in uid=') >= 1, 'login');
+    cli.stdin.write(`login ${uid} secret\n`);
+    await waitOutput(() => count('logged in uid=') >= 1, 'login');
 
-  cli.stdin.write('passwd next\n');
-  await waitOutput(() => output.includes('password updated'), 'passwd');
+    cli.stdin.write('passwd next\n');
+    await waitOutput(() => output.includes('password updated'), 'passwd');
 
-  cli.stdin.write('logout\n');
-  await waitOutput(() => count('logged out') >= 2, 'logout again');
+    cli.stdin.write('logout\n');
+    await waitOutput(() => count('logged out') >= 2, 'logout again');
 
-  cli.stdin.write(`login ${uid} next\n`);
-  await waitOutput(() => count('logged in uid=') >= 2, 'login new password');
+    cli.stdin.write(`login ${uid} next\n`);
+    await waitOutput(() => count('logged in uid=') >= 2, 'login new password');
 
-  cli.stdin.write('quit\n');
-  cli.stdin.end();
+    cli.stdin.write('quit\n');
+    cli.stdin.end();
 
-  assert.match(output, new RegExp(`accounts: .*${uid}`));
-  assert.equal(output.includes('error:'), false, output);
-});
+    assert.match(output, new RegExp(`accounts: .*${uid}`));
+    assert.equal(output.includes('error:'), false, output);
+  },
+);
 
 test('CLI：token 文件自动 continue + 群命令', { timeout: 60000 }, async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xwechat-client-group-'));
@@ -146,7 +147,10 @@ test('CLI：token 文件自动 continue + 群命令', { timeout: 60000 }, async 
   const kernel = await startKernel(repoRoot, socketPath, dbPath);
   const gateway = await startGateway(socketPath);
 
-  const startClient = (): { child: ReturnType<typeof spawn>; output: () => string } => {
+  const startClient = (): {
+    child: ReturnType<typeof spawn>;
+    output: () => string;
+  } => {
     let output = '';
     const child = spawn(
       process.execPath,
@@ -186,7 +190,11 @@ test('CLI：token 文件自动 continue + 群命令', { timeout: 60000 }, async 
     label: string,
   ): Promise<void> => {
     try {
-      await waitFor(() => check() || client.output().includes('error:'), label, 10000);
+      await waitFor(
+        () => check() || client.output().includes('error:'),
+        label,
+        10000,
+      );
     } catch {
       assert.fail(`cli output:\n${client.output()}`);
     }
@@ -224,10 +232,18 @@ test('CLI：token 文件自动 continue + 群命令', { timeout: 60000 }, async 
   assert.ok(gid);
 
   second.child.stdin?.write(`gname ${gid} Team\n`);
-  await waitForOutput(second, () => second.output().includes('name updated'), 'gname');
+  await waitForOutput(
+    second,
+    () => second.output().includes('name updated'),
+    'gname',
+  );
 
   second.child.stdin?.write(`gget ${gid} name\n`);
-  await waitForOutput(second, () => second.output().includes('name=Team'), 'gget');
+  await waitForOutput(
+    second,
+    () => second.output().includes('name=Team'),
+    'gget',
+  );
 
   second.child.stdin?.write(`gsettings ${gid} {"visibility":"public"}\n`);
   await waitForOutput(
@@ -237,13 +253,25 @@ test('CLI：token 文件自动 continue + 群命令', { timeout: 60000 }, async 
   );
 
   second.child.stdin?.write(`gsend ${gid} hello\n`);
-  await waitForOutput(second, () => /sent mid=\S+/.test(second.output()), 'gsend');
+  await waitForOutput(
+    second,
+    () => /sent mid=\S+/.test(second.output()),
+    'gsend',
+  );
 
   second.child.stdin?.write(`gmsgs ${gid}\n`);
-  await waitForOutput(second, () => second.output().includes('messages: '), 'gmsgs');
+  await waitForOutput(
+    second,
+    () => second.output().includes('messages: '),
+    'gmsgs',
+  );
 
   second.child.stdin?.write(`gdelete ${gid}\n`);
-  await waitForOutput(second, () => second.output().includes('group deleted'), 'gdelete');
+  await waitForOutput(
+    second,
+    () => second.output().includes('group deleted'),
+    'gdelete',
+  );
 
   second.child.stdin?.write('quit\n');
   second.child.stdin?.end();

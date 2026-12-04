@@ -5,23 +5,23 @@
 
 ## 1. 已确认的方向
 
-| 问题 | 决定 |
-| --- | --- |
-| 范围 | 群 + 消息 |
+| 问题     | 决定                                                                 |
+| -------- | -------------------------------------------------------------------- |
+| 范围     | 群 + 消息                                                            |
 | 加群方式 | owner 直接加、邀请码、公开加入、申请审批，**全部支持**，由群设置控制 |
-| 角色 | owner / admin / member，支持群主转让 |
-| 可见性 | 放进群设置 |
-| 数据库 | **不和账户共库**，群单独组织 |
-| 多群 | 物理上按群拆分，索引单独存 |
+| 角色     | owner / admin / member，支持群主转让                                 |
+| 可见性   | 放进群设置                                                           |
+| 数据库   | **不和账户共库**，群单独组织                                         |
+| 多群     | 物理上按群拆分，索引单独存                                           |
 
 ## 2. 数据模型
 
 ```ts
 type Group = {
-  gid: string;          // 系统生成 ULID，唯一标识符，不可改
-  gxid: string;          // 辨识标识符，默认空；非空唯一
+  gid: string; // 系统生成 ULID，唯一标识符，不可改
+  gxid: string; // 辨识标识符，默认空；非空唯一
   name: string;
-  owner: string;        // uid
+  owner: string; // uid
   visibility: 'private' | 'meta' | 'public';
 };
 
@@ -31,8 +31,8 @@ type Member = {
 };
 
 type Message = {
-  mid: string;          // 系统生成 ULID
-  sender: string;       // uid
+  mid: string; // 系统生成 ULID
+  sender: string; // uid
   body: string;
 };
 
@@ -159,10 +159,10 @@ CREATE TABLE messages (
 ```ts
 type GroupSettings = {
   join: {
-    ownerAdd: boolean;   // owner/admin 直接加人
-    invite: boolean;     // 邀请码
+    ownerAdd: boolean; // owner/admin 直接加人
+    invite: boolean; // 邀请码
     publicJoin: boolean; // 任何人直接加入
-    apply: boolean;      // 申请后审批
+    apply: boolean; // 申请后审批
   };
 };
 ```
@@ -181,25 +181,25 @@ apply = false
 
 ### 4.2 可见性
 
-| 值 | 非成员能做什么 |
-| --- | --- |
-| `private` | 看不到群，也看不到消息 |
-| `meta` | 能看群名、群主；不能看成员列表和消息 |
-| `public` | 能看群名、群主、成员列表；**不能读消息**；不能写 |
+| 值        | 非成员能做什么                                   |
+| --------- | ------------------------------------------------ |
+| `private` | 看不到群，也看不到消息                           |
+| `meta`    | 能看群名、群主；不能看成员列表和消息             |
+| `public`  | 能看群名、群主、成员列表；**不能读消息**；不能写 |
 
 ### 4.3 角色
 
-| 操作 | owner | admin | member |
-| --- | --- | --- | --- |
-| 读群/消息 | 是 | 是 | 是 |
-| 发消息 | 是 | 是 | 是 |
-| 改名/改设置 | 是 | 是 | 否 |
-| 加人/踢人 | 是 | 是（不能动 owner/admin） | 否 |
-| 创建/撤销邀请 | 是 | 是 | 否 |
-| 审批申请 | 是 | 是 | 否 |
-| 转让群主 | 是 | 否 | 否 |
-| 解散群 | 是 | 否 | 否 |
-| 退出群 | 否（先转让或解散） | 是 | 是 |
+| 操作          | owner              | admin                    | member |
+| ------------- | ------------------ | ------------------------ | ------ |
+| 读群/消息     | 是                 | 是                       | 是     |
+| 发消息        | 是                 | 是                       | 是     |
+| 改名/改设置   | 是                 | 是                       | 否     |
+| 加人/踢人     | 是                 | 是（不能动 owner/admin） | 否     |
+| 创建/撤销邀请 | 是                 | 是                       | 否     |
+| 审批申请      | 是                 | 是                       | 否     |
+| 转让群主      | 是                 | 否                       | 否     |
+| 解散群        | 是                 | 否                       | 否     |
+| 退出群        | 否（先转让或解散） | 是                       | 是     |
 
 - 群主转让：`write /group/<gid>/owner { uid }`；
 - 目标必须是成员；
@@ -210,11 +210,11 @@ apply = false
 
 ### 5.1 根和创建
 
-| 路径 | 动作 | 说明 |
-| --- | --- | --- |
-| `/group` | readdir | 我加入的群 |
+| 路径              | 动作    | 说明                       |
+| ----------------- | ------- | -------------------------- |
+| `/group`          | readdir | 我加入的群                 |
 | `/group/discover` | readdir | visibility != private 的群 |
-| `/group/create` | read | 原子创建群，返回 `{ gid }` |
+| `/group/create`   | read    | 原子创建群，返回 `{ gid }` |
 
 `read /group/create` 不是只读查询，而是一次创建动作：
 
@@ -227,25 +227,25 @@ apply = false
 
 ### 5.2 群内
 
-| 路径 | 读 | 写 |
-| --- | --- | --- |
-| `/group/<gid>` | 目录 | 否 |
-| `/group/<gid>/name` | 按 visibility | owner/admin |
-| `/group/<gid>/gxid` | 按 visibility | owner/admin |
-| `/group/<gid>/owner` | 按 visibility | owner 转让 |
-| `/group/<gid>/settings` | 成员 | owner/admin |
-| `/group/<gid>/members` | 成员（public 也可见） | 否 |
-| `/group/<gid>/members/<uid>` | 成员 | owner/admin 加人/改角色；unlink 移除 |
-| `/group/<gid>/messages` | 成员 | 成员发消息 |
-| `/group/<gid>/messages/<mid>` | 成员 | 否 |
-| `/group/<gid>/invites` | owner/admin | 创建邀请 |
-| `/group/<gid>/invites/<code>` | owner/admin | 读详情；unlink 撤销 |
-| `/group/<gid>/applications` | owner/admin | 否 |
-| `/group/<gid>/applications/<uid>` | owner/admin | 审批 `{ status }` |
-| `/group/<gid>/apply` | 否 | 本人申请 |
-| `/group/<gid>/join` | 否 | 公开加入 / 邀请码加入 |
-| `/group/<gid>/leave` | 否 | 本人退出 |
-| `/group/<gid>` | rmdir | owner 解散 |
+| 路径                              | 读                    | 写                                   |
+| --------------------------------- | --------------------- | ------------------------------------ |
+| `/group/<gid>`                    | 目录                  | 否                                   |
+| `/group/<gid>/name`               | 按 visibility         | owner/admin                          |
+| `/group/<gid>/gxid`               | 按 visibility         | owner/admin                          |
+| `/group/<gid>/owner`              | 按 visibility         | owner 转让                           |
+| `/group/<gid>/settings`           | 成员                  | owner/admin                          |
+| `/group/<gid>/members`            | 成员（public 也可见） | 否                                   |
+| `/group/<gid>/members/<uid>`      | 成员                  | owner/admin 加人/改角色；unlink 移除 |
+| `/group/<gid>/messages`           | 成员                  | 成员发消息                           |
+| `/group/<gid>/messages/<mid>`     | 成员                  | 否                                   |
+| `/group/<gid>/invites`            | owner/admin           | 创建邀请                             |
+| `/group/<gid>/invites/<code>`     | owner/admin           | 读详情；unlink 撤销                  |
+| `/group/<gid>/applications`       | owner/admin           | 否                                   |
+| `/group/<gid>/applications/<uid>` | owner/admin           | 审批 `{ status }`                    |
+| `/group/<gid>/apply`              | 否                    | 本人申请                             |
+| `/group/<gid>/join`               | 否                    | 公开加入 / 邀请码加入                |
+| `/group/<gid>/leave`              | 否                    | 本人退出                             |
+| `/group/<gid>`                    | rmdir                 | owner 解散                           |
 
 - 群 gid 不可改，`rename` 始终拒绝；
 - `mkdir` 不使用，创建走 `/group/create` 的 read；
