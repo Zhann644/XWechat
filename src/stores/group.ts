@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { env } from 'node:process';
 import { DatabaseSync } from '@kernel/sqlite';
 import { monotonicFactory } from 'ulid';
+import { groupsDir } from './paths';
 import {
   Bytes,
   Bytes2JSON,
@@ -156,7 +156,7 @@ export class GroupStore implements Store {
   constructor(registry: Registry, kernel: Kernel, rootDir?: string) {
     this.registry = registry;
     this.kernel = kernel;
-    this.root = rootDir ?? env['XWECHAT_GROUPS_DIR'] ?? 'groups';
+    this.root = rootDir ?? groupsDir();
 
     mkdirSync(this.root, { recursive: true });
     this.index = new DatabaseSync(path.join(this.root, 'index.db'));
@@ -1237,7 +1237,7 @@ export class GroupStore implements Store {
  * GroupStore 可能还没挂载，所以 index.db 不存在时静默返回。
  */
 export function removeAccountFromGroups(uid: string, rootDir?: string): void {
-  const root = rootDir ?? env['XWECHAT_GROUPS_DIR'] ?? 'groups';
+  const root = rootDir ?? groupsDir();
   const file = path.join(root, 'index.db');
   if (!existsSync(file)) return;
 

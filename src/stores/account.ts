@@ -1,10 +1,12 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import type { ScryptOptions } from 'node:crypto';
-import { env } from 'node:process';
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
 import { promisify } from 'node:util';
 import { DatabaseSync } from '@kernel/sqlite';
 import { ulid } from 'ulid';
 import { removeAccountFromGroups } from './group';
+import { accountDbPath } from './paths';
 import {
   Bytes,
   Bytes2JSON,
@@ -163,7 +165,9 @@ export class AccountStore implements Store {
     this.registry = registry;
     this.kernel = kernel;
 
-    const location = dbPath ?? env['XWECHAT_DB'] ?? 'xwechat.db';
+    const location = dbPath ?? accountDbPath();
+    if (location !== ':memory:')
+      mkdirSync(path.dirname(location), { recursive: true });
     this.db = new DatabaseSync(location);
     this.db.exec('PRAGMA journal_mode = WAL');
 

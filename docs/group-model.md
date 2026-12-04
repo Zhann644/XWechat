@@ -56,23 +56,25 @@ type GroupSettings = {
 
 ## 3. 物理组织
 
-群不放进 `xwechat.db`。单独一个目录：
+群不放进 `data/accounts.db`。单独一个目录：
 
 ```text
-groups/
-  index.db
-  00/
-    <gid>.db
-  01/
-    <gid>.db
-  ...
-  ff/
-    <gid>.db
+data/
+  accounts.db
+  groups/
+    index.db
+    00/
+      <gid>.db
+    01/
+      <gid>.db
+    ...
+    ff/
+      <gid>.db
 ```
 
-- 每个群一个消息库：`groups/<shard>/<gid>.db`，只在第一次发消息时创建；
+- 每个群一个消息库：`data/groups/<shard>/<gid>.db`，只在第一次发消息时创建；
 - `shard` = `sha256(gid)` 的第一个字节，十六进制 `00`–`ff`，共 256 个目录；
-- `groups/index.db` 是全局索引，负责 groups、members、settings、invites、applications、gid_index；
+- `data/groups/index.db` 是全局索引，负责 groups、members、settings、invites、applications、gid_index；
 - 群创建只写 `index.db`，因此是一个 SQLite 事务；
 - 消息库只放 messages，和创建解耦，懒创建。
 
@@ -301,7 +303,7 @@ write /group/<gid>/applications/<uid> { status: "approved" | "rejected" }
 
 - 创建群：只写 `index.db`，一个事务插入 group + owner member + 默认 settings；成功后才返回 gid；
 - 同一个 fd 的 create read 只创建一次，重复 read 返回同一 gid；
-- 消息库懒创建：第一次发消息时才建 `groups/<shard>/<gid>.db`；
+- 消息库懒创建：第一次发消息时才建 `data/groups/<shard>/<gid>.db`；
 - 解散群：先删 index 行/成员/settings，再 best-effort 删消息文件；
 - 消息文件可能留下 orphan，后续可扫描修复；
 - 账号删除：清理 index 里的 members/applications，**保留 groups 和消息**；群主删除后群主字段保留，后续可做转移/清理。

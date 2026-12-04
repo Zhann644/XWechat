@@ -75,7 +75,7 @@ UXID_MIN    = 11                       # 必须大于 10 个字符
 ```text
 # 旧库直接删掉重建：旧的 state(id, data) 丢掉，新建 state(uid, data)；
 # 旧的 accounts / sessions / guest_tokens 不再使用。
-DB = sqlite("xwechat.db")
+DB = sqlite("data/accounts.db")
 
 fn load() -> Database:
     rows = DB.query("select uid, data from state")

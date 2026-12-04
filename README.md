@@ -58,9 +58,17 @@ npm run start:gateway
 npm run start:client
 ```
 
-账号与 session 默认落在 `./xwechat.db`（SQLite），可用 `XWECHAT_DB` 指定路径。
-群默认落在 `./groups`，可用 `XWECHAT_GROUPS_DIR` 指定；群索引是 `groups/index.db`，
-每群消息库在第一次发消息时才创建。
+数据默认落在 `./data`：
+
+```text
+data/
+  accounts.db          # AccountStore
+  groups/
+    index.db           # 群索引
+    00/<gid>.db        # 每群消息库，首次发消息才创建
+```
+
+`XWECHAT_DATA_DIR` 可以整体改根目录；`XWECHAT_DB` / `XWECHAT_GROUPS_DIR` 可分别覆盖。
 旧库不迁移：旧的 `state(id, data)` 会被丢掉，新建 `state(uid, data)`；
 旧的 `accounts` / `sessions` / `guest_tokens` 不再使用。
 
@@ -284,8 +292,9 @@ token 文件自动 continue → CLI 建群 / 改名 / 发消息 / 分页 / 解�
 | 变量 | 作用 |
 | --- | --- |
 | `XWECHAT_SOCKET` | kernel unix socket 路径，默认 `/tmp/xwechat-kernel.sock` |
-| `XWECHAT_DB` | AccountStore 的 SQLite 路径，默认 `./xwechat.db` |
-| `XWECHAT_GROUPS_DIR` | GroupStore 的根目录，默认 `./groups` |
+| `XWECHAT_DATA_DIR` | 数据根目录，默认 `./data` |
+| `XWECHAT_DB` | AccountStore 的 SQLite 路径，默认 `<data>/accounts.db` |
+| `XWECHAT_GROUPS_DIR` | GroupStore 的根目录，默认 `<data>/groups` |
 | `XWECHAT_TOKEN_FILE` | CLI 的 token 文件路径，等价于 `--token-file` |
 | `XWECHAT_GATEWAY_HOST` | gateway 监听地址，默认 `127.0.0.1` |
 | `XWECHAT_GATEWAY_PORT` | gateway 监听端口，默认 `3081`；`0` 表示系统分配 |
