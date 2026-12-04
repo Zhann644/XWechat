@@ -14,7 +14,6 @@ import {
   Registry,
   StoreOptions,
   StorePath,
-  StoreResult,
   WriteOptions,
 } from '@kernel';
 import { AccountStore } from '../../src/stores/account';
@@ -32,7 +31,6 @@ function setup(dbPath = ':memory:') {
   return { registry, kernel, store };
 }
 
-/** read /token：拿一个 ULID 游客 token。 */
 async function guestToken(store: AccountStore): Promise<string> {
   const opened = await store.open(
     Credential.create(''),
@@ -55,72 +53,69 @@ async function guestToken(store: AccountStore): Promise<string> {
 async function continueSession(
   store: AccountStore,
   token: string,
-): Promise<StoreResult<Record<string, unknown>>> {
+  uid = '',
+): Promise<Record<string, unknown> | undefined> {
   const opened = await store.open(
-    Credential.create('', token),
+    Credential.create(uid, token),
     StorePath.of(at('/continue')),
     StoreOptions.read,
   );
-  if (!opened.ok)
-    return opened as unknown as StoreResult<Record<string, unknown>>;
+  if (!opened.ok) return undefined;
 
   const read = await store.read(opened.value, ReadOptions.all);
   await store.close(opened.value);
-  if (!read.ok)
-    return read as unknown as StoreResult<Record<string, unknown>>;
-
-  const parsed = Bytes2JSON<Record<string, unknown>>(read.value);
-  assert.ok(parsed);
-  return StoreResult.ok(parsed);
+  if (!read.ok) return undefined;
+  return Bytes2JSON<Record<string, unknown>>(read.value);
 }
 
-/** 用游客 token 向 register 写 uid+password；token 会被转正。 */
 async function register(
   store: AccountStore,
-  uid: string,
   password: string,
-): Promise<string> {
+): Promise<{ uid: string; token: string } | undefined> {
   const token = await guestToken(store);
   const opened = await store.open(
     Credential.create('', token),
     StorePath.of(at('/register')),
     StoreOptions.write,
   );
-  assert.ok(opened.ok);
-  if (!opened.ok) assert.fail('register open failed');
+  if (!opened.ok) return undefined;
 
   const written = await store.write(
     opened.value,
-    JSON2Bytes({ uid, password }),
+    JSON2Bytes({ password }),
     WriteOptions.overwrite,
   );
   await store.close(opened.value);
-  assert.equal(written.ok, true, `register failed: ${written.ok ? '' : written.error}`);
-  return token;
+  if (!written.ok) return undefined;
+
+  const session = await continueSession(store, token);
+  if (session === undefined) return undefined;
+  const uid = session['uid'];
+  if (typeof uid !== 'string') return undefined;
+  return { uid, token };
 }
 
-/** 用游客 token 向 login 写 uid+password；token 会被转正。 */
 async function login(
   store: AccountStore,
   uid: string,
   password: string,
-): Promise<StoreResult<string>> {
+): Promise<string | undefined> {
   const token = await guestToken(store);
   const opened = await store.open(
-    Credential.create('', token),
+    Credential.create(uid, token),
     StorePath.of(at('/login')),
     StoreOptions.write,
   );
-  if (!opened.ok) return opened as unknown as StoreResult<string>;
+  if (!opened.ok) return undefined;
 
   const written = await store.write(
     opened.value,
-    JSON2Bytes({ uid, password }),
+    JSON2Bytes({ password }),
     WriteOptions.overwrite,
   );
   await store.close(opened.value);
-  if (!written.ok) return written as unknown as StoreResult<string>;
-  return StoreResult.ok(token);
+  if (!written.ok) return undefined;
+  return token;
 }
 
 async function setPassword(
@@ -128,40 +123,40 @@ async function setPassword(
   uid: string,
   token: string,
   password: string,
-): Promise<StoreResult<void>> {
+): Promise<boolean> {
   const opened = await store.open(
     Credential.create(uid, token),
     StorePath.of(at(`/${uid}/password`)),
     StoreOptions.write,
   );
-  if (!opened.ok) return opened;
+  if (!opened.ok) return false;
   const written = await store.write(
     opened.value,
     Bytes.from(password),
     WriteOptions.overwrite,
   );
   await store.close(opened.value);
-  return written;
+  return written.ok;
 }
 
-async function logoutAccount(
+async function logout(
   store: AccountStore,
   uid: string,
   token: string,
-): Promise<StoreResult<void>> {
+): Promise<boolean> {
   const opened = await store.open(
     Credential.create(uid, token),
-    StorePath.of(at(`/${uid}/logout`)),
+    StorePath.of(at('/logout')),
     StoreOptions.write,
   );
-  if (!opened.ok) return opened;
+  if (!opened.ok) return false;
   const written = await store.write(
     opened.value,
-    Bytes.from('anything'),
+    Bytes.empty,
     WriteOptions.overwrite,
   );
   await store.close(opened.value);
-  return written;
+  return written.ok;
 }
 
 test('mkdir 已禁用', async () => {
@@ -173,243 +168,272 @@ test('mkdir 已禁用', async () => {
   assert.equal(result.ok, false);
 });
 
-test('read token 发游客 token，continue 回显 guest 会话', async () => {
+test('read token 发游客 token；游客不能 continue', async () => {
   const { store } = setup();
   const token = await guestToken(store);
   assert.ok(token.length > 0);
 
-  const session = await continueSession(store, token);
-  assert.ok(session.ok);
-  if (session.ok) {
-    assert.equal(session.value['uid'], '');
-    assert.equal(session.value['guest'], true);
-    assert.equal(session.value['token'], token);
-  }
+  assert.equal(await continueSession(store, token), undefined);
 });
 
-test('游客能读写公开字段，私有字段和 owner 操作被拒', async () => {
+test('register 系统生成 uid，游客 token 转正', async () => {
   const { store } = setup();
-  await register(store, 'alice', 'secret');
+  const first = await register(store, 'secret');
+  assert.ok(first);
+  if (!first) return;
+
+  assert.ok(first.uid.length > 0);
+  assert.notEqual(first.uid, '0');
+
+  const session = await continueSession(store, first.token, first.uid);
+  assert.ok(session);
+  if (session) {
+    assert.equal(session['uid'], first.uid);
+    assert.equal(session['token'], first.token);
+  }
+
+  const second = await register(store, 'secret');
+  assert.ok(second);
+  if (!second) return;
+  assert.notEqual(second.uid, first.uid);
+});
+
+test('login 用 cred.uid + password 转正；密码错保持游客', async () => {
+  const { store } = setup();
+  const account = await register(store, 'secret');
+  assert.ok(account);
+  if (!account) return;
+
+  assert.equal(await login(store, account.uid, 'wrong'), undefined);
+
+  const token = await login(store, account.uid, 'secret');
+  assert.ok(token);
+  if (!token) return;
+
+  const session = await continueSession(store, token, account.uid);
+  assert.ok(session);
+  if (session) assert.equal(session['uid'], account.uid);
+});
+
+test('游客能读 nickname 和账号目录，不能读 email/password', async () => {
+  const { store } = setup();
+  const account = await register(store, 'secret');
+  assert.ok(account);
+  if (!account) return;
+
   const guest = await guestToken(store);
   const cred = Credential.create('', guest);
 
-  const board = await store.open(
-    cred,
-    StorePath.of(at('/alice/board')),
-    StoreOptions.readWrite,
-  );
-  assert.ok(board.ok);
-  if (!board.ok) return;
-
-  const written = await store.write(
-    board.value,
-    Bytes.from('hello'),
-    WriteOptions.overwrite,
-  );
-  assert.equal(written.ok, true);
-  const read = await store.read(board.value, ReadOptions.all);
-  await store.close(board.value);
-  assert.ok(read.ok);
-  if (read.ok) assert.equal(Bytes.to(read.value), 'hello');
-
   const nickname = await store.open(
     cred,
-    StorePath.of(at('/alice/nickname')),
+    StorePath.of(at(`/${account.uid}/nickname`)),
     StoreOptions.read,
   );
   assert.ok(nickname.ok);
   await store.close(nickname.value);
 
-  for (const node of ['/alice/selfspace', '/alice/selfspace/email']) {
-    const denied = await store.open(cred, StorePath.of(at(node)), StoreOptions.read);
-    assert.equal(denied.ok, false, `${node} 不该对游客开放`);
-  }
+  const writeNickname = await store.open(
+    cred,
+    StorePath.of(at(`/${account.uid}/nickname`)),
+    StoreOptions.write,
+  );
+  assert.equal(writeNickname.ok, false);
+
+  const email = await store.open(
+    cred,
+    StorePath.of(at(`/${account.uid}/email`)),
+    StoreOptions.read,
+  );
+  assert.equal(email.ok, false);
 
   const password = await store.open(
     cred,
-    StorePath.of(at('/alice/password')),
+    StorePath.of(at(`/${account.uid}/password`)),
     StoreOptions.write,
   );
   assert.equal(password.ok, false);
 
-  const logout = await store.open(
+  const dir = await store.open(
     cred,
-    StorePath.of(at('/alice/logout')),
-    StoreOptions.write,
+    StorePath.of(at(`/${account.uid}`)),
+    StoreOptions.read,
   );
-  assert.equal(logout.ok, false);
+  assert.ok(dir.ok);
+  const listed = await store.readdir(dir.value);
+  await store.close(dir.value);
+  assert.ok(listed.ok);
+  if (listed.ok) assert.deepEqual(listed.value, ['nickname', 'email']);
+});
+
+test('本人能写 nickname/email；改密码不踢已有 token', async () => {
+  const { store } = setup();
+  const account = await register(store, 'secret');
+  assert.ok(account);
+  if (!account) return;
+
+  const cred = Credential.create(account.uid, account.token);
+
+  const nickname = await store.open(
+    cred,
+    StorePath.of(at(`/${account.uid}/nickname`)),
+    StoreOptions.readWrite,
+  );
+  assert.ok(nickname.ok);
+  if (!nickname.ok) return;
+  assert.equal(
+    (
+      await store.write(
+        nickname.value,
+        Bytes.from('Alice'),
+        WriteOptions.overwrite,
+      )
+    ).ok,
+    true,
+  );
+  await store.close(nickname.value);
+
+  const email = await store.open(
+    cred,
+    StorePath.of(at(`/${account.uid}/email`)),
+    StoreOptions.readWrite,
+  );
+  assert.ok(email.ok);
+  if (!email.ok) return;
+  assert.equal(
+    (
+      await store.write(
+        email.value,
+        Bytes.from('a@example.com'),
+        WriteOptions.overwrite,
+      )
+    ).ok,
+    true,
+  );
+  await store.close(email.value);
 
   assert.equal(
-    (await store.rename(cred, StorePath.of(at('/alice')), StorePath.of(at('/x'))))
-      .ok,
+    await setPassword(store, account.uid, account.token, 'next'),
+    true,
+  );
+  assert.ok(await continueSession(store, account.token, account.uid));
+
+  const next = await login(store, account.uid, 'next');
+  assert.ok(next);
+  if (next) assert.ok(await continueSession(store, next, account.uid));
+  assert.equal(await login(store, account.uid, 'secret'), undefined);
+});
+
+test('rename 不支持；rmdir 只允许本人', async () => {
+  const { store } = setup();
+  const account = await register(store, 'secret');
+  assert.ok(account);
+  if (!account) return;
+
+  const cred = Credential.create(account.uid, account.token);
+  assert.equal(
+    (
+      await store.rename(
+        cred,
+        StorePath.of(at(`/${account.uid}`)),
+        StorePath.of(at('/alice')),
+      )
+    ).ok,
     false,
   );
-  assert.equal((await store.rmdir(cred, StorePath.of(at('/alice')))).ok, false);
+
+  const guest = await guestToken(store);
+  assert.equal(
+    (
+      await store.rmdir(
+        Credential.create('', guest),
+        StorePath.of(at(`/${account.uid}`)),
+      )
+    ).ok,
+    false,
+  );
 });
 
-test('register 用游客 token 建号并转正', async () => {
+test('logout 只吊销指定 token；游客也能 logout 自己的 token', async () => {
   const { store } = setup();
-  const token = await register(store, 'alice', 'secret');
+  const first = await register(store, 'secret');
+  assert.ok(first);
+  if (!first) return;
 
-  const session = await continueSession(store, token);
-  assert.ok(session.ok);
-  if (session.ok) {
-    assert.equal(session.value['uid'], 'alice');
-    assert.equal(session.value['guest'], false);
+  const second = await login(store, first.uid, 'secret');
+  assert.ok(second);
+  if (!second) return;
+
+  assert.equal(await logout(store, first.uid, first.token), true);
+  assert.equal(await continueSession(store, first.token, first.uid), undefined);
+  assert.ok(await continueSession(store, second, first.uid));
+
+  const guest = await guestToken(store);
+  assert.equal(await logout(store, '', guest), true);
+  assert.equal(await continueSession(store, guest), undefined);
+});
+
+test('readdir /account 只列账号，不列 empty', async () => {
+  const { store } = setup();
+  const account = await register(store, 'secret');
+  assert.ok(account);
+  if (!account) return;
+
+  const root = await store.open(
+    Credential.create(account.uid, account.token),
+    StorePath.of(at('/')),
+    StoreOptions.read,
+  );
+  assert.ok(root.ok);
+  if (!root.ok) return;
+  const listed = await store.readdir(root.value);
+  await store.close(root.value);
+
+  assert.ok(listed.ok);
+  if (listed.ok) {
+    assert.ok(listed.value.includes(account.uid));
+    assert.equal(listed.value.includes(''), false);
   }
-
-  const duplicate = await guestToken(store);
-  const opened = await store.open(
-    Credential.create('', duplicate),
-    StorePath.of(at('/register')),
-    StoreOptions.write,
-  );
-  assert.ok(opened.ok);
-  if (!opened.ok) return;
-  const again = await store.write(
-    opened.value,
-    JSON2Bytes({ uid: 'alice', password: 'other' }),
-    WriteOptions.overwrite,
-  );
-  await store.close(opened.value);
-  assert.equal(again.ok, false);
-  assert.equal((await continueSession(store, duplicate)).ok, true);
-
-  const reserved = await guestToken(store);
-  const reservedFd = await store.open(
-    Credential.create('', reserved),
-    StorePath.of(at('/register')),
-    StoreOptions.write,
-  );
-  assert.ok(reservedFd.ok);
-  if (!reservedFd.ok) return;
-  const denied = await store.write(
-    reservedFd.value,
-    JSON2Bytes({ uid: 'login', password: 'secret' }),
-    WriteOptions.overwrite,
-  );
-  await store.close(reservedFd.value);
-  assert.equal(denied.ok, false);
 });
 
-test('login 用游客 token 转正，密码错误保持游客', async () => {
+test('register 空密码、login 空 uid 被拒', async () => {
   const { store } = setup();
-  await register(store, 'alice', 'secret');
+  assert.equal(await register(store, ''), undefined);
 
-  const wrongToken = await guestToken(store);
-  const wrongFd = await store.open(
-    Credential.create('', wrongToken),
+  const token = await guestToken(store);
+  const opened = await store.open(
+    Credential.create('', token),
     StorePath.of(at('/login')),
     StoreOptions.write,
   );
-  assert.ok(wrongFd.ok);
-  if (!wrongFd.ok) return;
-  const wrong = await store.write(
-    wrongFd.value,
-    JSON2Bytes({ uid: 'alice', password: 'wrong' }),
-    WriteOptions.overwrite,
-  );
-  await store.close(wrongFd.value);
-  assert.equal(wrong.ok, false);
-  const stillGuest = await continueSession(store, wrongToken);
-  assert.ok(stillGuest.ok);
-  if (stillGuest.ok) assert.equal(stillGuest.value['guest'], true);
-
-  const issued = await login(store, 'alice', 'secret');
-  assert.ok(issued.ok);
-  if (!issued.ok) return;
-  const session = await continueSession(store, issued.value);
-  assert.ok(session.ok);
-  if (session.ok) assert.equal(session.value['uid'], 'alice');
+  assert.equal(opened.ok, false);
 });
 
-test('改密码不踢已有 token', async () => {
-  const { store } = setup();
-  const first = await register(store, 'alice', 'secret');
-  const second = await login(store, 'alice', 'secret');
-  assert.ok(second.ok);
-  if (!second.ok) return;
-
-  assert.equal(
-    (await setPassword(store, 'alice', first, 'next')).ok,
-    true,
-  );
-
-  assert.ok((await continueSession(store, first)).ok);
-  assert.ok((await continueSession(store, second.value)).ok);
-  assert.ok((await login(store, 'alice', 'next')).ok);
-});
-
-test('改 uid 会吊销该账号所有 token', async () => {
-  const { store } = setup();
-  const first = await register(store, 'alice', 'secret');
-  const second = await login(store, 'alice', 'secret');
-  assert.ok(second.ok);
-  if (!second.ok) return;
-
-  const renamed = await store.rename(
-    Credential.create('alice', first),
-    StorePath.of(at('/alice')),
-    StorePath.of(at('/alice2')),
-  );
-  assert.equal(renamed.ok, true);
-
-  assert.equal((await continueSession(store, first)).ok, false);
-  assert.equal((await continueSession(store, second.value)).ok, false);
-  assert.ok((await login(store, 'alice2', 'secret')).ok);
-});
-
-test('logout 只吊销指定 token', async () => {
-  const { store } = setup();
-  const first = await register(store, 'alice', 'secret');
-  const second = await login(store, 'alice', 'secret');
-  assert.ok(second.ok);
-  if (!second.ok) return;
-
-  assert.equal((await logoutAccount(store, 'alice', first)).ok, true);
-  assert.equal((await continueSession(store, first)).ok, false);
-  assert.ok((await continueSession(store, second.value)).ok);
-});
-
-test('无效 token 和空身份不能碰普通路径，token 节点可用', async () => {
-  const { store } = setup();
-  const anon = Credential.create('');
-
-  const denied = await store.open(
-    anon,
-    StorePath.of(at('/alice/board')),
-    StoreOptions.read,
-  );
-  assert.equal(denied.ok, false);
-
-  const fake = Credential.create('', 'nope');
-  assert.equal((await continueSession(store, 'nope')).ok, false);
-  assert.equal(
-    (await store.open(fake, StorePath.of(at('/token')), StoreOptions.read)).ok,
-    true,
-  );
-});
-
-test('SQLite 持久化：游客 token 和 session 都还在', async () => {
+test('SQLite 持久化：账号与游客 token 都还在', async () => {
   const dir = fs.mkdtempSync(nodePath.join(os.tmpdir(), 'xwechat-account-'));
   const dbPath = nodePath.join(dir, 'accounts.db');
 
   try {
     const first = setup(dbPath);
+    const account = await register(first.store, 'secret');
+    assert.ok(account);
+    if (!account) return;
     const guest = await guestToken(first.store);
-    const session = await register(first.store, 'alice', 'secret');
     first.store.dispose();
 
     const second = setup(dbPath);
-    const guestSession = await continueSession(second.store, guest);
-    assert.ok(guestSession.ok);
-    if (guestSession.ok) assert.equal(guestSession.value['guest'], true);
+    assert.ok(
+      await continueSession(second.store, account.token, account.uid),
+    );
 
-    const userSession = await continueSession(second.store, session);
-    assert.ok(userSession.ok);
-    if (userSession.ok) assert.equal(userSession.value['uid'], 'alice');
+    const guestRead = await second.store.open(
+      Credential.create('', guest),
+      StorePath.of(at(`/${account.uid}/nickname`)),
+      StoreOptions.read,
+    );
+    assert.ok(guestRead.ok);
+    await second.store.close(guestRead.value);
 
-    assert.ok((await login(second.store, 'alice', 'secret')).ok);
+    assert.ok(await login(second.store, account.uid, 'secret'));
     second.store.dispose();
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

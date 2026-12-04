@@ -10,7 +10,7 @@ import { startKernel } from '../helpers/kernel';
 
 /**
  * 端到端：真的起 dist/kernel.js，走 unix socket。
- * 验证 token 节点、register/login 转正、continue 回显、游客权限。
+ * 验证 token、register 生成 uid、login、continue、游客权限。
  */
 
 const repoRoot = path.resolve(
@@ -24,6 +24,8 @@ type Frame = {
   id?: string;
   result?: { ok: boolean; value?: Inner; error?: string };
 };
+
+type Credential = { uid: string; token: string };
 
 const target = (value: string) => ({ absolute: value, relative: value });
 const empty = { uid: '', token: '' };
@@ -48,7 +50,7 @@ async function open(
   id: string,
   path: string,
   options: { read: boolean; write: boolean },
-  who: { uid: string; token: string } = empty,
+  who: Credential = empty,
 ): Promise<string> {
   const result = await call(socket, id, {
     name: 'open',
@@ -66,23 +68,54 @@ async function closeFd(
   await call(socket, id, { name: 'close', args: [fd] });
 }
 
+async function readJson(
+  socket: FrameSocket,
+  id: string,
+  fd: string,
+): Promise<Record<string, unknown>> {
+  const read = await call(socket, id, {
+    name: 'read',
+    args: [fd, { offset: 0, limit: 1 << 20 }],
+  });
+  assert.equal(read.ok, true);
+  const data = Bytes2JSON<Record<string, unknown>>(read.value as Uint8Array);
+  assert.ok(data);
+  return data;
+}
+
 async function guestToken(socket: FrameSocket): Promise<string> {
   const fd = await open(socket, 't-open', '/account/token', {
     read: true,
     write: false,
   });
-  const read = await call(socket, 't-read', {
-    name: 'read',
-    args: [fd, { offset: 0, limit: 1024 }],
-  });
+  const data = await readJson(socket, 't-read', fd);
   await closeFd(socket, 't-close', fd);
-  assert.equal(read.ok, true);
-  const data = Bytes2JSON<{ token: string }>(read.value as Uint8Array);
-  assert.ok(data);
-  return data.token;
+  const token = data['token'];
+  assert.equal(typeof token, 'string');
+  return token as string;
 }
 
-test('kernel：token → register 转正 → continue → 游客权限', { timeout: 30000 }, async (t) => {
+async function continueSession(
+  socket: FrameSocket,
+  token: string,
+  uid = '',
+): Promise<Record<string, unknown> | undefined> {
+  const opened = await call(socket, 'c-open', {
+    name: 'open',
+    args: [
+      { uid, token },
+      target('/account/continue'),
+      { read: true, write: false },
+    ],
+  });
+  if (!opened.ok) return undefined;
+
+  const data = await readJson(socket, 'c-read', opened.value as string);
+  await closeFd(socket, 'c-close', opened.value as string);
+  return data;
+}
+
+test('kernel：token → register 生成 uid → login → 游客权限', { timeout: 30000 }, async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xwechat-kernel-'));
   const socketPath = path.join(dir, 'kernel.sock');
   const dbPath = path.join(dir, 'accounts.db');
@@ -99,47 +132,34 @@ test('kernel：token → register 转正 → continue → 游客权限', { timeo
   const token = await guestToken(socket);
   assert.ok(token.length > 0);
 
-  // register 写 uid + password，临时 token 转正
-  const regFd = await open(socket, 'r-open', '/account/register', {
-    read: false,
-    write: true,
-  }, guest(token));
+  // register 只写 password，uid 由 store 生成
+  const regFd = await open(
+    socket,
+    'r-open',
+    '/account/register',
+    { read: false, write: true },
+    guest(token),
+  );
   const registered = await call(socket, 'r-write', {
     name: 'write',
-    args: [
-      regFd,
-      JSON2Bytes({ uid: 'alice', password: 'secret' }),
-      { append: false },
-    ],
+    args: [regFd, JSON2Bytes({ password: 'secret' }), { append: false }],
   });
   assert.equal(registered.ok, true);
   await closeFd(socket, 'r-close', regFd);
 
-  // continue read 回显已登录会话
-  const contFd = await open(socket, 'c-open', '/account/continue', {
-    read: true,
-    write: false,
-  }, { uid: 'alice', token });
-  const resumed = await call(socket, 'c-read', {
-    name: 'read',
-    args: [contFd, { offset: 0, limit: 1024 }],
-  });
-  assert.equal(resumed.ok, true);
-  const session = Bytes2JSON<{
-    uid: string;
-    token: string;
-    guest: boolean;
-  }>(resumed.value as Uint8Array);
+  // continue 用 uid='' 反查生成的 uid
+  const session = await continueSession(socket, token);
   assert.ok(session);
-  assert.equal(session.uid, 'alice');
-  assert.equal(session.token, token);
-  assert.equal(session.guest, false);
-  await closeFd(socket, 'c-close', contFd);
+  if (!session) return;
+  const uid = session['uid'];
+  assert.equal(typeof uid, 'string');
+  assert.ok((uid as string).length > 0);
+  assert.equal(session['token'], token);
 
   // 账号目录已存在
   const stat = await call(socket, 's', {
     name: 'getattr',
-    args: [{ uid: 'alice', token }, target('/account/alice')],
+    args: [{ uid, token }, target(`/account/${uid}`)],
   });
   assert.equal(stat.ok, true);
   const info = stat.value as { type: string };
@@ -148,42 +168,71 @@ test('kernel：token → register 转正 → continue → 游客权限', { timeo
   // mkdir 已禁用
   const mkdir = await call(socket, 'm', {
     name: 'mkdir',
-    args: [{ uid: 'alice', token }, target('/account/nope')],
+    args: [{ uid, token }, target('/account/nope')],
   });
   assert.equal(mkdir.ok, false);
   assert.equal(mkdir.error, 'permission denied');
 
-  // 根目录能看到 alice，看不到 account 0
+  // 根目录能看到生成的 uid
   const rootFd = await open(socket, 'root-open', '/account', {
     read: true,
     write: false,
-  }, { uid: 'alice', token });
+  }, { uid: uid as string, token });
   const listed = await call(socket, 'root-readdir', {
     name: 'readdir',
     args: [rootFd],
   });
   assert.equal(listed.ok, true);
   const names = listed.value as string[];
-  assert.ok(names.includes('alice'));
-  assert.equal(names.includes('0'), false);
+  assert.ok(names.includes(uid as string));
+  assert.equal(names.includes(''), false);
   await closeFd(socket, 'root-close', rootFd);
 
-  // 游客 token 能读公开字段，不能读私密字段
+  // 游客 token 能读 nickname，不能读 email，也不能 continue
   const guestTokenValue = await guestToken(socket);
-  const board = await open(socket, 'g-board', '/account/alice/board', {
-    read: true,
-    write: false,
-  }, guest(guestTokenValue));
-  await closeFd(socket, 'g-board-close', board);
+  const guestNick = await open(
+    socket,
+    'g-nick',
+    `/account/${uid}/nickname`,
+    { read: true, write: false },
+    guest(guestTokenValue),
+  );
+  await closeFd(socket, 'g-nick-close', guestNick);
 
   const email = await call(socket, 'g-email', {
     name: 'open',
     args: [
       guest(guestTokenValue),
-      target('/account/alice/selfspace/email'),
+      target(`/account/${uid}/email`),
       { read: true, write: false },
     ],
   });
   assert.equal(email.ok, false);
   assert.equal(email.error, 'permission denied');
+
+  assert.equal(await continueSession(socket, guestTokenValue), undefined);
+
+  // login：目标 uid 来自 Credential，write 只传 password
+  const loginToken = await guestToken(socket);
+  const loginFd = await open(
+    socket,
+    'l-open',
+    '/account/login',
+    { read: false, write: true },
+    { uid: uid as string, token: loginToken },
+  );
+  const loggedIn = await call(socket, 'l-write', {
+    name: 'write',
+    args: [loginFd, JSON2Bytes({ password: 'secret' }), { append: false }],
+  });
+  assert.equal(loggedIn.ok, true);
+  await closeFd(socket, 'l-close', loginFd);
+
+  const loginSession = await continueSession(
+    socket,
+    loginToken,
+    uid as string,
+  );
+  assert.ok(loginSession);
+  if (loginSession) assert.equal(loginSession['uid'], uid);
 });
