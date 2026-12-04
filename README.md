@@ -2,8 +2,8 @@
 
 文件式存储内核 + 客户端 gateway。
 
-> 现状：内核、`AccountStore`（SQLite，游客 token / 注册 / 登录 / 会话）、gateway 的转发与
-> continue 捕获已就绪；聊天业务还没写。
+> 现状：内核、`AccountStore`（新的 `state` JSON 模型）、gateway 的转发 / 游客 token 捕获 /
+> continue 捕获 / 游客断连 logout 已就绪；聊天业务还没写。
 
 ## 目录
 
@@ -12,9 +12,16 @@
 | `src/kernel/` | 内核：路径、registry、fd 句柄、并发排序、CLI、socket 服务端/客户端 |
 | `src/kernel/main.ts` | 内核入口，构建成 `dist/kernel.js`；`index.ts` 是纯库出口 |
 | `src/kernel/sqlite.ts` | 给 vm 里的 store 提供 `DatabaseSync`（`@kernel/sqlite`） |
-| `src/gateway/` | 客户端网关，构建成 `dist/gateway.js`：只转发 + 捕获 continue |
-| `src/stores/` | `FsStore`（前缀路由）、`AccountStore`（游客 token、账号、会话） |
+| `src/gateway/` | 客户端网关：转发 `call`，捕获游客 token 与 continue |
+| `src/stores/` | `FsStore`（前缀路由）、`AccountStore`（账号 / 游客 token / session） |
+| `docs/` | 数据模型说明与伪代码 |
 | `tests/` | `node:test` 单测与端到端测试 |
+
+设计文档：
+
+- [docs/account-model.md](docs/account-model.md)
+- [docs/account.pseudo.md](docs/account.pseudo.md)
+- [docs/pseudocode.md](docs/pseudocode.md)
 
 ## 快速开始
 
@@ -41,54 +48,104 @@ npm run start:gateway
 ```
 
 账号与 session 默认落在 `./xwechat.db`（SQLite），可用 `XWECHAT_DB` 指定路径。
+旧库不迁移：旧的 `state(id, data)` 会被丢掉，新建 `state(uid, data)`；
+旧的 `accounts` / `sessions` / `guest_tokens` 不再使用。
+
+## 数据模型
+
+```ts
+type Account = {
+  nickname: string;
+  email: string;
+  passwordSalt: string; // base64
+  passwordHash: string; // base64
+};
+
+type Session = {
+  tokenHash: string; // SHA-256(token)
+  expiresAt: number;
+};
+
+type AccountEntry = {
+  uid: string;
+  profile: Account;
+  sessions: Session[];
+};
+
+type Database = {
+  empty: AccountEntry;
+  accounts: AccountEntry[];
+};
+```
+
+- 每个 `AccountEntry` 一行：`state(uid TEXT PRIMARY KEY, data TEXT NOT NULL)`；
+- `data` 是 `JSON.stringify(AccountEntry)`，里面也存一份 uid；
+- `empty` 也占一行，主键为 `''`；
+- 没有 `Auth` 结构体；身份查询直接返回 `AccountEntry` / `Session`；
+- 库里只存 token 的 SHA-256，token 原文只给客户端。
 
 ## 统一身份
 
-gateway 和 kernel 都用 kernel 的 `Credential`：
+gateway 和 kernel 都用 `Credential`：
 
 ```ts
 type Credential = { readonly uid: string; readonly token: string };
 ```
 
-- token 是身份的唯一依据：AccountStore 从 token 反查当前 uid/游客身份，
-  `Credential.uid` 只作参考，客户端填错 uid 也不会变成别人；
-- 没有登录时 token 是游客 token，uid 为空；
-- 登录/注册后同一个 token 被“转正”，绑定到 uid；
-- `StoreHandle` 会记录 `open` 时的 Credential，continue / logout 靠它拿 token。
+- token 是身份的唯一依据，store 用 token 反查 entry；
+- `cred.uid` 用于认证操作的目标账号 / 本人判断；
+- 游客：`uid === ''`，token 指向 `empty.sessions`；
+- 注册后同一条 token 被“转正”，移到新账号的 `sessions`；
+- continue / logout 只从 `StoreHandle.credential` 拿 token。
 
-## token 与认证节点
+## 认证节点
 
 | 节点 | 读写 | 输入 | 行为 |
 | --- | --- | --- | --- |
-| `/account/token` | 只读 | — | 发一个 ULID 游客 token，记录在 account 0 的 `guest_tokens` 里 |
-| `/account/register` | 只写（游客） | `{ uid, password }` | 建号并把游客 token 转正 |
-| `/account/login` | 只写（游客） | `{ uid, password }` | 校验密码并把游客 token 转正 |
-| `/account/continue` | 只读 | — | 按 open 时的 token 返回 `{ uid, token, guest, expiresAt }` 并续期 |
-| `/account/<uid>/password` | 只写（本人） | 新密码 | 改密码；**不吊销已有 token** |
-| `/account/<uid>/logout` | 只写（本人） | 任意 | 吊销 open 时 Credential 里的那一个 token |
+| `/account/token` | 只读 | — | 发 ULID 游客 token，返回 `{ token, expiresAt }` |
+| `/account/register` | 只写（游客） | `{ password }` | 生成 uid、建号，游客 token 转正 |
+| `/account/login` | 只写（游客） | `{ password }` | 目标 uid 来自 `cred.uid`，校验后转正 |
+| `/account/continue` | 只读（已登录） | — | 返回 `{ uid, token }` 并续期 |
+| `/account/logout` | 只写 | — | 删除 `cred.token` 对应的 session |
 
 规则：
 
-- 游客 token：10 分钟滑动过期；能读写公开字段（board / nickname），能列账号目录；
-- 登录后：token 变成 session，30 天滑动过期，权限按 uid 走；
-- 不区分临时/普通 token 的“类型”：它们就是同一条 token，只是游客态 / 已登录态；
-- token 是 ULID；库里只存 `SHA-256`；
-- 密码 scrypt + 随机盐；空密码不能注册/登录；
-- 改密码不踢已有 token；改 uid（rename）会删掉该账号全部 session；
-- `mkdir` 已禁用；账号只能由 `register` 创建；
-- account `0` 是游客 token 登记处，隐藏，不能登录/改名/删除。
+- 游客 10 分钟、登录 30 天，continue 滑动续期；
+- token 是 ULID；库里只存 SHA-256；
+- uid 由 register 生成，不支持 rename；
+- 游客不能 continue；
+- 游客和已登录都可以 logout；
+- register 后客户端还不知道 uid，continue 允许 `cred.uid === ''`，
+  store 用 token 反查出生成的 uid；不限制“第一次”，token 不可猜即可；游客 entry 仍然拒绝。
 
-游客权限沿用最初的设计：`board`、`nickname` 公开可读，`board` 公开可写，
-`email` / `selfspace` / `password` / `logout` / `rename` / `rmdir` 只给本人。
+## 账号字段
+
+| 路径 | 读 | 写 |
+| --- | --- | --- |
+| `/account` | 游客/已登录 | 否（目录） |
+| `/account/<uid>` | 游客/已登录 | 否（目录） |
+| `/account/<uid>/nickname` | 公开 | 仅本人 |
+| `/account/<uid>/email` | 仅本人 | 仅本人 |
+| `/account/<uid>/password` | 否 | 仅本人（写明文，内部转 hash+salt） |
+
+- 没有 `board`、`selfspace`、`passwordHash` / `passwordSalt` 路径；
+- `readdir /account` 返回账号 uid（不含 `empty`）；
+- `readdir /account/<uid>` 返回 `['nickname', 'email']`；
+- `password` 是虚拟节点，不出现在 readdir；
+- `rename`、`mkdir`、`unlink` 一律 `permission denied`；
+- `rmdir` 仅本人，删除整个 `AccountEntry`，sessions 随之消失。
 
 ## 客户端流程
 
-1. `read /account/token`（不带身份）→ `{ token }`
-2. 用游客身份 `{ uid: '', token }` 调接口
-3. 注册：`write /account/register` `{ uid, password }`
-   登录：`write /account/login` `{ uid, password }`
-4. 同一个 token 被转正；`read /account/continue` 返回 `{ uid, token, guest: false }`
-5. 之后正常访问 `/account/<uid>/...`
+1. `read /account/token`（无身份）→ `{ token, expiresAt }`
+2. 注册：`write /account/register` `{ password }`
+   - 用 `{ uid: '', token }`；
+   - 不传 uid，uid 由 store 生成。
+3. 读一次 `continue`（`cred.uid` 可以为空）→ `{ uid, token }`
+4. 登录：`write /account/login` `{ password }`
+   - Credential 用 `{ uid: 目标 uid, token: 游客 token }`；
+   - 目标 uid 从 `cred.uid` 取，write 只传 password。
+5. 之后 `read /account/continue` 续期；正常访问 `/account/<uid>/...`
 
 ## gateway
 
@@ -101,9 +158,12 @@ gateway 只有一种帧：
 - `credential` 可选；没带就用这条连接缓存的身份，再没有就用空身份；
 - gateway 不判断权限，只把 Credential 补进 `open` / `rename` / `unlink` / `getattr` /
   `mkdir` / `rmdir` 的第一个参数，其余原样转发；
-- **捕获 continue**：客户端读 `/account/continue` 时，gateway 解析返回的
-  `{ uid, token }` 并缓存成连接身份；之后的 call 可以省略 `credential`；
-- 没有 login / hello 帧，也没有 fd 白名单；`continue` 的鉴权完全在 AccountStore。
+- 捕获 `/account/token` 的 read，记住游客 token；
+- 捕获 `/account/continue` 的 read，缓存 `{ uid, token }`；
+- register / login 的 write 成功时标记 `promoted`；
+- 游客断连且没有转正时，自动调用 `/account/logout` 删除游客 token；
+- 已登录 session 不会在断连时自动删除；
+- 没有 login / hello 帧。
 
 ## store 契约
 
@@ -126,8 +186,9 @@ npm run test:unit  # 只跑 tests/unit，直接对源码
 npm run test:e2e   # 先 npm run build，再真起 dist/kernel.js 与 dist/gateway.js
 ```
 
-端到端覆盖：游客 token → register 转正 → continue → 游客公开字段 → login 转正 →
-gateway 捕获 continue 后免 credential 调用 → logout 精确吊销 → 密码错误保持游客。
+当前覆盖：账号 / token / session（11 个账号单测）、内核与 gateway（3 个端到端）。
+端到端覆盖：游客 token → register 生成 uid → continue → login → 游客公开字段 →
+gateway 免 credential 调用 → 游客断连自动 logout。
 
 ## 环境变量
 
@@ -153,8 +214,8 @@ gateway 捕获 continue 后免 credential 调用 → logout 精确吊销 → 密
 ## 当前限制
 
 - gateway 到客户端还是明文 TCP，token 在线上裸奔，上生产前必须 TLS/WSS；
-- 没有登录限流；guest/session 都只靠滑动过期，没有 refresh token；
-- token 用 ULID（时间有序 + 随机后缀）；如果要求更强不可猜性，可以换 32 字节随机；
-- `logout` 只吊销 Credential 里那个 token；当前连接的下一次调用会因为 token 失效被拒；
-- SQLite 用的是同步 API，单进程；多进程部署需要换共享数据库；
+- 没有登录限流；
+- token 用 ULID；如果要求更强不可猜性，可以换 32 字节随机；
+- 游客 token 10 分钟过期；游客断连依赖 gateway 主动 logout，gateway 崩溃时只能等过期；
+- SQLite 是同步 API、单进程；多进程部署需要换共享数据库；
 - 还没有聊天业务（消息、会话、好友、群组）与前端。
