@@ -1,5 +1,8 @@
 import { Buffer } from 'node:buffer';
+import fs from 'node:fs';
 import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
 import process from 'node:process';
 import * as readline from 'node:readline/promises';
 
@@ -7,11 +10,13 @@ import * as readline from 'node:readline/promises';
  * xwechat 的交互式 CLI 客户端。
  *
  * 只走 gateway 的 NDJSON 协议，不直接碰 kernel：
- *   node dist/client.js
+ *   node dist/client.js [--token-file <path>] [--no-token]
  *
- * 环境变量：
- *   XWECHAT_GATEWAY_HOST  默认 127.0.0.1
- *   XWECHAT_GATEWAY_PORT  默认 3081
+ * 参数/环境变量：
+ *   --token-file / XWECHAT_TOKEN_FILE  登录后存 token，启动时 continue 自动登录
+ *   --no-token                        禁用 token 文件
+ *   XWECHAT_GATEWAY_HOST              默认 127.0.0.1
+ *   XWECHAT_GATEWAY_PORT              默认 3081
  */
 
 type Failure = { readonly ok: false; readonly error: string };
@@ -77,6 +82,95 @@ function textOf(bytes: Uint8Array): string {
 
 function bytesOf(text: string): Uint8Array {
   return Buffer.from(text, 'utf8');
+}
+
+type StoredToken = { readonly uid: string; readonly token: string };
+
+type RunOptions = {
+  readonly tokenFile?: string;
+  readonly help: boolean;
+  readonly error?: string;
+};
+
+function parseRunOptions(argv: readonly string[]): RunOptions {
+  let tokenFile: string | undefined = process.env['XWECHAT_TOKEN_FILE'];
+  let help = false;
+
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg === undefined) continue;
+
+    if (arg === '--help' || arg === '-h') {
+      help = true;
+      continue;
+    }
+    if (arg === '--no-token') {
+      tokenFile = undefined;
+      continue;
+    }
+    if (arg === '--token-file') {
+      const next = argv[index + 1];
+      if (next === undefined || next === '') {
+        return { help, error: '--token-file needs a path' };
+      }
+      tokenFile = next;
+      index += 1;
+      continue;
+    }
+    if (arg.startsWith('--token-file=')) {
+      const value = arg.slice('--token-file='.length);
+      if (value === '') return { help, error: '--token-file needs a path' };
+      tokenFile = value;
+      continue;
+    }
+    return { help, error: `unknown argument: ${arg}` };
+  }
+
+  return tokenFile === undefined
+    ? { help }
+    : { help, tokenFile: expandHome(tokenFile) };
+}
+
+function expandHome(file: string): string {
+  if (file === '~') return os.homedir();
+  if (file.startsWith('~/')) return path.join(os.homedir(), file.slice(2));
+  return file;
+}
+
+function loadTokenFile(file: string): StoredToken | undefined {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as unknown;
+    if (parsed === undefined || typeof parsed !== 'object') return undefined;
+    const record = parsed as Record<string, unknown>;
+    const uid = record['uid'];
+    const token = record['token'];
+    if (typeof uid !== 'string' || typeof token !== 'string') return undefined;
+    return { uid, token };
+  } catch {
+    return undefined;
+  }
+}
+
+function saveTokenFile(file: string, credential: Credential): void {
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(
+      file,
+      JSON.stringify({ uid: credential.uid, token: credential.token }),
+      { mode: 0o600 },
+    );
+    fs.chmodSync(file, 0o600);
+  } catch (error) {
+    process.stderr.write(`warning: cannot save token file: ${String(error)}\n`);
+  }
+}
+
+function clearTokenFile(file: string): void {
+  try {
+    fs.rmSync(file, { force: true });
+  } catch {
+    /* ignore */
+  }
 }
 
 class GatewayClient {
@@ -172,6 +266,20 @@ class GatewayClient {
     return inner.ok ? ok(undefined) : inner;
   }
 
+  async unlink(path: string, credential?: Credential): Promise<Outcome<void>> {
+    const inner = unwrap(
+      await this.call({ name: 'unlink', args: [target(path)] }, credential),
+    );
+    return inner.ok ? ok(undefined) : inner;
+  }
+
+  async rmdir(path: string, credential?: Credential): Promise<Outcome<void>> {
+    const inner = unwrap(
+      await this.call({ name: 'rmdir', args: [target(path)] }, credential),
+    );
+    return inner.ok ? ok(undefined) : inner;
+  }
+
   async readdir(
     fd: string,
     options: ReadDirOptions,
@@ -255,22 +363,78 @@ function unwrap(result: OuterResult): InnerResult {
 class App {
   private session: Credential | undefined;
 
-  constructor(private readonly client: GatewayClient) {}
+  constructor(
+    private readonly client: GatewayClient,
+    private readonly tokenFile: string | undefined,
+  ) {}
+
+  async restore(): Promise<void> {
+    const file = this.tokenFile;
+    if (file === undefined) return;
+
+    const saved = loadTokenFile(file);
+    if (saved === undefined) return;
+
+    const resumed = await this.continueSession(saved);
+    if (!resumed.ok) {
+      process.stderr.write(`stored token ignored: ${resumed.error}\n`);
+      return;
+    }
+
+    this.setSession(resumed.value);
+    process.stdout.write(`resumed uid=${resumed.value.uid}\n`);
+  }
+
+  private setSession(session: Credential): void {
+    this.session = session;
+    if (this.tokenFile !== undefined)
+      saveTokenFile(this.tokenFile, session);
+  }
 
   help(): void {
     process.stdout.write(
       [
-        'commands:',
-        '  register <password>           注册，uid 由服务端生成',
-        '  login <uid> <password>        登录',
-        '  whoami                        查看当前 uid',
-        '  get <nickname|email>          读取本人字段',
-        '  set <nickname|email> <value>  写本人字段',
-        '  passwd <new-password>         修改密码',
-        '  ls                            列出账号 uid',
-        '  logout                        注销当前 token',
-        '  help                          显示帮助',
-        '  quit                          退出',
+        'account:',
+        '  register <password> [uxid]      注册，uid 由服务端生成',
+        '  login <uid|uxid> <password>     登录',
+        '  whoami                          查看当前 uid',
+        '  get <uxid|nickname|email>       读取本人字段',
+        '  set <uxid|nickname|email> <v>   写本人字段',
+        '  passwd <new-password>           修改密码',
+        '  ls                              列出账号 uid',
+        '  logout                          注销当前 token',
+        '  rmaccount                       删除当前账号',
+        'group:',
+        '  gcreate                         原子创建群，返回 gid',
+        '  gls                             我加入的群',
+        '  gdiscover                       可发现的群',
+        '  ginfo <gid>                     群内节点',
+        '  gget <gid> <name|gxid|owner|settings>',
+        '  gname <gid> <name>              改群名',
+        '  ggxid <gid> <gxid>              设置群辨识 id',
+        '  gsettings <gid> <json>          改 visibility/join',
+        '  gmembers <gid>                  成员列表',
+        '  gmember <gid> <uid>             查成员角色',
+        '  gadd <gid> <uid> [admin|member] 加成员',
+        '  gremove <gid> <uid>             移除成员',
+        '  gowner <gid> <uid>              转让群主',
+        '  gsend <gid> <body>              发消息',
+        '  gmsgs <gid> [offset] [limit]    消息 mid 分页',
+        '  gmsg <gid> <mid>                读消息',
+        '  ginvite <gid> [admin|member]    创建单次邀请码',
+        '  ginvs <gid>                     邀请码列表',
+        '  ginv <gid> <code>               邀请码详情',
+        '  grevoke <gid> <code>            撤销邀请码',
+        '  gjoin <gid> [code]              加入群',
+        '  gapply <gid>                    申请加入',
+        '  gapps <gid>                     申请列表',
+        '  gapp <gid> <uid>                申请状态',
+        '  gapprove <gid> <uid>            批准申请',
+        '  greject <gid> <uid>             拒绝申请',
+        '  gleave <gid>                    退出群',
+        '  gdelete <gid>                   解散群',
+        '  help                            显示帮助',
+        '  quit                            退出',
         '',
       ].join('\n'),
     );
@@ -289,7 +453,7 @@ class App {
       case 'exit':
         return false;
       case 'register':
-        await this.register(parts.slice(1).join(' '));
+        await this.register(parts[1], parts[2]);
         return true;
       case 'login':
         await this.login(parts[1], parts.slice(2).join(' '));
@@ -312,15 +476,105 @@ class App {
       case 'logout':
         await this.logout();
         return true;
+      case 'rmaccount':
+        await this.removeAccount();
+        return true;
+      case 'gcreate':
+        await this.gcreate();
+        return true;
+      case 'gls':
+        await this.glist('/group');
+        return true;
+      case 'gdiscover':
+        await this.glist('/group/discover');
+        return true;
+      case 'ginfo':
+        await this.ginfo(parts[1]);
+        return true;
+      case 'gget':
+        await this.gget(parts[1], parts[2]);
+        return true;
+      case 'gname':
+        await this.gwrite(parts[1], 'name', parts.slice(2).join(' '));
+        return true;
+      case 'ggxid':
+        await this.gwrite(parts[1], 'gxid', parts[2] ?? '');
+        return true;
+      case 'gsettings':
+        await this.gsettings(parts[1], parts.slice(2).join(' '));
+        return true;
+      case 'gmembers':
+        await this.gmembers(parts[1]);
+        return true;
+      case 'gmember':
+        await this.gmember(parts[1], parts[2]);
+        return true;
+      case 'gadd':
+        await this.gadd(parts[1], parts[2], parts[3]);
+        return true;
+      case 'gremove':
+        await this.gremove(parts[1], parts[2]);
+        return true;
+      case 'gowner':
+        await this.gowner(parts[1], parts[2]);
+        return true;
+      case 'gsend':
+        await this.gsend(parts[1], parts.slice(2).join(' '));
+        return true;
+      case 'gmsgs':
+        await this.gmsgs(parts[1], parts[2], parts[3]);
+        return true;
+      case 'gmsg':
+        await this.gmsg(parts[1], parts[2]);
+        return true;
+      case 'ginvite':
+        await this.ginvite(parts[1], parts[2]);
+        return true;
+      case 'ginvs':
+        await this.ginvites(parts[1]);
+        return true;
+      case 'ginv':
+        await this.ginviteInfo(parts[1], parts[2]);
+        return true;
+      case 'grevoke':
+        await this.grevoke(parts[1], parts[2]);
+        return true;
+      case 'gjoin':
+        await this.gjoin(parts[1], parts[2]);
+        return true;
+      case 'gapply':
+        await this.gapply(parts[1]);
+        return true;
+      case 'gapps':
+        await this.gapplications(parts[1]);
+        return true;
+      case 'gapp':
+        await this.gapplication(parts[1], parts[2]);
+        return true;
+      case 'gapprove':
+        await this.greview(parts[1], parts[2], 'approved');
+        return true;
+      case 'greject':
+        await this.greview(parts[1], parts[2], 'rejected');
+        return true;
+      case 'gleave':
+        await this.gleave(parts[1]);
+        return true;
+      case 'gdelete':
+        await this.gdelete(parts[1]);
+        return true;
       default:
         this.error(`unknown command: ${command}`);
         return true;
     }
   }
 
-  private async register(password: string): Promise<void> {
-    if (password === '') {
-      this.error('password required');
+  private async register(
+    password: string | undefined,
+    uxid: string | undefined,
+  ): Promise<void> {
+    if (password === undefined || password === '') {
+      this.error('usage: register <password> [uxid]');
       return;
     }
 
@@ -337,7 +591,11 @@ class App {
 
     const written = await this.client.write(
       fd.value,
-      bytesOf(JSON.stringify({ password })),
+      bytesOf(
+        JSON.stringify(
+          uxid === undefined ? { password } : { password, uxid },
+        ),
+      ),
     );
     const closed = await this.client.closeFd(fd.value);
     if (!written.ok) return this.report(written);
@@ -346,7 +604,7 @@ class App {
     const session = await this.continueSession(credential);
     if (!session.ok) return this.report(session);
 
-    this.session = session.value;
+    this.setSession(session.value);
     process.stdout.write(`registered uid=${session.value.uid}\n`);
   }
 
@@ -385,7 +643,7 @@ class App {
     const session = await this.continueSession(credential);
     if (!session.ok) return this.report(session);
 
-    this.session = session.value;
+    this.setSession(session.value);
     process.stdout.write(`logged in uid=${session.value.uid}\n`);
   }
 
@@ -396,13 +654,13 @@ class App {
     const current = await this.continueSession(session);
     if (!current.ok) return this.report(current);
 
-    this.session = current.value;
+    this.setSession(current.value);
     process.stdout.write(`uid=${current.value.uid}\n`);
   }
 
   private async get(field: string | undefined): Promise<void> {
-    if (field !== 'nickname' && field !== 'email') {
-      this.error('usage: get <nickname|email>');
+    if (field !== 'uxid' && field !== 'nickname' && field !== 'email') {
+      this.error('usage: get <uxid|nickname|email>');
       return;
     }
 
@@ -428,8 +686,8 @@ class App {
     field: string | undefined,
     value: string,
   ): Promise<void> {
-    if (field !== 'nickname' && field !== 'email') {
-      this.error('usage: set <nickname|email> <value>');
+    if (field !== 'uxid' && field !== 'nickname' && field !== 'email') {
+      this.error('usage: set <uxid|nickname|email> <value>');
       return;
     }
 
@@ -498,6 +756,607 @@ class App {
     );
   }
 
+  private requireSession(): Credential | undefined {
+    if (this.session === undefined) {
+      this.error('not logged in');
+      return undefined;
+    }
+    return this.session;
+  }
+
+  private async readTextPath(
+    path: string,
+    credential: Credential,
+  ): Promise<Outcome<string>> {
+    const fd = await this.client.open(
+      path,
+      { read: true, write: false },
+      credential,
+    );
+    if (!fd.ok) return fd;
+
+    const read = await this.client.read(fd.value);
+    const closed = await this.client.closeFd(fd.value);
+    if (!read.ok) return read;
+    if (!closed.ok) return closed;
+    return ok(textOf(read.value));
+  }
+
+  private async readJsonPath<T>(
+    path: string,
+    credential: Credential,
+  ): Promise<Outcome<T>> {
+    const text = await this.readTextPath(path, credential);
+    if (!text.ok) return text;
+
+    try {
+      return ok(JSON.parse(text.value) as T);
+    } catch {
+      return fail('invalid json response');
+    }
+  }
+
+  private async readDirPath(
+    path: string,
+    credential: Credential,
+    options: ReadDirOptions = READ_DIR_ALL,
+  ): Promise<Outcome<string[]>> {
+    const fd = await this.client.open(
+      path,
+      { read: true, write: false },
+      credential,
+    );
+    if (!fd.ok) return fd;
+
+    const listed = await this.client.readdir(fd.value, options);
+    const closed = await this.client.closeFd(fd.value);
+    if (!listed.ok) return listed;
+    if (!closed.ok) return closed;
+    return listed;
+  }
+
+  private async writeTextPath(
+    path: string,
+    credential: Credential,
+    text: string,
+  ): Promise<Outcome<void>> {
+    const fd = await this.client.open(
+      path,
+      { read: false, write: true },
+      credential,
+    );
+    if (!fd.ok) return fd;
+
+    const written = await this.client.write(fd.value, bytesOf(text));
+    const closed = await this.client.closeFd(fd.value);
+    if (!written.ok) return written;
+    if (!closed.ok) return closed;
+    return ok(undefined);
+  }
+
+  private async writeJsonPath(
+    path: string,
+    credential: Credential,
+    payload: unknown,
+  ): Promise<Outcome<void>> {
+    return this.writeTextPath(path, credential, JSON.stringify(payload));
+  }
+
+  private async writeAndReadJson<T>(
+    path: string,
+    credential: Credential,
+    payload: unknown,
+  ): Promise<Outcome<T>> {
+    const fd = await this.client.open(
+      path,
+      { read: true, write: true },
+      credential,
+    );
+    if (!fd.ok) return fd;
+
+    const written = await this.client.write(
+      fd.value,
+      bytesOf(JSON.stringify(payload)),
+    );
+    if (!written.ok) {
+      await this.client.closeFd(fd.value);
+      return written;
+    }
+
+    const read = await this.client.read(fd.value);
+    const closed = await this.client.closeFd(fd.value);
+    if (!read.ok) return read;
+    if (!closed.ok) return closed;
+
+    try {
+      return ok(JSON.parse(textOf(read.value)) as T);
+    } catch {
+      return fail('invalid json response');
+    }
+  }
+
+  private async gcreate(): Promise<void> {
+    const session = this.requireSession();
+    if (session === undefined) return;
+
+    const created = await this.readJsonPath<{ gid: string }>(
+      '/group/create',
+      session,
+    );
+    if (!created.ok) return this.report(created);
+    process.stdout.write(`group created gid=${created.value.gid}\n`);
+  }
+
+  private async glist(path: string): Promise<void> {
+    const session = this.requireSession();
+    if (session === undefined) return;
+
+    const listed = await this.readDirPath(path, session);
+    if (!listed.ok) return this.report(listed);
+    process.stdout.write(
+      listed.value.length === 0
+        ? '(no groups)\n'
+        : `groups: ${listed.value.join(' ')}\n`,
+    );
+  }
+
+  private async ginfo(gid: string | undefined): Promise<void> {
+    if (gid === undefined) return this.error('usage: ginfo <gid>');
+    const session = this.requireSession();
+    if (session === undefined) return;
+
+    const listed = await this.readDirPath(`/group/${gid}`, session);
+    if (!listed.ok) return this.report(listed);
+    process.stdout.write(`nodes: ${listed.value.join(' ')}\n`);
+  }
+
+  private async gget(
+    gid: string | undefined,
+    field: string | undefined,
+  ): Promise<void> {
+    if (
+      gid === undefined ||
+      (field !== 'name' &&
+        field !== 'gxid' &&
+        field !== 'owner' &&
+        field !== 'settings')
+    ) {
+      this.error('usage: gget <gid> <name|gxid|owner|settings>');
+      return;
+    }
+    const session = this.requireSession();
+    if (session === undefined) return;
+
+    const read = await this.readTextPath(`/group/${gid}/${field}`, session);
+    if (!read.ok) return this.report(read);
+    process.stdout.write(`${field}=${read.value}\n`);
+  }
+
+  private async gwrite(
+    gid: string | undefined,
+    field: 'name' | 'gxid',
+    value: string,
+  ): Promise<void> {
+    if (gid === undefined) return this.error(`usage: ${field} <gid> <value>`);
+    const session = this.requireSession();
+    if (session === undefined) return;
+
+    const written = await this.writeTextPath(
+      `/group/${gid}/${field}`,
+      session,
+      value,
+    );
+    if (!written.ok) return this.report(written);
+    process.stdout.write(`${field} updated\n`);
+  }
+
+  private async gsettings(
+    gid: string | undefined,
+    json: string,
+  ): Promise<void> {
+    if (gid === undefined || json === '') {
+      this.error('usage: gsettings <gid> <json>');
+      return;
+    }
+    let payload: unknown;
+    try {
+      payload = JSON.parse(json);
+    } catch {
+      this.error('settings must be valid json');
+      return;
+    }
+    const session = this.requireSession();
+    if (session === undefined) return;
+
+    const written = await this.writeJsonPath(
+      `/group/${gid}/settings`,
+      session,
+      payload,
+    );
+    if (!written.ok) return this.report(written);
+    process.stdout.write('settings updated\n');
+  }
+
+  private async gmembers(gid: string | undefined): Promise<void> {
+    if (gid === undefined) return this.error('usage: gmembers <gid>');
+    const session = this.requireSession();
+    if (session === undefined) return;
+
+    const listed = await this.readDirPath(`/group/${gid}/members`, session);
+    if (!listed.ok) return this.report(listed);
+    process.stdout.write(
+      listed.value.length === 0
+        ? '(no members)\n'
+        : `members: ${listed.value.join(' ')}\n`,
+    );
+  }
+
+  private async gmember(
+    gid: string | undefined,
+    uid: string | undefined,
+  ): Promise<void> {
+    if (gid === undefined || uid === undefined) {
+      this.error('usage: gmember <gid> <uid>');
+      return;
+    }
+    const session = this.requireSession();
+    if (session === undefined) return;
+
+    const role = await this.readTextPath(
+      `/group/${gid}/members/${uid}`,
+      session,
+    );
+    if (!role.ok) return this.report(role);
+    process.stdout.write(`role=${role.value}\n`);
+  }
+
+  private async gadd(
+    gid: string | undefined,
+    uid: string | undefined,
+    role: string | undefined,
+  ): Promise<void> {
+    if (gid === undefined || uid === undefined) {
+      this.error('usage: gadd <gid> <uid> [admin|member]');
+      return;
+    }
+    const memberRole = role ?? 'member';
+    if (memberRole !== 'admin' && memberRole !== 'member') {
+      this.error('role must be admin or member');
+      return;
+    }
+    const session = this.requireSession();
+    if (session === undefined) return;
+
+    const written = await this.writeJsonPath(
+      `/group/${gid}/members/${uid}`,
+      session,
+      { role: memberRole },
+    );
+    if (!written.ok) return this.report(written);
+    process.stdout.write('member updated\n');
+  }
+
+  private async gremove(
+    gid: string | undefined,
+    uid: string | undefined,
+  ): Promise<void> {
+    if (gid === undefined || uid === undefined) {
+      this.error('usage: gremove <gid> <uid>');
+      return;
+    }
+    const session = this.requireSession();
+    if (session === undefined) return;
+
+    const removed = await this.client.unlink(
+      `/group/${gid}/members/${uid}`,
+      session,
+    );
+    if (!removed.ok) return this.report(removed);
+    process.stdout.write('member removed\n');
+  }
+
+  private async gowner(
+    gid: string | undefined,
+    uid: string | undefined,
+  ): Promise<void> {
+    if (gid === undefined || uid === undefined) {
+      this.error('usage: gowner <gid> <uid>');
+      return;
+    }
+    const session = this.requireSession();
+    if (session === undefined) return;
+
+    const written = await this.writeJsonPath(
+      `/group/${gid}/owner`,
+      session,
+      { uid },
+    );
+    if (!written.ok) return this.report(written);
+    process.stdout.write('owner updated\n');
+  }
+
+  private async gsend(
+    gid: string | undefined,
+    body: string,
+  ): Promise<void> {
+    if (gid === undefined || body === '') {
+      this.error('usage: gsend <gid> <body>');
+      return;
+    }
+    const session = this.requireSession();
+    if (session === undefined) return;
+
+    const sent = await this.writeAndReadJson<{ mid: string }>(
+      `/group/${gid}/messages`,
+      session,
+      { body },
+    );
+    if (!sent.ok) return this.report(sent);
+    process.stdout.write(`sent mid=${sent.value.mid}\n`);
+  }
+
+  private async gmsgs(
+    gid: string | undefined,
+    rawOffset: string | undefined,
+    rawLimit: string | undefined,
+  ): Promise<void> {
+    if (gid === undefined) {
+      this.error('usage: gmsgs <gid> [offset] [limit]');
+      return;
+    }
+    const offset = rawOffset === undefined ? 0 : Number(rawOffset);
+    const limit = rawLimit === undefined ? Number.MAX_SAFE_INTEGER : Number(rawLimit);
+    if (
+      !Number.isInteger(offset) ||
+      offset < 0 ||
+      !Number.isInteger(limit) ||
+      limit < 0
+    ) {
+      this.error('offset/limit must be non-negative integers');
+      return;
+    }
+    const session = this.requireSession();
+    if (session === undefined) return;
+
+    const listed = await this.readDirPath(
+      `/group/${gid}/messages`,
+      session,
+      { offset, limit },
+    );
+    if (!listed.ok) return this.report(listed);
+    process.stdout.write(
+      listed.value.length === 0
+        ? '(no messages)\n'
+        : `messages: ${listed.value.join(' ')}\n`,
+    );
+  }
+
+  private async gmsg(
+    gid: string | undefined,
+    mid: string | undefined,
+  ): Promise<void> {
+    if (gid === undefined || mid === undefined) {
+      this.error('usage: gmsg <gid> <mid>');
+      return;
+    }
+    const session = this.requireSession();
+    if (session === undefined) return;
+
+    const text = await this.readTextPath(
+      `/group/${gid}/messages/${mid}`,
+      session,
+    );
+    if (!text.ok) return this.report(text);
+    process.stdout.write(`${text.value}\n`);
+  }
+
+  private async ginvite(
+    gid: string | undefined,
+    role: string | undefined,
+  ): Promise<void> {
+    if (gid === undefined) {
+      this.error('usage: ginvite <gid> [admin|member]');
+      return;
+    }
+    const inviteRole = role ?? 'member';
+    if (inviteRole !== 'admin' && inviteRole !== 'member') {
+      this.error('role must be admin or member');
+      return;
+    }
+    const session = this.requireSession();
+    if (session === undefined) return;
+
+    const created = await this.writeAndReadJson<{ code: string }>(
+      `/group/${gid}/invites`,
+      session,
+      { role: inviteRole },
+    );
+    if (!created.ok) return this.report(created);
+    process.stdout.write(`invite code=${created.value.code}\n`);
+  }
+
+  private async ginvites(gid: string | undefined): Promise<void> {
+    if (gid === undefined) return this.error('usage: ginvs <gid>');
+    const session = this.requireSession();
+    if (session === undefined) return;
+
+    const listed = await this.readDirPath(`/group/${gid}/invites`, session);
+    if (!listed.ok) return this.report(listed);
+    process.stdout.write(
+      listed.value.length === 0
+        ? '(no invites)\n'
+        : `invites: ${listed.value.join(' ')}\n`,
+    );
+  }
+
+  private async ginviteInfo(
+    gid: string | undefined,
+    code: string | undefined,
+  ): Promise<void> {
+    if (gid === undefined || code === undefined) {
+      this.error('usage: ginv <gid> <code>');
+      return;
+    }
+    const session = this.requireSession();
+    if (session === undefined) return;
+
+    const info = await this.readJsonPath<Record<string, unknown>>(
+      `/group/${gid}/invites/${code}`,
+      session,
+    );
+    if (!info.ok) return this.report(info);
+    process.stdout.write(
+      `invite role=${String(info.value['role'])} createdBy=${String(info.value['createdBy'])}\n`,
+    );
+  }
+
+  private async grevoke(
+    gid: string | undefined,
+    code: string | undefined,
+  ): Promise<void> {
+    if (gid === undefined || code === undefined) {
+      this.error('usage: grevoke <gid> <code>');
+      return;
+    }
+    const session = this.requireSession();
+    if (session === undefined) return;
+
+    const removed = await this.client.unlink(
+      `/group/${gid}/invites/${code}`,
+      session,
+    );
+    if (!removed.ok) return this.report(removed);
+    process.stdout.write('invite revoked\n');
+  }
+
+  private async gjoin(
+    gid: string | undefined,
+    code: string | undefined,
+  ): Promise<void> {
+    if (gid === undefined) return this.error('usage: gjoin <gid> [code]');
+    const session = this.requireSession();
+    if (session === undefined) return;
+
+    const payload = code === undefined ? {} : { code };
+    const written = await this.writeJsonPath(
+      `/group/${gid}/join`,
+      session,
+      payload,
+    );
+    if (!written.ok) return this.report(written);
+    process.stdout.write('joined\n');
+  }
+
+  private async gapply(gid: string | undefined): Promise<void> {
+    if (gid === undefined) return this.error('usage: gapply <gid>');
+    const session = this.requireSession();
+    if (session === undefined) return;
+
+    const written = await this.writeJsonPath(
+      `/group/${gid}/apply`,
+      session,
+      {},
+    );
+    if (!written.ok) return this.report(written);
+    process.stdout.write('applied\n');
+  }
+
+  private async gapplications(gid: string | undefined): Promise<void> {
+    if (gid === undefined) return this.error('usage: gapps <gid>');
+    const session = this.requireSession();
+    if (session === undefined) return;
+
+    const listed = await this.readDirPath(
+      `/group/${gid}/applications`,
+      session,
+    );
+    if (!listed.ok) return this.report(listed);
+    process.stdout.write(
+      listed.value.length === 0
+        ? '(no applications)\n'
+        : `applications: ${listed.value.join(' ')}\n`,
+    );
+  }
+
+  private async gapplication(
+    gid: string | undefined,
+    uid: string | undefined,
+  ): Promise<void> {
+    if (gid === undefined || uid === undefined) {
+      this.error('usage: gapp <gid> <uid>');
+      return;
+    }
+    const session = this.requireSession();
+    if (session === undefined) return;
+
+    const status = await this.readTextPath(
+      `/group/${gid}/applications/${uid}`,
+      session,
+    );
+    if (!status.ok) return this.report(status);
+    process.stdout.write(`status=${status.value}\n`);
+  }
+
+  private async greview(
+    gid: string | undefined,
+    uid: string | undefined,
+    status: 'approved' | 'rejected',
+  ): Promise<void> {
+    if (gid === undefined || uid === undefined) {
+      this.error(`usage: ${status === 'approved' ? 'gapprove' : 'greject'} <gid> <uid>`);
+      return;
+    }
+    const session = this.requireSession();
+    if (session === undefined) return;
+
+    const written = await this.writeJsonPath(
+      `/group/${gid}/applications/${uid}`,
+      session,
+      { status },
+    );
+    if (!written.ok) return this.report(written);
+    process.stdout.write(`${status}\n`);
+  }
+
+  private async gleave(gid: string | undefined): Promise<void> {
+    if (gid === undefined) return this.error('usage: gleave <gid>');
+    const session = this.requireSession();
+    if (session === undefined) return;
+
+    const written = await this.writeJsonPath(
+      `/group/${gid}/leave`,
+      session,
+      {},
+    );
+    if (!written.ok) return this.report(written);
+    process.stdout.write('left\n');
+  }
+
+  private async gdelete(gid: string | undefined): Promise<void> {
+    if (gid === undefined) return this.error('usage: gdelete <gid>');
+    const session = this.requireSession();
+    if (session === undefined) return;
+
+    const removed = await this.client.rmdir(`/group/${gid}`, session);
+    if (!removed.ok) return this.report(removed);
+    process.stdout.write('group deleted\n');
+  }
+
+  private async removeAccount(): Promise<void> {
+    const session = this.requireSession();
+    if (session === undefined) return;
+
+    const removed = await this.client.rmdir(
+      `/account/${session.uid}`,
+      session,
+    );
+    if (!removed.ok) return this.report(removed);
+
+    this.session = undefined;
+    if (this.tokenFile !== undefined) clearTokenFile(this.tokenFile);
+    process.stdout.write('account deleted\n');
+  }
+
   private async logout(): Promise<void> {
     const session = this.session;
     if (session === undefined) return this.error('not logged in');
@@ -515,6 +1374,7 @@ class App {
     if (!closed.ok) return this.report(closed);
 
     this.session = undefined;
+    if (this.tokenFile !== undefined) clearTokenFile(this.tokenFile);
     process.stdout.write('logged out\n');
   }
 
@@ -576,7 +1436,31 @@ class App {
   }
 }
 
+function usage(): void {
+  process.stdout.write(
+    [
+      'usage: node dist/client.js [--token-file <path>] [--no-token]',
+      '',
+      '  --token-file <path>  登录/注册后把 {uid, token} 写到这里，启动时读它自动 continue',
+      '  --no-token           禁用 token 文件',
+      '  XWECHAT_TOKEN_FILE   等价于 --token-file',
+      '',
+    ].join('\n'),
+  );
+}
+
 async function main(): Promise<number> {
+  const options = parseRunOptions(process.argv.slice(2));
+  if (options.error !== undefined) {
+    process.stderr.write(`error: ${options.error}\n`);
+    usage();
+    return 2;
+  }
+  if (options.help) {
+    usage();
+    return 0;
+  }
+
   const host = process.env['XWECHAT_GATEWAY_HOST'] ?? '127.0.0.1';
   const rawPort = process.env['XWECHAT_GATEWAY_PORT'] ?? '3081';
   const port = Number(rawPort);
@@ -592,7 +1476,8 @@ async function main(): Promise<number> {
     return 2;
   }
 
-  const app = new App(client);
+  const app = new App(client, options.tokenFile);
+  await app.restore();
   const rl = readline.createInterface({
     input: process.stdin,
     output: process.stdout,
