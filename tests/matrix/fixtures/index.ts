@@ -16,8 +16,8 @@ import {
   StorePath,
   WriteOptions,
 } from '@kernel';
-import { AccountStore } from '../../src/stores/account';
-import { GroupStore } from '../../src/stores/group';
+import { AccountStore } from '../../../src/stores/account';
+import { GroupStore } from '../../../src/stores/group';
 
 export type AccountActor =
   'anon' | 'guest' | 'alice' | 'bob' | 'loginAlice' | 'gateway';

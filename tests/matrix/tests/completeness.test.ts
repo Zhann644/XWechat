@@ -5,10 +5,10 @@ import {
   GROUP_ACTORS,
   accountNodes,
   groupNodes,
-} from './manifest';
-import { buildAccountCases, buildGroupCases } from './cases';
-import { createAccountFixture, createGroupFixture } from './fixtures';
-import type { MatrixAction, MatrixCase, MatrixNode } from './types';
+} from '../core/manifest';
+import { buildAccountCases, buildGroupCases } from '../core/cases';
+import { createAccountFixture, createGroupFixture } from '../fixtures';
+import type { MatrixAction, MatrixCase, MatrixNode } from '../core/types';
 
 const ACTIONS: readonly MatrixAction[] = [
   'open',

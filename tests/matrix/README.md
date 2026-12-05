@@ -1,0 +1,25 @@
+# Matrix 测试
+
+```text
+tests/matrix/
+  core/
+    types.ts       Case / Result 类型
+    manifest.ts    每个 store 的 node 清单
+    cases.ts       生成 path × action × actor × options × fdMode
+    driver.ts      执行单个 case 与整张矩阵
+  fixtures/
+    index.ts       AccountStore / GroupStore fixture 和 actor
+  tests/
+    completeness.test.ts  每个 path 必须有 10 个 action
+    matrix.test.ts        权限、目录、visibility 不变量
+    invariants.test.ts    内容 / 邀请码 / uidof / gidof
+    gateway.test.ts       gateway verify / uid=0
+    cli.test.ts           CLI uxid / gxid 解析
+  probe.ts         生成 tests/matrix/.generated/ 报告（gitignore）
+```
+
+报告不提交；需要审计时运行：
+
+```sh
+npm run test:probe
+```

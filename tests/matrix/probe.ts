@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { probeAccount, probeGroup } from './driver';
+import { probeAccount, probeGroup } from './core/driver';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const reports = path.join(here, '.generated');

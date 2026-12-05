@@ -19,7 +19,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint src tests",
     "test": "npm run test:matrix",
-    "test:matrix": "npm run build && node --import tsx --test tests/matrix/*.test.ts",
+    "test:matrix": "npm run build && node --import tsx --test tests/matrix/tests/*.test.ts",
     "test:probe": "node --import tsx tests/matrix/probe.ts",
     "format": "prettier --write .",
     "start:kernel": "node --experimental-vm-modules --no-warnings=ExperimentalWarning dist/kernel.js",

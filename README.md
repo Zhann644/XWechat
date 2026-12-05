@@ -295,7 +295,7 @@ open / read / write / readdir / getattr / unlink / rmdir / rename / mkdir / clos
 当前矩阵：Account 900 个 cell，Group 3240 个 cell，全部由 `cases.ts` 在运行时生成；
 probe 报告只写 `tests/matrix/.generated/`，不进 git。
 
-`tests/matrix/matrix.test.ts` 校验权限不变量，`completeness.test.ts` 检查每个 path
+`tests/matrix/tests/matrix.test.ts` 校验权限不变量，`completeness.test.ts` 检查每个 path
 不漏 action，`gateway.test.ts` 验证 gateway 的 `/account/verify`、uid=0 拦截和群路径。
 
 ## 环境变量

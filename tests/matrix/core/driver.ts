@@ -16,7 +16,7 @@ import {
   groupNodes,
 } from './manifest';
 import { buildAccountCases, buildGroupCases } from './cases';
-import { createAccountFixture, createGroupFixture } from './fixtures';
+import { createAccountFixture, createGroupFixture } from '../fixtures';
 import type { MatrixCase, MatrixResult } from './types';
 
 const INVALID_FD = 'missing-fd';

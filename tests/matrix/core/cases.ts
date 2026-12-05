@@ -1,5 +1,5 @@
 import { StoreOptions } from '@kernel';
-import type { AccountActor, GroupActor } from './fixtures';
+import type { AccountActor, GroupActor } from '../fixtures';
 import type {
   MatrixAction,
   MatrixCase,

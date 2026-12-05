@@ -217,7 +217,7 @@ type Case = {
 
 ## 5. Driver
 
-`tests/matrix/driver.ts`：
+`tests/matrix/core/driver.ts`：
 
 1. 每个 case 用全新 fixture（或 reset 到已知状态）；
 2. 根据 actor 取 Credential；
@@ -269,7 +269,7 @@ snapshot 不再是测试基线；测试断言的是权限规则、目录/文件�
 
 ## 7. 完整性 gate
 
-`tests/matrix/completeness.test.ts`：
+`tests/matrix/tests/completeness.test.ts`：
 
 - 每个 path 必须出现，不做“按规则缩减”；
 - 每个 node 必须出现全部 10 个 action；
@@ -397,7 +397,7 @@ kernel 从不直接对外，gateway 是唯一外部入口。因此身份校验�
 ## 11. 实施顺序
 
 1. gateway `/account/verify` + 客户端 uid=0 禁用（已实现）；
-2. `tests/matrix/types.ts`、`fixtures.ts`、`driver.ts`；
+2. `tests/matrix/core/types.ts`、`fixtures/index.ts`、`core/driver.ts`；
 3. Account manifest + cases；
 4. Group manifest + cases；
 5. completeness gate；
