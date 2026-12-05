@@ -3,7 +3,7 @@ import type {
   AccountFixture,
   GroupActor,
   GroupFixture,
-} from '../fixtures';
+} from '@matrix/fixtures';
 import type { MatrixNode } from './types';
 
 export const ACCOUNT_ACTORS: readonly AccountActor[] = [

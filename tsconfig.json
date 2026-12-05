@@ -26,7 +26,10 @@
     "paths": {
       "@kernel": ["./src/kernel"],
       "@kernel/*": ["./src/kernel/*"],
-      "@utils/*": ["./src/utils/*"]
+      "@stores/*": ["./src/stores/*"],
+      "@utils/*": ["./src/utils/*"],
+      "@helpers/*": ["./tests/helpers/*"],
+      "@matrix/*": ["./tests/matrix/*"]
     }
   },
   "include": ["src/**/*", "tests/**/*"],

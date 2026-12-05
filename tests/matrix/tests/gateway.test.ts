@@ -6,9 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Bytes2JSON, JSON2Bytes } from '@kernel';
-import { FrameSocket } from '../../helpers/frames';
-import { startKernel } from '../../helpers/kernel';
-import { waitFor } from '../../helpers/time';
+import { FrameSocket } from '@helpers/frames';
+import { startKernel } from '@helpers/kernel';
+import { waitFor } from '@helpers/time';
 
 const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),

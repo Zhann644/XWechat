@@ -5,16 +5,16 @@ import {
   GROUP_ACTORS,
   accountNodes,
   groupNodes,
-} from '../core/manifest';
-import { buildAccountCases, buildGroupCases } from '../core/cases';
-import { createAccountFixture, createGroupFixture } from '../fixtures';
-import { probeAccount, probeGroup } from '../core/driver';
+} from '@matrix/core/manifest';
+import { buildAccountCases, buildGroupCases } from '@matrix/core/cases';
+import { createAccountFixture, createGroupFixture } from '@matrix/fixtures';
+import { probeAccount, probeGroup } from '@matrix/core/driver';
 import type {
   MatrixAction,
   MatrixCase,
   MatrixNode,
   MatrixResult,
-} from '../core/types';
+} from '@matrix/core/types';
 
 const FD_ACTIONS: readonly MatrixAction[] = [
   'read',

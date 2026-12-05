@@ -14,7 +14,7 @@ import {
   StorePath,
   WriteOptions,
 } from '@kernel';
-import { createAccountFixture, createGroupFixture } from '../fixtures';
+import { createAccountFixture, createGroupFixture } from '@matrix/fixtures';
 
 function path(value: string): StorePath {
   const parsed = Path.from(value);

@@ -5,8 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startKernel } from '../../helpers/kernel';
-import { waitFor } from '../../helpers/time';
+import { startKernel } from '@helpers/kernel';
+import { waitFor } from '@helpers/time';
 
 const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),

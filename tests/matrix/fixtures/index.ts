@@ -16,8 +16,8 @@ import {
   StorePath,
   WriteOptions,
 } from '@kernel';
-import { AccountStore } from '../../../src/stores/account';
-import { GroupStore } from '../../../src/stores/group';
+import { AccountStore } from '@stores/account';
+import { GroupStore } from '@stores/group';
 
 export type AccountActor =
   'anon' | 'guest' | 'alice' | 'bob' | 'loginAlice' | 'gateway';
@@ -369,7 +369,6 @@ export async function createGroupFixture(): Promise<GroupFixture> {
     root,
     groups,
     dispose: () => {
-      store.dispose();
       fs.rmSync(root, { recursive: true, force: true });
     },
   };

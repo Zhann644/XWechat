@@ -13,14 +13,6 @@ module.exports = {
   extends: ['eslint:recommended', 'plugin:@typescript-eslint/recommended'],
   ignorePatterns: ['dist/', 'node_modules/'],
 
-  overrides: [
-    {
-      // 测试里按目录相对引用 helper 更直观，不受跨目录别名的约束。
-      files: ['tests/**/*.ts'],
-      rules: { '@typescript-eslint/no-restricted-imports': 'off' },
-    },
-  ],
-
   rules: {
     '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
 
