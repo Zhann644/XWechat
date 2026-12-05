@@ -96,9 +96,6 @@ fd 动作本身不带 Credential，所以 `read/write/readdir/close` 每个节�
 /group/<gid>/invites/<code>
 /group/<gid>/applications
 /group/<gid>/applications/<uid>
-/group/<gid>/apply
-/group/<gid>/join
-/group/<gid>/leave
 /group/<不存在>
 /group/<gid>/<不存在>
 ```
@@ -106,8 +103,9 @@ fd 动作本身不带 Credential，所以 `read/write/readdir/close` 每个节�
 必测的语义包括：
 
 - 目录 `read`、目录 `write`、文件 `readdir`；
-- `messages` 目录在 public/meta/private 下对非成员都拒绝；
-- `members` 目录在 meta/private 下拒绝，public 下允许；
+- `messages` 目录对没有 `messages.read` 的非成员拒绝；
+- `members` 目录对没有 `members.read` 的非成员拒绝；
+- 非成员统一使用 `nonMemberRole`；
 - owner/admin/member/outsider/guest/anon 的行为；
 - 邀请码单次、申请审批、群主转让、退出群、解散群；
 - `mkdir` / `rename` 的拒绝；
@@ -155,14 +153,14 @@ member      普通成员
 outsider    登录但非成员
 guest       游客（uid=''）
 anon        uid='' 且 token=''
-private/meta/public 三种 visibility
+private/public 两种 visibility
 pendingApplicant 已申请用户
 invitedUser      持有效邀请码用户
 ```
 
 fixture 需要预先准备：
 
-- 一个 private 群、一个 meta 群、一个 public 群；
+- 一个 private 群、一个 public 群；
 - 一个 owner/admin/member/outsider；
 - 一条消息、一个未使用邀请码、一个待审批申请；
 - 一个空群（验证消息库懒创建）。
@@ -336,13 +334,13 @@ group gxid <gid> <value>
 group settings <gid> <json>
 group member list <gid>
 group member get <gid> <uid>
-group member add <gid> <uid> [admin|member]
+group member role <gid> <uid> <role>
 group member remove <gid> <uid>
 group owner transfer <gid> <uid>
 group message send <gid> <body>
 group message list <gid> [offset] [limit]
 group message get <gid> <mid>
-group invite create <gid> [admin|member]
+group invite create <gid>
 group invite list <gid>
 group invite get <gid> <code>
 group invite revoke <gid> <code>
@@ -350,7 +348,7 @@ group application list <gid>
 group application get <gid> <uid>
 group application approve <gid> <uid>
 group application reject <gid> <uid>
-group join <gid> [code]
+group join <gid> <code>
 group apply <gid>
 group leave <gid>
 group delete <gid>

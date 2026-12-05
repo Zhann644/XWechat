@@ -24,6 +24,9 @@
 - [docs/account-model.md](docs/account-model.md)
 - [docs/account.pseudo.md](docs/account.pseudo.md)
 - [docs/group-model.md](docs/group-model.md)
+- [docs/group-nodes.md](docs/group-nodes.md)
+- [docs/group-permissions.pseudo.md](docs/group-permissions.pseudo.md)
+- [docs/test-plan.md](docs/test-plan.md)
 - [docs/pseudocode.md](docs/pseudocode.md)
 
 ## 快速开始
@@ -95,33 +98,33 @@ node dist/client.js --token-file ~/.xwechat/token.json
 
 支持的命令：
 
-| 命令                                                                                           | 作用                                     |
-| ---------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| `register <password> [uxid]`                                                                   | 注册，uid 由服务端生成，uxid 可选        |
-| `login <uid\|uxid> <password>`                                                                 | 登录                                     |
-| `whoami`                                                                                       | 查看当前 uid（continue 续期）            |
-| `get <uxid\|nickname\|email>`                                                                  | 读本人字段                               |
-| `set <uxid\|nickname\|email> <value>`                                                          | 写本人字段                               |
-| `passwd <new-password>`                                                                        | 改密码                                   |
-| `ls`                                                                                           | 列出账号 uid                             |
-| `logout`                                                                                       | 注销当前 token                           |
-| `rmaccount`                                                                                    | 删除当前账号（群成员会被清理，消息保留） |
-| `gcreate`                                                                                      | 原子创建群，返回 gid                     |
-| `gls` / `gdiscover`                                                                            | 我的群 / 可发现群                        |
-| `ginfo <gid>`                                                                                  | 群内节点                                 |
-| `gget <gid> <name\|gxid\|owner\|settings>`                                                     | 读群字段                                 |
-| `gname <gid> <name>` / `ggxid <gid> <gxid>`                                                    | 改群名 / gxid                            |
-| `gsettings <gid> <json>`                                                                       | 改 visibility/join                       |
-| `gmembers <gid>` / `gmember <gid> <uid>`                                                       | 成员列表 / 查角色                        |
-| `gadd <gid> <uid> [admin\|member]` / `gremove <gid> <uid>`                                     | 加人 / 移除                              |
-| `gowner <gid> <uid>`                                                                           | 转让群主                                 |
-| `gsend <gid> <body>`                                                                           | 发消息                                   |
-| `gmsgs <gid> [offset] [limit]` / `gmsg <gid> <mid>`                                            | 消息分页 / 读消息                        |
-| `ginvite <gid> [admin\|member]` / `ginvs <gid>` / `ginv <gid> <code>` / `grevoke <gid> <code>` | 邀请码创建/列表/详情/撤销                |
-| `gjoin <gid> [code]` / `gapply <gid>`                                                          | 加入 / 申请                              |
-| `gapps <gid>` / `gapp <gid> <uid>` / `gapprove <gid> <uid>` / `greject <gid> <uid>`            | 申请列表/状态/审批                       |
-| `gleave <gid>` / `gdelete <gid>`                                                               | 退出 / 解散                              |
-| `help` / `quit`                                                                                | 帮助 / 退出                              |
+| 命令                                                                                | 作用                                     |
+| ----------------------------------------------------------------------------------- | ---------------------------------------- |
+| `register <password> [uxid]`                                                        | 注册，uid 由服务端生成，uxid 可选        |
+| `login <uid\|uxid> <password>`                                                      | 登录                                     |
+| `whoami`                                                                            | 查看当前 uid（continue 续期）            |
+| `get <uxid\|nickname\|email>`                                                       | 读本人字段                               |
+| `set <uxid\|nickname\|email> <value>`                                               | 写本人字段                               |
+| `passwd <new-password>`                                                             | 改密码                                   |
+| `ls`                                                                                | 列出账号 uid                             |
+| `logout`                                                                            | 注销当前 token                           |
+| `rmaccount`                                                                         | 删除当前账号（群成员会被清理，消息保留） |
+| `gcreate`                                                                           | 原子创建群，返回 gid                     |
+| `gls` / `gdiscover`                                                                 | 我的群 / 可发现群                        |
+| `ginfo <gid>`                                                                       | 群内节点                                 |
+| `gget <gid> <name\|gxid\|owner\|settings>`                                          | 读群字段                                 |
+| `gname <gid> <name>` / `ggxid <gid> <gxid>`                                         | 改群名 / gxid                            |
+| `gsettings <gid> <json>`                                                            | 改 visibility/角色表                     |
+| `gmembers <gid>` / `gmember <gid> <uid>`                                            | 成员列表 / 查角色                        |
+| `grole <gid> <uid> <role>` / `gremove <gid> <uid>`                                  | 改已有成员角色 / 移除                    |
+| `gowner <gid> <uid>`                                                                | 转让群主                                 |
+| `gsend <gid> <body>`                                                                | 发消息                                   |
+| `gmsgs <gid> [offset] [limit]` / `gmsg <gid> <mid>`                                 | 消息分页 / 读消息                        |
+| `ginvite <gid>` / `ginvs <gid>` / `ginv <gid> <code>` / `grevoke <gid> <code>`      | 邀请码创建/列表/详情/撤销                |
+| `gjoin <gid> <code>` / `gapply <gid>`                                               | 兑换邀请 / 申请                          |
+| `gapps <gid>` / `gapp <gid> <uid>` / `gapprove <gid> <uid>` / `greject <gid> <uid>` | 申请列表/状态/审批                       |
+| `gleave <gid>` / `gdelete <gid>`                                                    | 退出 / 解散                              |
+| `help` / `quit`                                                                     | 帮助 / 退出                              |
 
 首次使用：
 
@@ -292,7 +295,7 @@ L1 矩阵覆盖 AccountStore / GroupStore 的每个 path × 全部 10 个 action
 open / read / write / readdir / getattr / unlink / rmdir / rename / mkdir / close
 ```
 
-当前矩阵：Account 900 个 cell，Group 3240 个 cell，全部由 `cases.ts` 在运行时生成；
+当前矩阵：Account 900 个 cell，Group 1920 个 cell，全部由 `cases.ts` 在运行时生成；
 probe 报告只写 `tests/matrix/.generated/`，不进 git。
 
 `tests/matrix/tests/matrix.test.ts` 校验权限不变量，`completeness.test.ts` 检查每个 path

@@ -1,18 +1,19 @@
 # Group 模型
 
-> 状态：已实现（GroupStore、消息库懒创建、gxid_index）。
+> 状态：已实现资源文件 + 可变角色表；成员只能邀请兑换/申请通过；未加入者使用 nonMemberRole。
 > 依据：本轮讨论的选择。
 
 ## 1. 已确认的方向
 
-| 问题     | 决定                                                                 |
-| -------- | -------------------------------------------------------------------- |
-| 范围     | 群 + 消息                                                            |
-| 加群方式 | owner 直接加、邀请码、公开加入、申请审批，**全部支持**，由群设置控制 |
-| 角色     | owner / admin / member，支持群主转让                                 |
-| 可见性   | 放进群设置                                                           |
-| 数据库   | **不和账户共库**，群单独组织                                         |
-| 多群     | 物理上按群拆分，索引单独存                                           |
+| 问题     | 决定                                                          |
+| -------- | ------------------------------------------------------------- |
+| 范围     | 群 + 消息                                                     |
+| 加群方式 | 只能邀请或申请审批；**不能直接加人、没有公开加入**            |
+| 角色     | 可变角色表；owner 锁定，admin/member/visitor 预设，可新增角色 |
+| 未加入者 | 统一使用 `nonMemberRole`（默认 visitor）                      |
+| 可见性   | 只有 private/public，仅表示是否出现在 discover                |
+| 数据库   | **不和账户共库**，群单独组织                                  |
+| 多群     | 物理上按群拆分，索引单独存                                    |
 
 ## 2. 数据模型
 
@@ -22,12 +23,12 @@ type Group = {
   gxid: string; // 辨识标识符，默认空；非空唯一
   name: string;
   owner: string; // uid
-  visibility: 'private' | 'meta' | 'public';
+  visibility: 'private' | 'public';
 };
 
 type Member = {
   uid: string;
-  role: 'owner' | 'admin' | 'member';
+  role: RoleName; // 存在 members/<uid> 自身
 };
 
 type Message = {
@@ -37,22 +38,25 @@ type Message = {
 };
 
 type GroupSettings = {
-  join: {
-    ownerAdd: boolean;
-    invite: boolean;
-    publicJoin: boolean;
-    apply: boolean;
-  };
+  visibility: 'private' | 'public';
+  roles: Record<RoleName, Role>;
+  memberRole: RoleName; // 申请通过后的默认成员角色
+  nonMemberRole: RoleName; // 所有未加入者使用的角色
+  formerOwnerRole: RoleName; // 转让后旧 owner 的角色
 };
 ```
 
 - 群主也在 members 里，role 为 `owner`；
+- `members/<uid>` 自身存 `role`：读它返回角色，改它需要 `members.write`；
+- `nonMemberRole` 是未加入者的统一角色，默认 `visitor`；
+- `visibility` 只有 `private` / `public`，只控制 discover，不再控制字段读权限；
+- 一个群只有 `owner` / `admin` / `member` 等成员角色，`visitor` 不是成员角色；
 - `gid` 是唯一标识符，所有操作/路径都用它；
 - `gxid` 是辨识标识符，默认空；非空时唯一，不参与路径；
 - `gxid → gid` 通过 `/group/gidof/<gxid>` 解析；客户端负责把用户输入解析成 gid，服务端除 gidof 外只认 gid；
 - 没有 `createdAt` / `updatedAt` / `lastMessage` 这些派生字段；
 - 消息顺序按 `mid`（ULID 时间有序）；
-- `visibility` 和 `join` 都在 `index.db`：`visibility` 在 groups 行，`join` 在 settings 行。
+- `visibility` 和 settings 都在 `index.db`。
 
 ## 3. 物理组织
 
@@ -111,7 +115,6 @@ CREATE TABLE settings (
 CREATE TABLE invites (
   gid TEXT NOT NULL,
   code TEXT NOT NULL,
-  role TEXT NOT NULL,
   created_by TEXT NOT NULL,
   PRIMARY KEY (gid, code)
 );
@@ -158,12 +161,16 @@ CREATE TABLE messages (
 
 ```ts
 type GroupSettings = {
-  join: {
-    ownerAdd: boolean; // owner/admin 直接加人
-    invite: boolean; // 邀请码
-    publicJoin: boolean; // 任何人直接加入
-    apply: boolean; // 申请后审批
-  };
+  visibility: 'private' | 'public';
+  roles: Record<RoleName, Role>;
+  memberRole: RoleName;
+  nonMemberRole: RoleName;
+  formerOwnerRole: RoleName;
+};
+
+type Role = {
+  rank: number;
+  permissions: Set<Permission>;
 };
 ```
 
@@ -171,40 +178,66 @@ type GroupSettings = {
 
 ```text
 visibility = private
-ownerAdd = true
-invite = false
-publicJoin = false
-apply = false
+roles = 预设 owner/admin/member/visitor
+memberRole = member
+nonMemberRole = visitor
+formerOwnerRole = admin
 ```
 
-四种方式互相独立，可以同时开。加群时按当前设置判断。
+- 没有 join 开关；能否创建邀请看 `invites.manage`，能否申请看 `applications.apply`；
+- 默认 `visitor` 可以读群名和成员列表，但不能读消息、不能创建邀请、不能申请；
+- 群主可以修改 `visitor` 权限，例如给它 `invites.manage`，让未加入者自己创建邀请再兑换。
 
 ### 4.2 可见性
 
-| 值        | 非成员能做什么                                   |
-| --------- | ------------------------------------------------ |
-| `private` | 看不到群，也看不到消息                           |
-| `meta`    | 能看群名、群主；不能看成员列表和消息             |
-| `public`  | 能看群名、群主、成员列表；**不能读消息**；不能写 |
+| 值        | 含义                       |
+| --------- | -------------------------- |
+| `private` | 不出现在 `/group/discover` |
+| `public`  | 出现在 `/group/discover`   |
+
+- visibility 只表示可发现性，不直接控制字段读权限；
+- 读群名、成员、消息由 `group.read` / `members.read` / `messages.read` 决定；
+- 非成员也使用 `nonMemberRole` 的权限，所以 private 群如果知道 gid，仍可能被 `group.read` 读到；
+- 没有 `meta`。
 
 ### 4.3 角色
 
-| 操作          | owner              | admin                    | member |
-| ------------- | ------------------ | ------------------------ | ------ |
-| 读群/消息     | 是                 | 是                       | 是     |
-| 发消息        | 是                 | 是                       | 是     |
-| 改名/改设置   | 是                 | 是                       | 否     |
-| 加人/踢人     | 是                 | 是（不能动 owner/admin） | 否     |
-| 创建/撤销邀请 | 是                 | 是                       | 否     |
-| 审批申请      | 是                 | 是                       | 否     |
-| 转让群主      | 是                 | 否                       | 否     |
-| 解散群        | 是                 | 否                       | 否     |
-| 退出群        | 否（先转让或解散） | 是                       | 是     |
+角色表是 `settings.roles`，不再硬编码 `admin` / `member` 的权限。
 
+- `owner` 整行锁定：权限固定、rank 固定 1000、不能删除、不能分配给其他成员；
+- `admin` / `member` / `visitor` 是预设角色名，权限和 rank 可以修改，但不能删除；
+- `visitor` 是所有未加入者使用的 `nonMemberRole`，不是成员角色，不能分配给成员；
+- 可以新增角色；
+- 所有权限判断都从 `settings.roles` 读，不再写 `if role === 'admin'`；
+- 详细权限、rank、角色表写入规则见 [group-permissions.pseudo.md](group-permissions.pseudo.md)。
+
+默认权限表：
+
+| 权限                                | owner      | admin | member | visitor |
+| ----------------------------------- | ---------- | ----- | ------ | ------- |
+| `group.read` / 读群                 | 是         | 是    | 是     | 是      |
+| `members.read` / 读成员             | 是         | 是    | 是     | 是      |
+| `messages.read` / 读消息            | 是         | 是    | 是     | 否      |
+| `messages.write` / 发消息           | 是         | 是    | 是     | 否      |
+| `group.editName` / `group.editGxid` | 是         | 是    | 否     | 否      |
+| `group.editSettings`                | 是         | 是    | 否     | 否      |
+| `roles.manage`                      | 是         | 否    | 否     | 否      |
+| `members.manage` / 移除成员         | 是         | 是    | 否     | 否      |
+| `members.write` / 写别人角色        | 是         | 是    | 否     | 否      |
+| `members.leave` / 退出              | 否（特殊） | 是    | 是     | 否      |
+| `invites.manage`                    | 是         | 是    | 否     | 否      |
+| `applications.apply` / 申请         | 否         | 否    | 否     | 否      |
+| `applications.read`                 | 是         | 是    | 否     | 否      |
+| `applications.manage` / 审批        | 是         | 是    | 否     | 否      |
+| `owner.transfer` / 转让             | 是         | 否    | 否     | 否      |
+| `group.dissolve` / 解散             | 是         | 否    | 否     | 否      |
+
+- 默认 `admin` 和 owner 都没有“直接加人”的权限；加人只能靠邀请兑换或申请通过；
 - 群主转让：`write /group/<gid>/owner { uid }`；
 - 目标必须是成员；
-- 旧群主默认降为 `admin`；
-- 一个群只有一个 `owner`。
+- 旧群主默认降为 `formerOwnerRole`（预设 `admin`）；
+- 一个群只有一个 `owner`；
+- owner 不能被移除，包括 owner 自己 `unlink /members/<owner>`；owner 也不能直接退出。
 
 ## 5. 路径与动作
 
@@ -221,81 +254,111 @@ apply = false
 1. 服务端生成 gid（ULID）；
 2. 在 `index.db` 的同一个事务里插入 group、owner member、默认 settings；
 3. COMMIT 成功后返回 `{ gid }`；
-4. 不需要 name/visibility/join 参数，默认 `name=''`、`visibility='private'`、join 默认值；
+4. 不需要 name/visibility 参数，默认 `name=''`、`visibility='private'`、角色表用预设；
 5. 同一个 fd 重复 read 返回同一个 gid；不同 fd 各自创建不同的群；
 6. 客户端拿到 gid 后，再 `write /group/<gid>/name`、`/settings` 等。
 
 ### 5.2 群内
 
-| 路径                              | 读                    | 写                                   |
-| --------------------------------- | --------------------- | ------------------------------------ |
-| `/group/gidof/<gxid>`             | 已登录                | 否；返回 gid                         |
-| `/group/<gid>`                    | 目录                  | 否                                   |
-| `/group/<gid>/name`               | 按 visibility         | owner/admin                          |
-| `/group/<gid>/gxid`               | 按 visibility         | owner/admin                          |
-| `/group/<gid>/owner`              | 按 visibility         | owner 转让                           |
-| `/group/<gid>/settings`           | 成员                  | owner/admin                          |
-| `/group/<gid>/members`            | 成员（public 也可见） | 否                                   |
-| `/group/<gid>/members/<uid>`      | 成员                  | owner/admin 加人/改角色；unlink 移除 |
-| `/group/<gid>/messages`           | 成员                  | 成员发消息                           |
-| `/group/<gid>/messages/<mid>`     | 成员                  | 否                                   |
-| `/group/<gid>/invites`            | owner/admin           | 创建邀请                             |
-| `/group/<gid>/invites/<code>`     | owner/admin           | 读详情；unlink 撤销                  |
-| `/group/<gid>/applications`       | owner/admin           | 否                                   |
-| `/group/<gid>/applications/<uid>` | owner/admin           | 审批 `{ status }`                    |
-| `/group/<gid>/apply`              | 否                    | 本人申请                             |
-| `/group/<gid>/join`               | 否                    | 公开加入 / 邀请码加入                |
-| `/group/<gid>/leave`              | 否                    | 本人退出                             |
-| `/group/<gid>`                    | rmdir                 | owner 解散                           |
+| 路径                              | 读                         | 写                                                                                |
+| --------------------------------- | -------------------------- | --------------------------------------------------------------------------------- |
+| `/group/gidof/<gxid>`             | 任何身份                   | 否；返回 gid                                                                      |
+| `/group/<gid>`                    | 目录                       | `group.dissolve` 解散                                                             |
+| `/group/<gid>/name`               | `group.read`               | `group.editName`                                                                  |
+| `/group/<gid>/gxid`               | `group.read`               | `group.editGxid`                                                                  |
+| `/group/<gid>/owner`              | `group.read`               | `owner.transfer`                                                                  |
+| `/group/<gid>/settings`           | `group.readSettings`       | `group.editSettings`；角色表另需 `roles.manage`                                   |
+| `/group/<gid>/members`            | `members.read`             | 否                                                                                |
+| `/group/<gid>/members/<uid>`      | `members.read`             | 只能改已有成员角色：`members.write`；unlink 用 `members.leave` / `members.manage` |
+| `/group/<gid>/messages`           | `messages.read`            | `messages.write`；服务端生成 mid                                                  |
+| `/group/<gid>/messages/<mid>`     | `messages.read`            | 否                                                                                |
+| `/group/<gid>/invites`            | `invites.manage`           | `invites.manage`；write 无返回值，read 同 fd 取 `{ code }`                        |
+| `/group/<gid>/invites/<code>`     | `invites.manage`           | 非成员兑换邀请；unlink 用 `invites.manage` 撤销                                   |
+| `/group/<gid>/applications`       | `applications.read`        | 否                                                                                |
+| `/group/<gid>/applications/<uid>` | 本人 / `applications.read` | 本人申请用 `applications.apply`；审批用 `applications.manage`                     |
 
+- **没有 `/apply`、`/join`、`/leave`**：
+  - 申请 = `write /applications/<self> {}`
+  - 兑换邀请 = `write /invites/<code> {}`
+  - 退出 = `unlink /members/<self>`
+- **members 不能直接创建**：
+  - `write /members/<uid>` 如果目标不是已有成员，一律 `not found`；
+  - 成员只能由邀请兑换或申请审批通过产生；
+  - 这样 owner/admin 也不能在别人不知情时直接把人拉进群；
+- `members/<uid>` 的写权限：
+  - `members.write` 且目标 rank 低于自己，可以改已有成员的角色；
+  - 不能把角色改成 owner 或 `nonMemberRole`；
+- `members/<uid>` 的 unlink：
+  - `members.manage` 且目标 rank 低于自己可以移除；
+  - 本人 `members.leave` 可以退出；
+  - owner 不能被移除，owner 自己也不能 unlink 自己；
+- `invites`：
+  - `write /invites {}` 需要 `invites.manage`，write 无返回值；
+  - 服务端生成 code，随后对同一个 fd `read` 得到 `{ code }`；
+  - 邀请不带 role；兑换时统一使用 `settings.memberRole`，加入后再用 `members.write` 改角色；
+  - `write /invites/<code> {}` 是非成员兑换邀请，持有 code 即可，write 无返回值；
+  - 每个 invite 只能使用一次，兑换和删除同一事务；
+- `applications/<uid>`：
+  - 非成员本人写 `{}` 需要 `applications.apply`，变成 `pending`；
+  - `applications.manage` 写 `{ status: "approved" | "rejected" }`；
+  - `approved` 时按 `memberRole` 创建成员；
+  - 本人可以读自己的状态；
 - 群 gid 不可改，`rename` 始终拒绝；
 - `mkdir` 不使用，创建走 `/group/create` 的 read；
-- `messages` 的 write payload：`{ body }`；
-- 发消息后 store 生成 mid，write 后 read 可拿 `{ mid }`；创建群不再走 write/read。
+- `messages` 的 write payload：`{ body }`；write 无返回值，write 后对同一个 fd `read` 可拿 `{ mid }`；
+- `invites` 的 write payload 为空；write 无返回值，write 后对同一个 fd `read` 可拿 `{ code }`。
+
+### 5.3 为什么还有虚拟节点
+
+只保留四个“无法用普通文件操作表达”的动作/视图：
+
+| 节点                             | 原因                                                                        |
+| -------------------------------- | --------------------------------------------------------------------------- |
+| `/group/create`                  | 服务端生成 gid，且创建需要事务并返回 gid；`mkdir` 返回 void，路径也无法预知 |
+| `/group/discover`                | 查询视图，不是资源；和“我加入的群”是两个不同 readdir                        |
+| `/group/<gid>/messages` 的 write | mid 由服务端生成；客户端不能先写一个未知路径                                |
+| `/group/<gid>/invites` 的 write  | code 由服务端生成；客户端不能先写一个未知路径                               |
+
+除此之外都是资源文件：`name`、`gxid`、`owner`、`settings`、`members/<uid>`、`messages/<mid>`、`invites/<code>`、`applications/<uid>`。
+
+完整节点清单见 [group-nodes.md](group-nodes.md)。
 
 ## 6. 加群流程
-
-### owner/admin 直接加
-
-```text
-write /group/<gid>/members/<uid> { role?: "admin" | "member" }
-```
-
-要求 `settings.join.ownerAdd = true`；owner 可加 admin/member，admin 只能加 member。
 
 ### 邀请码
 
 ```text
-write /group/<gid>/invites { role?: "admin" | "member" } -> { code }
-write /group/<gid>/join { code } -> 加入
+write /group/<gid>/invites {}                 # 需要 invites.manage；无返回值
+read  /group/<gid>/invites                    # 同一个 fd，返回 { code }
+write /group/<gid>/invites/<code> {}          # 持有 code 即可兑换；无返回值
 ```
 
-- 邀请码**单次使用**，用过即删；
-- 撤销：`unlink /group/<gid>/invites/<code>`。
-
-### 公开加入
-
-```text
-write /group/<gid>/join {}
-```
-
-要求 `visibility = public` 或至少 `meta`，且 `settings.join.publicJoin = true`。
+- 创建邀请需要 `invites.manage`；owner/admin 预设拥有；
+- 未加入者如果 `nonMemberRole` 有 `invites.manage`，也可以自己创建邀请；
+- 邀请不带 role；兑换时统一按 `settings.memberRole` 加入，之后再用 `members.write` 改角色；
+- 兑换不需要 `invites.manage`，持有 code 即可；
+- **每个 invite 只能使用一次**；
+- 撤销：`unlink /group/<gid>/invites/<code>`，需要 `invites.manage`。
 
 ### 申请审批
 
 ```text
-write /group/<gid>/apply {}
+write /group/<gid>/applications/<self> {}        # 需要 applications.apply
 write /group/<gid>/applications/<uid> { status: "approved" | "rejected" }
 ```
 
-- 申请人写 `/apply`，状态 `pending`；
-- owner/admin 审批；`approved` 时写入 members。
+- 申请人写自己的 `applications/<self>`，状态 `pending`；
+- 申请人可以读自己的状态；
+- 有 `applications.manage` 的角色审批；`approved` 时按 `settings.memberRole` 创建成员；
+- 申请通过是创建成员的唯一另一条路径（另一条是邀请兑换）。
 
 ## 7. 消息
 
-- `write /group/<gid>/messages { body }`；
+- `write /group/<gid>/messages { body }`，write 无返回值；
+- `read /group/<gid>/messages` 同一个 fd 返回 `{ mid }`；
 - mid 系统生成 ULID；
-- sender 从 `Credential.uid` 取；
+- `sender` 从 `Credential.uid` 取，存的是 uid，不是成员行 id；
+- 成员退出不会删除消息；同一 uid 重新加入后仍能读回这些消息，归属不变；
 - 读：`readdir /group/<gid>/messages` 返回 mid 列表，再逐条 read；
 - `readdir` 接受独立的 `ReadDirOptions`，消息按 mid 排序后 `offset/limit` 分页；
 - 不编辑、不撤回。
@@ -313,9 +376,14 @@ write /group/<gid>/applications/<uid> { status: "approved" | "rejected" }
 
 ## 9. 实现选择
 
-1. 群主转让后旧群主降为 `admin`。
-2. 邀请码单次使用，加入后立即删除。
-3. `public` 只公开群名/群主/成员列表，消息仍只给成员；`meta` 不公开成员列表。
+1. 群主转让后旧群主降为 `settings.formerOwnerRole`（预设 `admin`）。
+2. 邀请码单次使用，兑换后立即删除。
+3. `public` 只表示出现在 discover；`private` 不出现；没有 `meta`；字段访问由角色权限决定。
 4. 消息分页用 `readdir(fd, ReadDirOptions)`，按 mid 排序后 offset/limit。
 5. 账号删除时清理 index 里的 members/applications，保留 groups 和消息。
 6. 群辨识标识符叫 `gxid`，规则和 `uxid` 相同：默认空、>10 字符、唯一、不能和虚拟节点/已有 gid 重复。
+7. 不再使用 `/apply`、`/join`、`/leave`：申请 = `applications/<self>` 写，兑换邀请 = `invites/<code>` 写，退出 = `members/<self>` unlink。
+8. mid 和邀请码都由服务端生成，因此保留 `write /messages` 和 `write /invites` 两个动作端点；其余群内操作全部走资源文件。
+9. 角色表是 `settings.roles`；owner 行锁定，admin/member/visitor 是预设但可改，可以新增角色；权限判断全部查表。
+10. `nonMemberRole` 是所有未加入者的角色；未加入者也能拥有 `invites.manage`、`applications.apply` 等权限。
+11. `members` 不能直接创建；成员只能由邀请兑换或申请通过产生，owner/admin 也不能直接拉人。

@@ -3,8 +3,9 @@
 1. 群主账号删除后群归属
    - 自动转给 admin / 自动解散 / 允许 admin 接管 / 禁止 owner 直接删号，四选一。
 
-2. `gxid` 解析
+2. `gxid` 解析 ✅
    - 已实现 `/group/gidof/<gxid>`；客户端把用户输入先查 gidof，再拼 gid；服务端除 gidof 外只认 gid。
+   - 账号侧 `/account/uidof/<uxid>` 已实现；login 只接受 uid。✅
 
 3. 加成员/转让时校验目标 uid 存在
    - 现在 GroupStore 接受任意 uid；需要决定由 gateway、GroupStore 还是账号服务校验。
@@ -22,7 +23,9 @@
    - 解散群 best-effort 删除失败时留下的消息库，需要扫描/清理任务。
 
 8. CLI 工具链
-   - subcommand + `--json`、gxid 输入解析、CLI 矩阵测试。
+   - subcommand + `--json`：未做。
+   - gxid 输入解析：已做。✅
+   - CLI 矩阵测试：已做基础 CLI 测试。✅
 
 ## 不打算做（当前设计）
 
