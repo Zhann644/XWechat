@@ -134,9 +134,6 @@ function accountFdActor(node: MatrixNode): AccountActor {
 
 function groupFdActor(node: MatrixNode): GroupActor {
   if (node.id.endsWith('/message')) return 'member';
-  if (node.id.endsWith('/apply') || node.id.endsWith('/join'))
-    return 'outsider';
-  if (node.id.endsWith('/leave')) return 'member';
   return 'owner';
 }
 
@@ -164,7 +161,9 @@ function groupPayload(node: MatrixNode): string {
   if (node.id.endsWith('/member')) return JSON.stringify({ role: 'member' });
   if (node.id.endsWith('/owner')) return JSON.stringify({ uid: 'u-member' });
   if (node.id.endsWith('/messages')) return JSON.stringify({ body: 'x' });
-  if (node.id.endsWith('/invites')) return JSON.stringify({ role: 'member' });
+  if (node.id.endsWith('/invites')) return '{}';
+  if (node.id.endsWith('/application'))
+    return JSON.stringify({ status: 'approved' });
   if (node.id.endsWith('/applications'))
     return JSON.stringify({ status: 'approved' });
   return '{}';

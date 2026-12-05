@@ -182,25 +182,21 @@ test(
       const results = await probeGroup();
       assertMatrixShape(nodes, cases, results);
 
-      assertError(
+      assertOk(
         resultOf(cases, results, 'private/group', 'open', 'outsider', 'r'),
       );
-      assertOk(resultOf(cases, results, 'meta/group', 'open', 'outsider', 'r'));
       assertOk(
         resultOf(cases, results, 'public/group', 'open', 'outsider', 'r'),
       );
 
-      assertError(
+      assertOk(
         resultOf(cases, results, 'private/members', 'open', 'outsider', 'r'),
-      );
-      assertError(
-        resultOf(cases, results, 'meta/members', 'open', 'outsider', 'r'),
       );
       assertOk(
         resultOf(cases, results, 'public/members', 'open', 'outsider', 'r'),
       );
 
-      for (const visibility of ['private', 'meta', 'public'] as const) {
+      for (const visibility of ['private', 'public'] as const) {
         assertError(
           resultOf(
             cases,
@@ -220,7 +216,7 @@ test(
         resultOf(cases, results, 'private/settings', 'open', 'outsider', 'r'),
       );
       assertOk(resultOf(cases, results, 'gidof', 'open', 'owner', 'r'));
-      assertError(resultOf(cases, results, 'gidof', 'open', 'guest', 'r'));
+      assertOk(resultOf(cases, results, 'gidof', 'open', 'guest', 'r'));
     } finally {
       fixture.dispose();
     }

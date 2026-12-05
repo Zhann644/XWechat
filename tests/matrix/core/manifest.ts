@@ -63,7 +63,7 @@ export function groupNodes(fixture: GroupFixture): MatrixNode[] {
     { id: 'missingChild', path: '/missing-group/name', kind: 'missing' },
   ];
 
-  for (const visibility of ['private', 'meta', 'public'] as const) {
+  for (const visibility of ['private', 'public'] as const) {
     const group = fixture.groups[visibility];
     const gid = group.gid;
     nodes.push(
@@ -112,9 +112,6 @@ export function groupNodes(fixture: GroupFixture): MatrixNode[] {
         path: `/${gid}/applications/u-outsider`,
         kind: 'file',
       },
-      { id: `${visibility}/apply`, path: `/${gid}/apply`, kind: 'file' },
-      { id: `${visibility}/join`, path: `/${gid}/join`, kind: 'file' },
-      { id: `${visibility}/leave`, path: `/${gid}/leave`, kind: 'file' },
     );
   }
 

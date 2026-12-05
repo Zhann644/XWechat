@@ -37,9 +37,10 @@ export type AccountFixture = {
 export type GroupFixture = {
   readonly store: GroupStore;
   readonly actors: Readonly<Record<GroupActor, Credential>>;
+  readonly root: string;
   readonly groups: Readonly<
     Record<
-      'private' | 'meta' | 'public',
+      'private' | 'public',
       {
         readonly gid: string;
         readonly gxid: string;
@@ -237,7 +238,7 @@ async function createInvite(
   if (!opened.ok) assert.fail(`invites open failed: ${opened.error}`);
   const written = await store.write(
     opened.value,
-    JSON2Bytes({ role: 'member' }),
+    JSON2Bytes({}),
     WriteOptions.overwrite,
   );
   if (!written.ok) {
@@ -247,6 +248,62 @@ async function createInvite(
   const data = await readJson<{ code: string }>(store, opened.value);
   await store.close(opened.value);
   return data.code;
+}
+
+async function redeemInvite(
+  store: GroupStore,
+  credential: Credential,
+  gid: string,
+  code: string,
+): Promise<void> {
+  const opened = await store.open(
+    credential,
+    storePath(`/${gid}/invites/${code}`),
+    StoreOptions.write,
+  );
+  if (!opened.ok) assert.fail(`invite redeem open failed: ${opened.error}`);
+  const written = await store.write(
+    opened.value,
+    Bytes.empty,
+    WriteOptions.overwrite,
+  );
+  await store.close(opened.value);
+  if (!written.ok) assert.fail(`invite redeem failed: ${written.error}`);
+}
+
+async function setMemberRole(
+  store: GroupStore,
+  credential: Credential,
+  gid: string,
+  uid: string,
+  role: string,
+): Promise<void> {
+  const opened = await store.open(
+    credential,
+    storePath(`/${gid}/members/${uid}`),
+    StoreOptions.write,
+  );
+  if (!opened.ok) assert.fail(`member open failed: ${opened.error}`);
+  const written = await store.write(
+    opened.value,
+    JSON2Bytes({ role }),
+    WriteOptions.overwrite,
+  );
+  await store.close(opened.value);
+  if (!written.ok) assert.fail(`member role write failed: ${written.error}`);
+}
+
+async function inviteMember(
+  store: GroupStore,
+  gid: string,
+  inviter: Credential,
+  target: Credential,
+  role: string,
+): Promise<void> {
+  const code = await createInvite(store, inviter, gid);
+  await redeemInvite(store, target, gid, code);
+  if (role !== 'member')
+    await setMemberRole(store, inviter, gid, target.uid, role);
 }
 
 export async function createGroupFixture(): Promise<GroupFixture> {
@@ -273,39 +330,43 @@ export async function createGroupFixture(): Promise<GroupFixture> {
   };
 
   const groups = {} as Record<
-    'private' | 'meta' | 'public',
+    'private' | 'public',
     { gid: string; gxid: string; mid: string; invite: string }
   >;
 
-  for (const visibility of ['private', 'meta', 'public'] as const) {
+  for (const visibility of ['private', 'public'] as const) {
     const gid = await createGroup(store, actors.owner);
     const gxid = `gxid_${visibility}_abcdefgh`;
     await writeText(store, actors.owner, `/${gid}/name`, `G-${visibility}`);
     await writeText(store, actors.owner, `/${gid}/gxid`, gxid);
-    await writeJson(store, actors.owner, `/${gid}/members/${owners.admin}`, {
-      role: 'admin',
-    });
-    await writeJson(store, actors.owner, `/${gid}/members/${owners.member}`, {
-      role: 'member',
-    });
+    await inviteMember(store, gid, actors.owner, actors.admin, 'admin');
+    await inviteMember(store, gid, actors.owner, actors.member, 'member');
+
     await writeJson(store, actors.owner, `/${gid}/settings`, {
       visibility,
-      join: {
-        ownerAdd: true,
-        invite: true,
-        publicJoin: true,
-        apply: true,
+      roles: {
+        visitor: {
+          rank: 0,
+          permissions: ['group.read', 'members.read', 'applications.apply'],
+        },
       },
     });
+
     const mid = await sendMessage(store, actors.member, gid);
     const invite = await createInvite(store, actors.owner, gid);
-    await writeJson(store, actors.outsider, `/${gid}/apply`, {});
+    await writeJson(
+      store,
+      actors.outsider,
+      `/${gid}/applications/u-outsider`,
+      {},
+    );
     groups[visibility] = { gid, gxid, mid, invite };
   }
 
   return {
     store,
     actors,
+    root,
     groups,
     dispose: () => {
       store.dispose();
