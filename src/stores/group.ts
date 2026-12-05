@@ -67,6 +67,7 @@ const GXID_MIN = 11;
 const GROUP_FIELDS = new Set([
   'create',
   'discover',
+  'gidof',
   'name',
   'gxid',
   'owner',
@@ -330,6 +331,14 @@ export class GroupStore implements Store {
     return StoreResult.error('already exists');
   }
 
+  private gidOf(gxid: string): string | undefined {
+    if (gxid === '') return undefined;
+    const row = this.index
+      .prepare('SELECT gid FROM gid_index WHERE gxid = ?')
+      .get(gxid) as Record<string, unknown> | undefined;
+    return row === undefined ? undefined : String(row['gid']);
+  }
+
   private validGxid(gid: string, gxid: string): boolean {
     if (gxid === '') return true;
     if (gxid.length < GXID_MIN) return false;
@@ -417,6 +426,15 @@ export class GroupStore implements Store {
       if (options.write || !options.read || cred.uid === '')
         return StoreResult.error('permission denied');
       return this.newHandle('d', path, options, cred);
+    }
+
+    if (key.startsWith('gidof/')) {
+      if (options.write || !options.read || cred.uid === '')
+        return StoreResult.error('permission denied');
+      if (relative.length !== 2) return StoreResult.error('not found');
+      const gxid = relative.rest(1).key();
+      if (this.gidOf(gxid) === undefined) return StoreResult.error('not found');
+      return this.newHandle('f', path, options, cred);
     }
 
     if (key === '') {
@@ -537,6 +555,15 @@ export class GroupStore implements Store {
 
     const relative = handle.path.relative;
     const key = relative.key();
+
+    if (key.startsWith('gidof/')) {
+      if (handle.credential.uid === '')
+        return StoreResult.error('permission denied');
+      if (relative.length !== 2) return StoreResult.error('not found');
+      const gid = this.gidOf(relative.rest(1).key());
+      if (gid === undefined) return StoreResult.error('not found');
+      return StoreResult.ok(Bytes.slice(Bytes.from(gid), options));
+    }
 
     if (key === 'create') {
       let gid = this.pendingCreates.get(fd);
@@ -1169,6 +1196,14 @@ export class GroupStore implements Store {
   ): Promise<StoreResult<StoreStat>> {
     const relative = path.relative;
     const key = relative.key();
+
+    if (key.startsWith('gidof/')) {
+      if (cred.uid === '') return StoreResult.error('permission denied');
+      if (relative.length !== 2) return StoreResult.error('not found');
+      const gid = this.gidOf(relative.rest(1).key());
+      if (gid === undefined) return StoreResult.error('not found');
+      return StoreResult.ok({ type: 'f', size: Bytes.from(gid).length });
+    }
 
     if (key === 'create') return StoreResult.ok({ type: 'f', size: 0 });
     if (key === 'discover') return StoreResult.ok({ type: 'd', size: 0 });

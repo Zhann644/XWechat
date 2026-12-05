@@ -139,6 +139,9 @@ accounts: 01...
 注册只传 password（可选 uxid），uid 由 `AccountStore` 生成；CLI 会在注册后自动读一次
 `/account/continue`，拿到生成的 uid 并让 gateway 缓存身份。
 
+群命令的 `<gid>` 参数可以直接输入 gid，也可以输入 gxid；CLI 会先查
+`/group/gidof/<gxid>`，查不到再当作 gid。服务端除 gidof 外只认 gid。
+
 ## 数据模型
 
 ```ts
@@ -190,13 +193,14 @@ type Credential = { readonly uid: string; readonly token: string };
 
 ## 认证节点
 
-| 节点                | 读写           | 输入                  | 行为                                            |
-| ------------------- | -------------- | --------------------- | ----------------------------------------------- |
-| `/account/token`    | 只读           | —                     | 发 ULID 游客 token，返回 `{ token, expiresAt }` |
-| `/account/register` | 只写（游客）   | `{ password, uxid? }` | 生成 uid、建号，游客 token 转正                 |
-| `/account/login`    | 只写（游客）   | `{ password }`        | 目标是 uid 或 uxid，来自 `cred.uid`，校验后转正 |
-| `/account/continue` | 只读（已登录） | —                     | 返回 `{ uid, token }` 并续期                    |
-| `/account/logout`   | 只写           | —                     | 删除 `cred.token` 对应的 session                |
+| 节点                    | 读写           | 输入                  | 行为                                            |
+| ----------------------- | -------------- | --------------------- | ----------------------------------------------- |
+| `/account/token`        | 只读           | —                     | 发 ULID 游客 token，返回 `{ token, expiresAt }` |
+| `/account/register`     | 只写（游客）   | `{ password, uxid? }` | 生成 uid、建号，游客 token 转正                 |
+| `/account/login`        | 只写（游客）   | `{ password }`        | 目标只接受 uid，来自 `cred.uid`，校验后转正     |
+| `/account/uidof/<uxid>` | 只读           | —                     | 返回 uxid 对应的 uid，供客户端登录前解析        |
+| `/account/continue`     | 只读（已登录） | —                     | 返回 `{ uid, token }` 并续期                    |
+| `/account/logout`       | 只写           | —                     | 删除 `cred.token` 对应的 session                |
 
 规则：
 
@@ -204,7 +208,7 @@ type Credential = { readonly uid: string; readonly token: string };
 - token 是 ULID；库里只存 SHA-256；
 - uid 由 register 生成，不支持 rename；
 - uxid 默认空；非空时必须 >10 字符、唯一，不能和虚拟节点、账号字段名、已有 uid 重复；
-- 登录可以用 uid，也可以用非空 uxid；
+- 登录可以用 uid；如果输入的是 uxid，客户端先读 `/account/uidof/<uxid>` 换成 uid，再调 login；
 - 游客不能 continue；
 - 游客和已登录都可以 logout；
 - register 后客户端还不知道 uid，continue 允许 `cred.uid === ''`，
@@ -236,7 +240,8 @@ type Credential = { readonly uid: string; readonly token: string };
    - 不传 uid，uid 由 store 生成；uxid 可选。
 3. 读一次 `continue`（`cred.uid` 可以为空）→ `{ uid, token }`
 4. 登录：`write /account/login` `{ password }`
-   - Credential 用 `{ uid: 目标 uid 或 uxid, token: 游客 token }`；
+   - 如果用户输入的是 uxid，先 `read /account/uidof/<uxid>` 换成 uid；
+   - Credential 用 `{ uid: 目标 uid, token: 游客 token }`；
    - 目标从 `cred.uid` 取，write 只传 password。
 5. 之后 `read /account/continue` 续期；正常访问 `/account/<uid>/...`
 
@@ -287,7 +292,7 @@ L1 矩阵覆盖 AccountStore / GroupStore 的每个 path × 全部 10 个 action
 open / read / write / readdir / getattr / unlink / rmdir / rename / mkdir / close
 ```
 
-当前矩阵：Account 840 个 cell，Group 3180 个 cell，全部由 `cases.ts` 在运行时生成；
+当前矩阵：Account 900 个 cell，Group 3240 个 cell，全部由 `cases.ts` 在运行时生成；
 probe 报告只写 `tests/matrix/.generated/`，不进 git。
 
 `tests/matrix/matrix.test.ts` 校验权限不变量，`completeness.test.ts` 检查每个 path

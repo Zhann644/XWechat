@@ -89,7 +89,8 @@ Credential = { uid, token }
 
 - `/account/token`：不需要身份；
 - `/account/register`：`cred.uid` 必须为空，token 是游客 token；uid 由系统生成；write 可带可选 `uxid`；
-- `/account/login`：目标可以是 uid 或非空 uxid，从 `cred.uid` 取；write 只传 `{ password }`；
+- `/account/login`：目标只接受 uid，从 `cred.uid` 取；write 只传 `{ password }`；uxid 由客户端先查 `/account/uidof/<uxid>`；
+- `/account/uidof/<uxid>`：read-only，返回当前 uxid 对应的 uid；用于客户端登录前解析；
 - `/account/continue`：游客拒绝；`cred.uid` 可以为空，由 token 反查 uid；非空时必须和 token 所属 entry 一致；
 - `/account/logout`：token 从 `cred.token` 取，游客/已登录都可以；
 - `/account/verify`：只允许 `cred.uid === '0'` 的 gateway 内部身份打开 write；payload `{ uid, token }`，校验客户端身份，成功返回 ok，失败 `invalid argument`。gateway 禁止客户端以 uid=0 连接，也禁止客户端访问该节点。
@@ -98,7 +99,7 @@ register 是唯一“uid 不是从 Credential 取”的地方：因为账号还�
 
 register 生成 uid 后客户端还不知道，所以 continue 允许 `cred.uid === ''`：store 用 token 找到 `AccountEntry` 并返回 uid。这里不限制“第一次”，token 本身不可猜即可；游客（empty entry）仍然拒绝。
 
-login 的 `cred.uid` 可以是 uid，也可以是非空 uxid：store 先按 uid 找，再走 `uxid_index` 找；write 只传 `{ password }`。
+login 的 `cred.uid` 只接受 uid；客户端如果拿到的是 uxid，先读 `/account/uidof/<uxid>` 换成 uid，再调 login。write 只传 `{ password }`。
 
 ### 4.2 账号路径
 
@@ -121,14 +122,15 @@ login 的 `cred.uid` 可以是 uid，也可以是非空 uxid：store 先按 uid 
 
 ### 5.1 认证节点
 
-| 路径                | 读/写 | 谁能用      | 行为                                                           |
-| ------------------- | ----- | ----------- | -------------------------------------------------------------- |
-| `/account/token`    | read  | 任何人      | 发游客 token，写进 `empty.sessions`                            |
-| `/account/register` | write | 游客        | `{ password, uxid? }`，系统生成 uid，游客 token 转正           |
-| `/account/login`    | write | 游客        | `{ password }`，目标 uid/uxid 来自 `cred.uid`，游客 token 转正 |
-| `/account/continue` | read  | 已登录      | 返回 `{ uid, token }`，续期                                    |
-| `/account/logout`   | write | 游客/已登录 | 删掉 `cred.token` 对应的 session                               |
-| `/account/verify`   | write | uid=0       | `{ uid, token }` 校验客户端身份；失败 `invalid argument`       |
+| 路径                    | 读/写 | 谁能用      | 行为                                                      |
+| ----------------------- | ----- | ----------- | --------------------------------------------------------- |
+| `/account/token`        | read  | 任何人      | 发游客 token，写进 `empty.sessions`                       |
+| `/account/register`     | write | 游客        | `{ password, uxid? }`，系统生成 uid，游客 token 转正      |
+| `/account/login`        | write | 游客        | `{ password }`，目标 uid 来自 `cred.uid`，游客 token 转正 |
+| `/account/uidof/<uxid>` | read  | 任何人      | 返回 uxid 对应的 uid，客户端登录前解析                    |
+| `/account/continue`     | read  | 已登录      | 返回 `{ uid, token }`，续期                               |
+| `/account/logout`       | write | 游客/已登录 | 删掉 `cred.token` 对应的 session                          |
+| `/account/verify`       | write | uid=0       | `{ uid, token }` 校验客户端身份；失败 `invalid argument`  |
 
 ### 5.2 账号字段
 

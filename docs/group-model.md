@@ -49,7 +49,7 @@ type GroupSettings = {
 - 群主也在 members 里，role 为 `owner`；
 - `gid` 是唯一标识符，所有操作/路径都用它；
 - `gxid` 是辨识标识符，默认空；非空时唯一，不参与路径；
-- `gxid → gid` 用 `gid_index` 表解析，类似账号的 `uxid_index`；
+- `gxid → gid` 通过 `/group/gidof/<gxid>` 解析；客户端负责把用户输入解析成 gid，服务端除 gidof 外只认 gid；
 - 没有 `createdAt` / `updatedAt` / `lastMessage` 这些派生字段；
 - 消息顺序按 `mid`（ULID 时间有序）；
 - `visibility` 和 `join` 都在 `index.db`：`visibility` 在 groups 行，`join` 在 settings 行。
@@ -229,6 +229,7 @@ apply = false
 
 | 路径                              | 读                    | 写                                   |
 | --------------------------------- | --------------------- | ------------------------------------ |
+| `/group/gidof/<gxid>`             | 已登录                | 否；返回 gid                         |
 | `/group/<gid>`                    | 目录                  | 否                                   |
 | `/group/<gid>/name`               | 按 visibility         | owner/admin                          |
 | `/group/<gid>/gxid`               | 按 visibility         | owner/admin                          |

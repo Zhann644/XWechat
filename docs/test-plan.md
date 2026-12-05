@@ -54,6 +54,7 @@ fd 动作本身不带 Credential，所以 `read/write/readdir/close` 每个节�
 /account/continue
 /account/logout
 /account/verify
+/account/uidof/<uxid>
 /account/<uid>
 /account/<uid>/uxid
 /account/<uid>/nickname
@@ -81,6 +82,7 @@ fd 动作本身不带 Credential，所以 `read/write/readdir/close` 每个节�
 /group
 /group/create
 /group/discover
+/group/gidof/<gxid>
 /group/<gid>
 /group/<gid>/name
 /group/<gid>/gxid

@@ -29,6 +29,7 @@ export type AccountFixture = {
   readonly store: AccountStore;
   readonly actors: Readonly<Record<AccountActor, Credential>>;
   readonly aliceUid: string;
+  readonly aliceUxid: string;
   readonly bobUid: string;
   dispose(): void;
 };
@@ -41,6 +42,7 @@ export type GroupFixture = {
       'private' | 'meta' | 'public',
       {
         readonly gid: string;
+        readonly gxid: string;
         readonly mid: string;
         readonly invite: string;
       }
@@ -82,6 +84,7 @@ async function guestToken(store: AccountStore): Promise<string> {
 async function register(
   store: AccountStore,
   password: string,
+  uxid = '',
 ): Promise<{ uid: string; token: string }> {
   const token = await guestToken(store);
   const opened = await store.open(
@@ -92,7 +95,7 @@ async function register(
   if (!opened.ok) assert.fail(`register open failed: ${opened.error}`);
   const written = await store.write(
     opened.value,
-    JSON2Bytes({ password }),
+    JSON2Bytes(uxid === '' ? { password } : { password, uxid }),
     WriteOptions.overwrite,
   );
   await store.close(opened.value);
@@ -117,7 +120,8 @@ export async function createAccountFixture(): Promise<AccountFixture> {
   const kernel = new Kernel(registry);
   const store = new AccountStore(registry, kernel, ':memory:');
 
-  const alice = await register(store, 'secret');
+  const aliceUxid = 'alice_uxid01';
+  const alice = await register(store, 'secret', aliceUxid);
   const bob = await register(store, 'secret');
   const guest = await guestToken(store);
   const loginGuest = await guestToken(store);
@@ -135,6 +139,7 @@ export async function createAccountFixture(): Promise<AccountFixture> {
     store,
     actors,
     aliceUid: alice.uid,
+    aliceUxid,
     bobUid: bob.uid,
     dispose: () => store.dispose(),
   };
@@ -269,12 +274,14 @@ export async function createGroupFixture(): Promise<GroupFixture> {
 
   const groups = {} as Record<
     'private' | 'meta' | 'public',
-    { gid: string; mid: string; invite: string }
+    { gid: string; gxid: string; mid: string; invite: string }
   >;
 
   for (const visibility of ['private', 'meta', 'public'] as const) {
     const gid = await createGroup(store, actors.owner);
+    const gxid = `gxid_${visibility}_abcdefgh`;
     await writeText(store, actors.owner, `/${gid}/name`, `G-${visibility}`);
+    await writeText(store, actors.owner, `/${gid}/gxid`, gxid);
     await writeJson(store, actors.owner, `/${gid}/members/${owners.admin}`, {
       role: 'admin',
     });
@@ -293,7 +300,7 @@ export async function createGroupFixture(): Promise<GroupFixture> {
     const mid = await sendMessage(store, actors.member, gid);
     const invite = await createInvite(store, actors.owner, gid);
     await writeJson(store, actors.outsider, `/${gid}/apply`, {});
-    groups[visibility] = { gid, mid, invite };
+    groups[visibility] = { gid, gxid, mid, invite };
   }
 
   return {

@@ -81,6 +81,7 @@ const RESERVED = new Set([
   'continue',
   'logout',
   'verify',
+  'uidof',
 ]);
 /** 账号字段名也不能当 uxid，避免和虚拟节点混淆。 */
 const ACCOUNT_FIELDS = new Set(['uxid', 'nickname', 'email', 'password']);
@@ -270,16 +271,18 @@ export class AccountStore implements Store {
     }
   }
 
-  /** 登录标识：uid 优先，其次是非空 uxid。 */
+  /** 登录标识只接受 uid；uxid → uid 由客户端的 uidof 查询完成。 */
   private resolveLogin(identifier: string): string | undefined {
     if (identifier === '') return undefined;
+    return findAccount(this.load(), identifier)?.uid;
+  }
 
-    const byUid = findAccount(this.load(), identifier);
-    if (byUid !== undefined) return byUid.uid;
-
+  /** uxid → uid；空 uxid 不参与查找。 */
+  private uidOf(uxid: string): string | undefined {
+    if (uxid === '') return undefined;
     const row = this.db
       .prepare('SELECT uid FROM uxid_index WHERE uxid = ?')
-      .get(identifier) as Record<string, unknown> | undefined;
+      .get(uxid) as Record<string, unknown> | undefined;
     return row === undefined ? undefined : String(row['uid']);
   }
 
@@ -610,6 +613,15 @@ export class AccountStore implements Store {
       return this.newHandle('f', path, options, cred);
     }
 
+    if (key.startsWith('uidof/')) {
+      if (options.write || !options.read)
+        return StoreResult.error('permission denied');
+      if (relative.length !== 2) return StoreResult.error('not found');
+      const uxid = relative.rest(1).key();
+      if (this.uidOf(uxid) === undefined) return StoreResult.error('not found');
+      return this.newHandle('f', path, options, cred);
+    }
+
     if (key === 'verify') {
       // 只给 gateway 内部使用；gateway 会禁止客户端拿 uid=0 连接。
       if (cred.uid !== '0' || options.read || !options.write)
@@ -714,6 +726,14 @@ export class AccountStore implements Store {
 
     const relative = handle.path.relative;
     const key = relative.key();
+
+    if (key.startsWith('uidof/')) {
+      if (relative.length !== 2) return StoreResult.error('not found');
+      const uxid = relative.rest(1).key();
+      const uid = this.uidOf(uxid);
+      if (uid === undefined) return StoreResult.error('not found');
+      return StoreResult.ok(Bytes.slice(Bytes.from(uid), options));
+    }
 
     if (key === 'token') {
       let pending = this.pendingTokens.get(fd);
@@ -919,6 +939,13 @@ export class AccountStore implements Store {
   ): Promise<StoreResult<StoreStat>> {
     const relative = path.relative;
     const key = relative.key();
+
+    if (key.startsWith('uidof/')) {
+      if (relative.length !== 2) return StoreResult.error('not found');
+      const uid = this.uidOf(relative.rest(1).key());
+      if (uid === undefined) return StoreResult.error('not found');
+      return StoreResult.ok({ type: 'f', size: Bytes.from(uid).length });
+    }
 
     if (RESERVED.has(key)) return StoreResult.ok({ type: 'f', size: 0 });
 

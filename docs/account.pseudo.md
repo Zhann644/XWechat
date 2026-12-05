@@ -65,7 +65,7 @@ AuthName = "token" | "register" | "login" | "continue" | "logout" | "verify"
 ```text
 GUEST_TTL   = 10 * 60 * 1000          # 游客 session 的兜底过期时间
 SESSION_TTL = 30 * 24 * 60 * 60 * 1000
-RESERVED    = { "token", "register", "login", "continue", "logout", "verify" }
+RESERVED    = { "token", "register", "login", "continue", "logout", "verify", "uidof" }
 ACCOUNT_FIELDS = { "uxid", "nickname", "email", "password" }
 UXID_MIN    = 11                       # 必须大于 10 个字符
 ```
@@ -154,12 +154,15 @@ fn validUxid(uxid: str) -> bool:
         and uxid not in ACCOUNT_FIELDS
     )
 
-# 登录标识：uid 优先，其次非空 uxid。
+# 登录标识只接受 uid；uxid → uid 由客户端先读 /account/uidof/<uxid>。
 fn resolveLogin(identifier: str) -> str | none:
     account = findAccount(load(), identifier)
-    if account != none:
-        return account.uid
-    row = DB.query("select uid from uxid_index where uxid = ?", identifier)
+    return account.uid if account != none else none
+
+fn uidOf(uxid: str) -> str | none:
+    if uxid == "":
+        return none
+    row = DB.query("select uid from uxid_index where uxid = ?", uxid)
     return row.uid if row != none else none
 
 fn isGuest(entry: AccountEntry) -> bool:

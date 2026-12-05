@@ -34,6 +34,7 @@ export function accountNodes(fixture: AccountFixture): MatrixNode[] {
     { id: 'continue', path: '/continue', kind: 'file' },
     { id: 'logout', path: '/logout', kind: 'file' },
     { id: 'verify', path: '/verify', kind: 'file' },
+    { id: 'uidof', path: `/uidof/${fixture.aliceUxid}`, kind: 'file' },
     { id: 'account', path: `/${uid}`, kind: 'dir' },
     { id: 'uxid', path: `/${uid}/uxid`, kind: 'file' },
     { id: 'nickname', path: `/${uid}/nickname`, kind: 'file' },
@@ -53,6 +54,11 @@ export function groupNodes(fixture: GroupFixture): MatrixNode[] {
     { id: 'root', path: '/', kind: 'dir' },
     { id: 'create', path: '/create', kind: 'file' },
     { id: 'discover', path: '/discover', kind: 'dir' },
+    {
+      id: 'gidof',
+      path: `/gidof/${fixture.groups.public.gxid}`,
+      kind: 'file',
+    },
     { id: 'missing', path: '/missing-group', kind: 'missing' },
     { id: 'missingChild', path: '/missing-group/name', kind: 'missing' },
   ];

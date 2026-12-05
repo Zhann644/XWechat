@@ -31,6 +31,34 @@ const READ_DIR_ALL: ReadDirOptions = {
   offset: 0,
   limit: Number.MAX_SAFE_INTEGER,
 };
+
+const GROUP_ID_COMMANDS = new Set([
+  'ginfo',
+  'gget',
+  'gname',
+  'ggxid',
+  'gsettings',
+  'gmembers',
+  'gmember',
+  'gadd',
+  'gremove',
+  'gowner',
+  'gsend',
+  'gmsgs',
+  'gmsg',
+  'ginvite',
+  'ginvs',
+  'ginv',
+  'grevoke',
+  'gjoin',
+  'gapply',
+  'gapps',
+  'gapp',
+  'gapprove',
+  'greject',
+  'gleave',
+  'gdelete',
+]);
 type WireBytes = { readonly __bytes: 'Bytes'; readonly data: string };
 
 type InnerResult =
@@ -440,6 +468,11 @@ class App {
     const command = parts[0];
     if (command === undefined || command === '') return true;
 
+    if (GROUP_ID_COMMANDS.has(command) && parts[1] !== undefined) {
+      const resolved = await this.resolveGroup(parts[1]);
+      if (resolved !== undefined) parts[1] = resolved;
+    }
+
     switch (command) {
       case 'help':
         this.help();
@@ -617,7 +650,10 @@ class App {
     const token = await this.guestToken();
     if (!token.ok) return this.report(token);
 
-    const credential: Credential = { uid, token: token.value };
+    const guest: Credential = { uid: '', token: token.value };
+    const resolved = await this.readTextPath(`/account/uidof/${uid}`, guest);
+    const targetUid = resolved.ok ? resolved.value : uid;
+    const credential: Credential = { uid: targetUid, token: token.value };
     const fd = await this.client.open(
       '/account/login',
       { read: false, write: true },
@@ -752,6 +788,17 @@ class App {
       return undefined;
     }
     return this.session;
+  }
+
+  /** 客户端允许输入 gid 或 gxid；先查 gidof，查不到就当作 gid。 */
+  private async resolveGroup(identifier: string): Promise<string | undefined> {
+    const session = this.session;
+    if (session === undefined) return identifier;
+    const found = await this.readTextPath(
+      `/group/gidof/${identifier}`,
+      session,
+    );
+    return found.ok ? found.value : identifier;
   }
 
   private async readTextPath(

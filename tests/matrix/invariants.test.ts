@@ -83,6 +83,51 @@ test('account 内容与 verify 行为', async () => {
     assert.equal(invalid.ok, false);
     if (!invalid.ok) assert.equal(invalid.error, 'invalid argument');
     await fixture.store.close(verify.value);
+
+    const uidof = await fixture.store.open(
+      fixture.actors.guest,
+      path(`/uidof/${fixture.aliceUxid}`),
+      StoreOptions.read,
+    );
+    assert.ok(uidof.ok);
+    if (uidof.ok) {
+      const read = await fixture.store.read(uidof.value, ReadOptions.all);
+      assert.ok(read.ok);
+      if (read.ok) assert.equal(Bytes.to(read.value), fixture.aliceUid);
+      await fixture.store.close(uidof.value);
+    }
+
+    const uxidLogin = await fixture.store.open(
+      Credential.create(fixture.aliceUxid, fixture.actors.loginAlice.token),
+      path('/login'),
+      StoreOptions.write,
+    );
+    assert.ok(uxidLogin.ok);
+    if (uxidLogin.ok) {
+      const written = await fixture.store.write(
+        uxidLogin.value,
+        JSON2Bytes({ password: 'secret' }),
+        WriteOptions.overwrite,
+      );
+      assert.equal(written.ok, false);
+      await fixture.store.close(uxidLogin.value);
+    }
+
+    const uidLogin = await fixture.store.open(
+      Credential.create(fixture.aliceUid, fixture.actors.loginAlice.token),
+      path('/login'),
+      StoreOptions.write,
+    );
+    assert.ok(uidLogin.ok);
+    if (uidLogin.ok) {
+      const written = await fixture.store.write(
+        uidLogin.value,
+        JSON2Bytes({ password: 'secret' }),
+        WriteOptions.overwrite,
+      );
+      assert.ok(written.ok);
+      await fixture.store.close(uidLogin.value);
+    }
   } finally {
     fixture.dispose();
   }
@@ -162,6 +207,26 @@ test('group 消息内容、目录 read 与邀请码单次使用', async () => {
       assert.equal(second.ok, false);
       await fixture.store.close(again.value);
     }
+
+    const gidof = await fixture.store.open(
+      fixture.actors.owner,
+      path(`/gidof/${group.gxid}`),
+      StoreOptions.read,
+    );
+    assert.ok(gidof.ok);
+    if (gidof.ok) {
+      const read = await fixture.store.read(gidof.value, ReadOptions.all);
+      assert.ok(read.ok);
+      if (read.ok) assert.equal(Bytes.to(read.value), group.gid);
+      await fixture.store.close(gidof.value);
+    }
+
+    const guestGidof = await fixture.store.open(
+      fixture.actors.guest,
+      path(`/gidof/${group.gxid}`),
+      StoreOptions.read,
+    );
+    assert.equal(guestGidof.ok, false);
   } finally {
     fixture.dispose();
   }

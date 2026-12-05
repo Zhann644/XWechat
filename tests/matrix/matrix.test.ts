@@ -159,6 +159,8 @@ test(
 
       assertOk(resultOf(cases, results, 'verify', 'open', 'gateway', 'w'));
       assertError(resultOf(cases, results, 'verify', 'open', 'guest', 'w'));
+      assertOk(resultOf(cases, results, 'uidof', 'open', 'guest', 'r'));
+      assertError(resultOf(cases, results, 'uidof', 'open', 'guest', 'w'));
 
       assertOk(resultOf(cases, results, 'email', 'open', 'alice', 'r'));
       assertError(resultOf(cases, results, 'email', 'open', 'guest', 'r'));
@@ -217,6 +219,8 @@ test(
       assertError(
         resultOf(cases, results, 'private/settings', 'open', 'outsider', 'r'),
       );
+      assertOk(resultOf(cases, results, 'gidof', 'open', 'owner', 'r'));
+      assertError(resultOf(cases, results, 'gidof', 'open', 'guest', 'r'));
     } finally {
       fixture.dispose();
     }
