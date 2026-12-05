@@ -86,6 +86,7 @@ type SettingsView = GroupSettings & {
 
 const nextId = monotonicFactory();
 const GXID_MIN = 11;
+const INVITE_TTL = 24 * 60 * 60 * 1000;
 const OWNER = 'owner';
 const VISITOR = 'visitor';
 const MEMBER = 'member';
@@ -154,7 +155,8 @@ CREATE TABLE IF NOT EXISTS settings (
 CREATE TABLE IF NOT EXISTS invites (
   gid TEXT NOT NULL,
   code TEXT PRIMARY KEY,
-  created_by TEXT NOT NULL
+  created_by TEXT NOT NULL,
+  expires_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS applications (
   gid TEXT NOT NULL,
@@ -367,12 +369,13 @@ export class GroupStore implements Store {
               CREATE TABLE invites (
                 gid TEXT NOT NULL,
                 code TEXT PRIMARY KEY,
-                created_by TEXT NOT NULL
+                created_by TEXT NOT NULL,
+                expires_at INTEGER NOT NULL DEFAULT 0
               )
             `);
             this.index.exec(`
-              INSERT INTO invites (gid, code, created_by)
-              SELECT gid, code, created_by FROM invites_old
+              INSERT INTO invites (gid, code, created_by, expires_at)
+              SELECT gid, code, created_by, 0 FROM invites_old
             `);
             this.index.exec('DROP TABLE invites_old');
             this.index.exec('COMMIT');
@@ -385,6 +388,22 @@ export class GroupStore implements Store {
           }
         }
       }
+    } catch {
+      /* ignore */
+    }
+
+    try {
+      const columns = this.index
+        .prepare("PRAGMA table_info('invites')")
+        .all() as Record<string, unknown>[];
+      if (!columns.some((column) => String(column['name']) === 'expires_at')) {
+        this.index.exec(
+          'ALTER TABLE invites ADD COLUMN expires_at INTEGER NOT NULL DEFAULT 0',
+        );
+      }
+      this.index
+        .prepare('UPDATE invites SET expires_at = ? WHERE expires_at = 0')
+        .run(Date.now() + INVITE_TTL);
     } catch {
       /* ignore */
     }
@@ -638,15 +657,29 @@ export class GroupStore implements Store {
     return handle.ok ? StoreResult.ok(handle.value.fd) : handle;
   }
 
+  private pruneInvites(gid: string): void {
+    this.index
+      .prepare('DELETE FROM invites WHERE gid = ? AND expires_at <= ?')
+      .run(gid, Date.now());
+  }
+
   private invite(
     gid: string,
     code: string,
   ): Record<string, unknown> | undefined {
-    return this.index
+    const row = this.index
       .prepare(
-        'SELECT code, created_by FROM invites WHERE gid = ? AND code = ?',
+        'SELECT code, created_by, expires_at FROM invites WHERE gid = ? AND code = ?',
       )
       .get(gid, code) as Record<string, unknown> | undefined;
+    if (row === undefined) return undefined;
+    if (Number(row['expires_at']) <= Date.now()) {
+      this.index
+        .prepare('DELETE FROM invites WHERE gid = ? AND code = ?')
+        .run(gid, code);
+      return undefined;
+    }
+    return row;
   }
 
   private application(
@@ -946,7 +979,11 @@ export class GroupStore implements Store {
       if (row === undefined) return StoreResult.error('not found');
       return StoreResult.ok(
         Bytes.slice(
-          JSON2Bytes({ code, createdBy: String(row['created_by']) }),
+          JSON2Bytes({
+            code,
+            createdBy: String(row['created_by']),
+            expiresAt: Number(row['expires_at']),
+          }),
           options,
         ),
       );
@@ -1046,9 +1083,9 @@ export class GroupStore implements Store {
         try {
           this.index
             .prepare(
-              'INSERT INTO invites (gid, code, created_by) VALUES (?, ?, ?)',
+              'INSERT INTO invites (gid, code, created_by, expires_at) VALUES (?, ?, ?, ?)',
             )
-            .run(gid, code, credential.uid);
+            .run(gid, code, credential.uid, Date.now() + INVITE_TTL);
           this.pendingInvites.set(fd, code);
           return StoreResult.ok();
         } catch {
@@ -1196,6 +1233,8 @@ export class GroupStore implements Store {
     const status = payload['status'];
     if (status !== 'approved' && status !== 'rejected')
       return StoreResult.error('invalid argument');
+    if (this.application(gid, target) === undefined)
+      return StoreResult.error('not found');
 
     return this.runTransaction(() => {
       if (status === 'approved') {
@@ -1208,11 +1247,10 @@ export class GroupStore implements Store {
           .prepare('INSERT INTO members (gid, uid, role) VALUES (?, ?, ?)')
           .run(gid, target, settings.memberRole);
       }
+      // 拒绝直接删除；通过后成员建立，申请也删除。
       this.index
-        .prepare(
-          'INSERT INTO applications (gid, uid, status) VALUES (?, ?, ?) ON CONFLICT(gid, uid) DO UPDATE SET status = excluded.status',
-        )
-        .run(gid, target, status);
+        .prepare('DELETE FROM applications WHERE gid = ? AND uid = ?')
+        .run(gid, target);
       return StoreResult.ok();
     });
   }
@@ -1516,6 +1554,7 @@ export class GroupStore implements Store {
     if (field === 'invites') {
       if (!this.can(gid, handle.credential.uid, 'invites.manage'))
         return StoreResult.error('permission denied');
+      this.pruneInvites(gid);
       const rows = this.index
         .prepare('SELECT code FROM invites WHERE gid = ? ORDER BY code')
         .all(gid) as Record<string, unknown>[];
@@ -1687,6 +1726,25 @@ export class GroupStore implements Store {
       });
     }
 
+    if (field.startsWith('applications/')) {
+      if (rest.length !== 2) return StoreResult.error('not found');
+      const target = rest.rest(1).at(0);
+      if (target === undefined) return StoreResult.error('not found');
+      if (
+        target !== cred.uid &&
+        !this.can(gid, cred.uid, 'applications.manage')
+      )
+        return StoreResult.error('permission denied');
+      if (this.application(gid, target) === undefined)
+        return StoreResult.error('not found');
+      return this.runTransaction(() => {
+        this.index
+          .prepare('DELETE FROM applications WHERE gid = ? AND uid = ?')
+          .run(gid, target);
+        return StoreResult.ok();
+      });
+    }
+
     return StoreResult.error('permission denied');
   }
 
@@ -1732,23 +1790,5 @@ export class GroupStore implements Store {
 
   async mkdir(_cred: Credential, _path: StorePath): Promise<StoreResult<void>> {
     return StoreResult.error('permission denied');
-  }
-}
-
-export function removeAccountFromGroups(uid: string, rootDir?: string): void {
-  const root = rootDir ?? groupsDir();
-  const file = path.join(root, 'index.db');
-  if (!existsSync(file)) return;
-
-  try {
-    const db = new DatabaseSync(file);
-    try {
-      db.prepare('DELETE FROM members WHERE uid = ?').run(uid);
-      db.prepare('DELETE FROM applications WHERE uid = ?').run(uid);
-    } finally {
-      db.close();
-    }
-  } catch {
-    /* GroupStore 可能还没初始化 */
   }
 }

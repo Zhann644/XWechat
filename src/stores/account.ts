@@ -5,7 +5,6 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { DatabaseSync } from '@kernel/sqlite';
 import { ulid } from 'ulid';
-import { removeAccountFromGroups } from './group';
 import { accountDbPath } from './paths';
 import {
   Bytes,
@@ -913,7 +912,6 @@ export class AccountStore implements Store {
       return StoreResult.ok();
     });
 
-    if (result.ok) removeAccountFromGroups(cred.uid);
     return result;
   }
 
