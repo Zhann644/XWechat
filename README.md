@@ -281,10 +281,11 @@ npm run test:unit  # 只跑 tests/unit，直接对源码
 npm run test:e2e   # 先 npm run build，再真起 dist/kernel.js 与 dist/gateway.js
 ```
 
-当前覆盖：49 个单测（账号 12、GroupStore 7、其余为内核 / 路径 / store-utils 等）
-和 5 个端到端（gateway 2、kernel 1、CLI 2）。
+当前覆盖：50 个单测（账号 13、GroupStore 7、其余为内核 / 路径 / store-utils 等）
+和 6 个端到端（gateway 3、kernel 1、CLI 2）。
 端到端覆盖：游客 token → register 生成 uid → continue → login → 游客公开字段 →
-gateway 免 credential 调用 → 游客断连自动 logout → CLI 注册 / 登录 / 改昵称 / 改密码 →
+gateway 免 credential 调用 → 游客断连自动 logout → `/account/verify` 身份校验 →
+uid=0 客户端禁用 → CLI 注册 / 登录 / 改昵称 / 改密码 →
 token 文件自动 continue → CLI 建群 / 改名 / 发消息 / 分页 / 解散。
 
 ## 环境变量

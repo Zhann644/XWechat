@@ -74,7 +74,14 @@ const GUEST_TTL = 10 * 60 * 1000;
 const SESSION_TTL = 30 * 24 * 60 * 60 * 1000;
 const KEY_LENGTH = 64;
 const SCRYPT_OPTIONS: ScryptOptions = { N: 16384, r: 8, p: 1 };
-const RESERVED = new Set(['token', 'register', 'login', 'continue', 'logout']);
+const RESERVED = new Set([
+  'token',
+  'register',
+  'login',
+  'continue',
+  'logout',
+  'verify',
+]);
 /** 账号字段名也不能当 uxid，避免和虚拟节点混淆。 */
 const ACCOUNT_FIELDS = new Set(['uxid', 'nickname', 'email', 'password']);
 const UXID_MIN = 11; // 必须大于 10 个字符
@@ -376,6 +383,26 @@ export class AccountStore implements Store {
     return findEntry(this.load(), hashToken(cred.token));
   }
 
+  /**
+   * /account/verify 的 payload：`{ uid, token }`。
+   * 只验证身份是否存在且未过期；身份无效统一返回 invalid argument。
+   */
+  private verifyPayload(data: Bytes): StoreResult<void> {
+    const payload = Bytes2JSON<Record<string, unknown>>(data);
+    if (payload === undefined) return StoreResult.error('invalid argument');
+
+    const uid = payload['uid'];
+    const token = payload['token'];
+    if (typeof uid !== 'string' || typeof token !== 'string')
+      return StoreResult.error('invalid argument');
+    if (uid === '0') return StoreResult.error('invalid argument');
+
+    const entry = this.identityOf(Credential.create(uid, token));
+    return entry === undefined
+      ? StoreResult.error('invalid argument')
+      : StoreResult.ok();
+  }
+
   // ----- 密码
 
   private async derivePassword(
@@ -583,6 +610,13 @@ export class AccountStore implements Store {
       return this.newHandle('f', path, options, cred);
     }
 
+    if (key === 'verify') {
+      // 只给 gateway 内部使用；gateway 会禁止客户端拿 uid=0 连接。
+      if (cred.uid !== '0' || options.read || !options.write)
+        return StoreResult.error('permission denied');
+      return this.newHandle('f', path, options, cred);
+    }
+
     if (key === 'register') {
       if (options.read || !options.write || cred.uid !== '')
         return StoreResult.error('permission denied');
@@ -698,7 +732,13 @@ export class AccountStore implements Store {
       return StoreResult.ok(Bytes.slice(session.value, options));
     }
 
-    if (key === 'register' || key === 'login' || key === 'logout')
+    if (
+      key === 'token' ||
+      key === 'register' ||
+      key === 'login' ||
+      key === 'logout' ||
+      key === 'verify'
+    )
       return StoreResult.error('permission denied');
 
     if (key === '') return StoreResult.error('is a directory');
@@ -753,6 +793,8 @@ export class AccountStore implements Store {
         ? this.registerWith(handle.credential, password, uxid ?? '')
         : this.loginWith(handle.credential, password);
     }
+
+    if (key === 'verify') return this.verifyPayload(data);
 
     if (key === 'logout') return this.doLogout(handle.credential);
 

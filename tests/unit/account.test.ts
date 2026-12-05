@@ -200,6 +200,70 @@ async function readField(
   return Bytes.to(read.value);
 }
 
+async function verify(
+  store: AccountStore,
+  uid: string,
+  token: string,
+): Promise<{ ok: boolean; error?: string }> {
+  const opened = await store.open(
+    Credential.create('0'),
+    StorePath.of(at('/verify')),
+    StoreOptions.write,
+  );
+  if (!opened.ok) return { ok: false, error: opened.error };
+
+  const written = await store.write(
+    opened.value,
+    JSON2Bytes({ uid, token }),
+    WriteOptions.overwrite,
+  );
+  await store.close(opened.value);
+  return written.ok ? { ok: true } : { ok: false, error: written.error };
+}
+
+test('/verify：只接受 uid=0 调用，合法身份返回 ok，非法身份返回 invalid argument', async () => {
+  const { store } = setup();
+  const guest = await guestToken(store);
+  assert.equal((await verify(store, '', guest)).ok, true);
+
+  const account = await register(store, 'secret');
+  assert.ok(account);
+  if (!account) return;
+  assert.equal((await verify(store, account.uid, account.token)).ok, true);
+
+  const wrongToken = await verify(store, account.uid, guest);
+  assert.equal(wrongToken.ok, false);
+  assert.equal(wrongToken.error, 'invalid argument');
+
+  const wrongUid = await verify(store, 'not-this-user', guest);
+  assert.equal(wrongUid.ok, false);
+  assert.equal(wrongUid.error, 'invalid argument');
+
+  const zeroPayload = await verify(store, '0', guest);
+  assert.equal(zeroPayload.ok, false);
+  assert.equal(zeroPayload.error, 'invalid argument');
+
+  const notGateway = await store.open(
+    Credential.create(account.uid, account.token),
+    StorePath.of(at('/verify')),
+    StoreOptions.write,
+  );
+  assert.equal(notGateway.ok, false);
+  if (!notGateway.ok) assert.equal(notGateway.error, 'permission denied');
+
+  const opened = await store.open(
+    Credential.create('0'),
+    StorePath.of(at('/verify')),
+    StoreOptions.write,
+  );
+  assert.ok(opened.ok);
+  if (!opened.ok) return;
+  const read = await store.read(opened.value, ReadOptions.all);
+  assert.equal(read.ok, false);
+  if (!read.ok) assert.equal(read.error, 'permission denied');
+  await store.close(opened.value);
+});
+
 test('mkdir 已禁用', async () => {
   const { store } = setup();
   const result = await store.mkdir(

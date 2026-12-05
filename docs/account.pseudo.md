@@ -57,7 +57,7 @@ Token = str
 Fd = { path: str[], cred: Credential, options: Options, pending: any }
 Options = { read: bool, write: bool }
 Stat = { type: "d" | "f", size: int }
-AuthName = "token" | "register" | "login" | "continue" | "logout"
+AuthName = "token" | "register" | "login" | "continue" | "logout" | "verify"
 ```
 
 ## 3. 常量
@@ -65,7 +65,7 @@ AuthName = "token" | "register" | "login" | "continue" | "logout"
 ```text
 GUEST_TTL   = 10 * 60 * 1000          # 游客 session 的兜底过期时间
 SESSION_TTL = 30 * 24 * 60 * 60 * 1000
-RESERVED    = { "token", "register", "login", "continue", "logout" }
+RESERVED    = { "token", "register", "login", "continue", "logout", "verify" }
 ACCOUNT_FIELDS = { "uxid", "nickname", "email", "password" }
 UXID_MIN    = 11                       # 必须大于 10 个字符
 ```
@@ -196,6 +196,22 @@ fn identityOf(cred: Credential) -> AccountEntry | none:
 # register 会额外要求 cred.uid == ""；login 则要求 cred.uid 是目标账号。
 fn guestSession(cred: Credential) -> Session | none:
     return findSession(load().empty, sha256(cred.token))
+
+# /account/verify：只给 gateway 内部 uid=0 调用。
+# payload = { uid, token }；身份无效统一 invalid argument。
+fn verifyPayload(data: bytes) -> Result:
+    payload = json.parse(data)
+    if payload == none:
+        return error("invalid argument")
+    uid = payload.uid
+    token = payload.token
+    if typeof(uid) != "string" or typeof(token) != "string":
+        return error("invalid argument")
+    if uid == "0":
+        return error("invalid argument")
+    if identityOf(Credential(uid, token)) == none:
+        return error("invalid argument")
+    return ok()
 ```
 
 ## 6. 认证操作

@@ -409,3 +409,87 @@ test(
     assert.equal(opened.error, 'permission denied');
   },
 );
+
+test(
+  'gateway：/account/verify 校验身份并禁止客户端使用 uid=0',
+  { timeout: 60000 },
+  async (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xwechat-gateway-'));
+    const socketPath = path.join(dir, 'kernel.sock');
+    const dbPath = path.join(dir, 'accounts.db');
+
+    const kernel = await startKernel(repoRoot, socketPath, dbPath);
+    const gateway = await startGateway(socketPath);
+    const sockets: FrameSocket[] = [];
+
+    t.after(() => {
+      for (const socket of sockets) socket.close();
+      gateway.stop();
+      kernel.stop();
+      fs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    const socket = await FrameSocket.connectTcp(gateway.port);
+    sockets.push(socket);
+    const token = await guestToken(socket);
+
+    const invalid = await call(
+      socket,
+      'invalid-open',
+      {
+        name: 'open',
+        args: [target('/account'), { read: true, write: false }],
+      },
+      { uid: '', token: 'not-a-token' },
+    );
+    assert.equal(invalid.ok, false);
+    assert.equal(invalid.error, 'permission denied');
+
+    const uidZero = await call(
+      socket,
+      'zero-open',
+      {
+        name: 'open',
+        args: [target('/account'), { read: true, write: false }],
+      },
+      { uid: '0', token: '' },
+    );
+    assert.equal(uidZero.ok, false);
+    assert.equal(uidZero.error, 'invalid argument');
+
+    const verifyPath = await call(
+      socket,
+      'verify-open',
+      {
+        name: 'open',
+        args: [target('/account/verify'), { read: false, write: true }],
+      },
+      { uid: '', token },
+    );
+    assert.equal(verifyPath.ok, false);
+    assert.equal(verifyPath.error, 'invalid argument');
+
+    const zeroPath = await call(
+      socket,
+      'zero-path',
+      {
+        name: 'open',
+        args: [target('/account/0'), { read: true, write: false }],
+      },
+      { uid: '', token },
+    );
+    assert.equal(zeroPath.ok, false);
+    assert.equal(zeroPath.error, 'invalid argument');
+
+    const guestRoot = await call(
+      socket,
+      'guest-root',
+      {
+        name: 'open',
+        args: [target('/account'), { read: true, write: false }],
+      },
+      { uid: '', token },
+    );
+    assert.equal(guestRoot.ok, true);
+  },
+);

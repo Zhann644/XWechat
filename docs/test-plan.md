@@ -53,6 +53,7 @@ fd 动作本身不带 Credential，所以 `read/write/readdir/close` 每个节�
 /account/login
 /account/continue
 /account/logout
+/account/verify
 /account/<uid>
 /account/<uid>/uxid
 /account/<uid>/nickname
@@ -301,6 +302,7 @@ Manifest 可以手写，也可以从节点表生成；手写更可控。
 ### L3 Gateway
 
 - 游客 token / continue / logout；
+- `/account/verify` 校验、uid=0 客户端禁用；
 - group 请求的 Credential；
 - malformed frame / 无效 credential；
 - 游客断连自动 logout。

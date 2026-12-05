@@ -4,11 +4,13 @@ import type {
   KernelClient,
   StoreCallRequest,
   StoreCallResult,
+  StoreError,
   StoreFd,
 } from '@kernel';
 import {
   Bytes,
   Credential as credentialOf,
+  JSON2Bytes,
   Path,
   StoreOptions,
   StorePath,
@@ -30,6 +32,15 @@ import { withCredential } from './request';
 
 const ANONYMOUS = credentialOf.create('');
 const LOGOUT = StorePath.of(Path.from('/account/logout') ?? Path.root);
+const VERIFY = StorePath.of(Path.from('/account/verify') ?? Path.root);
+const GATEWAY_IDENTITY = credentialOf.create('0', '');
+const GATEWAY_UID = '0';
+const AUTH_PATHS = [
+  '/account/token',
+  '/account/register',
+  '/account/login',
+  '/account/continue',
+];
 
 export async function serveConnection(
   socket: Socket,
@@ -57,6 +68,29 @@ export async function serveConnection(
       }
 
       const credential = frame.credential ?? identity ?? ANONYMOUS;
+
+      // uid=0 是 gateway 内部身份，客户端不能以任何形式使用。
+      if (credential.uid === GATEWAY_UID) {
+        sendCallError(socket, frame.id, 'invalid argument');
+        continue;
+      }
+
+      // /account/verify 和 /account/0 只给 gateway 内部使用。
+      if (isForbiddenRequest(frame.request)) {
+        sendCallError(socket, frame.id, 'invalid argument');
+        continue;
+      }
+
+      // token/register/login/continue 本身用于建立身份，跳过校验；
+      // 其余带路径的操作，先让 AccountStore 核验客户端身份。
+      if (needsVerification(frame.request)) {
+        const verified = await verifyCredential(client, credential);
+        if (!verified) {
+          sendCallError(socket, frame.id, 'permission denied');
+          continue;
+        }
+      }
+
       const result = await client.invoke(
         withCredential(frame.request, credential),
       );
@@ -111,6 +145,102 @@ export async function serveConnection(
     }
     socket.end();
   }
+}
+
+function sendCallError(socket: Socket, id: string, error: StoreError): void {
+  send(socket, {
+    kind: 'return',
+    id,
+    result: { ok: true, value: { ok: false, error } },
+  });
+}
+
+/** uid=0 和 /account/verify 只给 gateway 内部使用。 */
+function isForbiddenRequest(request: ClientCallRequest): boolean {
+  return requestPaths(request).some((path) => {
+    if (path === '/account/verify' || path.startsWith('/account/verify/'))
+      return true;
+    if (path === '/account/0' || path.startsWith('/account/0/')) return true;
+    return false;
+  });
+}
+
+/**
+ * token/register/login/continue 用来建立身份，不校验；
+ * 其余带路径的操作先走 /account/verify。fd 动作已经在 open 时校验过。
+ */
+function needsVerification(request: ClientCallRequest): boolean {
+  if (
+    request.name === 'read' ||
+    request.name === 'write' ||
+    request.name === 'readdir' ||
+    request.name === 'close'
+  )
+    return false;
+
+  const paths = requestPaths(request);
+  if (paths.length === 0) return false;
+  return paths.some((path) => !isAuthPath(path));
+}
+
+function isAuthPath(path: string): boolean {
+  for (const base of AUTH_PATHS) {
+    if (path === base || path.startsWith(`${base}/`)) return true;
+  }
+  return false;
+}
+
+function requestPaths(request: ClientCallRequest): string[] {
+  switch (request.name) {
+    case 'open':
+    case 'getattr':
+    case 'unlink':
+    case 'rmdir':
+    case 'mkdir':
+      return pathOf(request.args[0]);
+    case 'rename':
+      return [...pathOf(request.args[0]), ...pathOf(request.args[1])];
+    default:
+      return [];
+  }
+}
+
+function pathOf(value: unknown): string[] {
+  if (!value || typeof value !== 'object') return [];
+  const absolute = (value as { readonly absolute?: unknown }).absolute;
+  if (!absolute) return [];
+  return [String(absolute)];
+}
+
+/** gateway 用 uid=0 调 /account/verify，payload 是客户端身份。 */
+async function verifyCredential(
+  client: KernelClient,
+  credential: Credential,
+): Promise<boolean> {
+  if (credential.uid === GATEWAY_UID) return false;
+
+  const open = await client.invoke(
+    withCredential(
+      {
+        name: 'open',
+        args: [VERIFY, StoreOptions.write],
+      },
+      GATEWAY_IDENTITY,
+    ),
+  );
+  const fd = openedFd(open);
+  if (fd === undefined) return false;
+
+  const write = await client.invoke({
+    name: 'write',
+    args: [
+      fd,
+      JSON2Bytes({ uid: credential.uid, token: credential.token }),
+      WriteOptions.overwrite,
+    ],
+  });
+  await client.invoke({ name: 'close', args: [fd] });
+  return succeeded(write);
 }
 
 type FdSets = {
