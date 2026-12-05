@@ -549,6 +549,8 @@ export class GroupStore implements Store {
       return StoreResult.ok(Bytes.slice(JSON2Bytes({ gid }), options));
     }
 
+    if (key === 'discover') return StoreResult.error('is a directory');
+
     if (key === '') return StoreResult.error('is a directory');
 
     const gid = relative.at(0);
@@ -573,6 +575,12 @@ export class GroupStore implements Store {
       return StoreResult.ok(
         Bytes.slice(JSON2Bytes(this.settingsView(group)), options),
       );
+    }
+
+    if (field === 'members') {
+      if (!this.memberVisible(group, role))
+        return StoreResult.error('permission denied');
+      return StoreResult.error('is a directory');
     }
 
     if (field.startsWith('members/')) {
@@ -642,6 +650,11 @@ export class GroupStore implements Store {
           options,
         ),
       );
+    }
+
+    if (field === 'applications') {
+      if (!this.canManage(role)) return StoreResult.error('permission denied');
+      return StoreResult.error('is a directory');
     }
 
     if (field.startsWith('applications/')) {

@@ -276,17 +276,22 @@ gateway 只有一种帧：
 ## 测试
 
 ```sh
-npm test           # 单测 + 端到端
-npm run test:unit  # 只跑 tests/unit，直接对源码
-npm run test:e2e   # 先 npm run build，再真起 dist/kernel.js 与 dist/gateway.js
+npm test            # build + 跑 tests/matrix 下的全部测试
+npm run test:matrix # 同上
+npm run test:probe  # 生成 tests/matrix/.generated/（已 gitignore）的 probe 报告
 ```
 
-当前覆盖：50 个单测（账号 13、GroupStore 7、其余为内核 / 路径 / store-utils 等）
-和 6 个端到端（gateway 3、kernel 1、CLI 2）。
-端到端覆盖：游客 token → register 生成 uid → continue → login → 游客公开字段 →
-gateway 免 credential 调用 → 游客断连自动 logout → `/account/verify` 身份校验 →
-uid=0 客户端禁用 → CLI 注册 / 登录 / 改昵称 / 改密码 →
-token 文件自动 continue → CLI 建群 / 改名 / 发消息 / 分页 / 解散。
+L1 矩阵覆盖 AccountStore / GroupStore 的每个 path × 全部 10 个 action：
+
+```text
+open / read / write / readdir / getattr / unlink / rmdir / rename / mkdir / close
+```
+
+当前矩阵：Account 840 个 cell，Group 3180 个 cell，全部由 `cases.ts` 在运行时生成；
+probe 报告只写 `tests/matrix/.generated/`，不进 git。
+
+`tests/matrix/matrix.test.ts` 校验权限不变量，`completeness.test.ts` 检查每个 path
+不漏 action，`gateway.test.ts` 验证 gateway 的 `/account/verify`、uid=0 拦截和群路径。
 
 ## 环境变量
 
@@ -308,7 +313,7 @@ token 文件自动 continue → CLI 建群 / 改名 / 发消息 / 分页 / 解�
 | `build:kernel` / `build:gateway` / `build:client` / `build:stores` | 单入口构建                                                                     |
 | `typecheck`                                                        | `tsc --noEmit`（含 `tests/`）                                                  |
 | `lint`                                                             | `eslint src tests`                                                             |
-| `test` / `test:unit` / `test:e2e`                                  | 见上                                                                           |
+| `test` / `test:matrix` / `test:probe`                              | 见上                                                                           |
 | `format`                                                           | prettier                                                                       |
 | `start:kernel` / `start:gateway` / `start:client`                  | 运行对应入口                                                                   |
 

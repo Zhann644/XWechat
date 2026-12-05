@@ -203,17 +203,15 @@ type Case = {
   bytes?: Bytes;
   to?: string;
   fdMode?: FdMode;
-  expect:
-    | { kind: 'ok'; verify?: (snapshot: Snapshot) => void }
-    | { kind: 'error'; error: StoreError };
 };
 ```
 
-- **不允许用 `n/a` 跳过动作**；“这个动作不被允许”本身就是 expected error；
-- 每个节点必须有 10 个 action 的 case；目录的 read、文件的 readdir、目录的 write 都要显式断言；
+- 每条 case 只描述“做什么”；实际结果用于 probe 审计和运行时权限不变量检查；
+- 生成的 case/report 不进 git，只保留生成脚本；
+- 每个节点必须有 10 个 action 的 case；目录的 read、文件的 readdir、目录的 write 都要显式跑到；
 - fd 动作按 `fdMode` 覆盖有效 fd、非法 fd、关闭后 fd；
-- 允许的 case 可以带 `verify` 检查副作用；
-- 拒绝的 case 默认检查“状态快照不变”。
+- fd 动作先尝试该 action 需要的 open；失败时再尝试另一种 open，保证拿到一个 handle 去验证“动作本身”的拒绝；
+- 不允许用 `n/a` 跳过动作。
 
 ## 5. Driver
 
@@ -247,8 +245,8 @@ type Case = {
 tests/matrix/probe.ts
   ├─ 生成所有 node × action × actor × openOptions × fdMode 组合
   ├─ 每个组合在独立 fixture 上执行
-  ├─ 输出 tests/matrix/reports/actual.json
-  └─ 输出 tests/matrix/reports/action-matrix.md
+  ├─ 输出 tests/matrix/.generated/account.json
+  └─ 输出 tests/matrix/.generated/group.json
 ```
 
 报告列：
@@ -258,12 +256,14 @@ tests/matrix/probe.ts
 
 流程：
 
-1. 先跑 probe，人工 review 实际行为；
-2. 把确认过的行为写进 `tests/matrix/*.cases.ts`；
-3. probe 只作为生成/审计工具，不作为最终断言；
-4. 矩阵 completeness test 保证每个 cell 都有 expected，不允许 `n/a` 跳过。
+1. 先跑 probe，人工 review 报告；
+2. 报告写到 `tests/matrix/.generated/`，该目录 gitignore；
+3. 测试运行时重新生成矩阵，断言权限不变量和关键允许/拒绝行为；
+4. 不把大报告作为 golden 文件提交；
+5. completeness test 保证每个 path/action 都有 case，不允许缺项。
 
-不要把 expected 从实现里推导出来，否则测试会跟着 bug 走。
+snapshot 不再是测试基线；测试断言的是权限规则、目录/文件语义和关键安全不变量。
+报告只用于人工审计和排查。
 
 ## 7. 完整性 gate
 
@@ -274,10 +274,10 @@ tests/matrix/probe.ts
 - `open` 覆盖 actor × 3 种 options；
 - `getattr/unlink/rmdir/rename/mkdir` 覆盖 actor；
 - `read/write/readdir/close` 覆盖 `fdMode`；
-- 每个 cell 必须在 cases 里出现且只能出现一次；
-- 缺 cell、重复 cell、没有 expected 都失败；
-- 不允许用 `n/a` 绕过“动作不被允许”；不被允许就是 expected error；
-- 统计每类 action 的 allowed/denied 数量，输出报告。
+- 每个 case id 必须唯一；
+- 每个 path 的 10 个 action 都有 case；
+- 缺 cell、重复 cell 都失败；
+- 统计每类 action 的 allowed/denied 数量，输出到 probe 报告（不进 git）。
 
 Manifest 可以手写，也可以从节点表生成；手写更可控。
 
@@ -399,7 +399,7 @@ kernel 从不直接对外，gateway 是唯一外部入口。因此身份校验�
 3. Account manifest + cases；
 4. Group manifest + cases；
 5. completeness gate；
-6. probe 报告到 `tests/matrix/reports/`；
+6. probe 报告到 `tests/matrix/.generated/`（gitignore）；
 7. L2/L3 代表用例；
 8. CLI 改成 subcommand + `--json`，再做命令矩阵；
 9. 特殊不变量。
@@ -407,7 +407,7 @@ kernel 从不直接对外，gateway 是唯一外部入口。因此身份校验�
 ## 12. 已确定的决策
 
 1. CLI 加 `--json`，并改成 subcommand 形式；
-2. probe 报告放在 `tests/matrix/reports/`；
+2. probe 报告放在 `tests/matrix/.generated/`，不进 git；
 3. 矩阵覆盖每个 path，每个 path 都要有全部 10 个 action；
 4. 身份校验只在 gateway + AccountStore 做；GroupStore 信任内部 `Credential.uid`，不重复校验；
 5. L1 全矩阵运行时间控制在 30 秒内。
