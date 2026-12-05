@@ -40,7 +40,7 @@ const GROUP_ID_COMMANDS = new Set([
   'gsettings',
   'gmembers',
   'gmember',
-  'gadd',
+  'grole',
   'gremove',
   'gowner',
   'gsend',
@@ -435,20 +435,20 @@ class App {
         '  gget <gid> <name|gxid|owner|settings>',
         '  gname <gid> <name>              改群名',
         '  ggxid <gid> <gxid>              设置群辨识 id',
-        '  gsettings <gid> <json>          改 visibility/join',
+        '  gsettings <gid> <json>          改 visibility/角色表',
         '  gmembers <gid>                  成员列表',
         '  gmember <gid> <uid>             查成员角色',
-        '  gadd <gid> <uid> [admin|member] 加成员',
+        '  grole <gid> <uid> <role>        改已有成员角色',
         '  gremove <gid> <uid>             移除成员',
         '  gowner <gid> <uid>              转让群主',
         '  gsend <gid> <body>              发消息',
         '  gmsgs <gid> [offset] [limit]    消息 mid 分页',
         '  gmsg <gid> <mid>                读消息',
-        '  ginvite <gid> [admin|member]    创建单次邀请码',
+        '  ginvite <gid>                   创建单次邀请码',
         '  ginvs <gid>                     邀请码列表',
         '  ginv <gid> <code>               邀请码详情',
         '  grevoke <gid> <code>            撤销邀请码',
-        '  gjoin <gid> [code]              加入群',
+        '  gjoin <gid> <code>              兑换邀请码加入',
         '  gapply <gid>                    申请加入',
         '  gapps <gid>                     申请列表',
         '  gapp <gid> <uid>                申请状态',
@@ -537,8 +537,8 @@ class App {
       case 'gmember':
         await this.gmember(parts[1], parts[2]);
         return true;
-      case 'gadd':
-        await this.gadd(parts[1], parts[2], parts[3]);
+      case 'grole':
+        await this.grole(parts[1], parts[2], parts[3]);
         return true;
       case 'gremove':
         await this.gremove(parts[1], parts[2]);
@@ -556,7 +556,7 @@ class App {
         await this.gmsg(parts[1], parts[2]);
         return true;
       case 'ginvite':
-        await this.ginvite(parts[1], parts[2]);
+        await this.ginvite(parts[1]);
         return true;
       case 'ginvs':
         await this.ginvites(parts[1]);
@@ -1047,18 +1047,13 @@ class App {
     process.stdout.write(`role=${role.value}\n`);
   }
 
-  private async gadd(
+  private async grole(
     gid: string | undefined,
     uid: string | undefined,
     role: string | undefined,
   ): Promise<void> {
-    if (gid === undefined || uid === undefined) {
-      this.error('usage: gadd <gid> <uid> [admin|member]');
-      return;
-    }
-    const memberRole = role ?? 'member';
-    if (memberRole !== 'admin' && memberRole !== 'member') {
-      this.error('role must be admin or member');
+    if (gid === undefined || uid === undefined || role === undefined) {
+      this.error('usage: grole <gid> <uid> <role>');
       return;
     }
     const session = this.requireSession();
@@ -1067,10 +1062,10 @@ class App {
     const written = await this.writeJsonPath(
       `/group/${gid}/members/${uid}`,
       session,
-      { role: memberRole },
+      { role },
     );
     if (!written.ok) return this.report(written);
-    process.stdout.write('member updated\n');
+    process.stdout.write('member role updated\n');
   }
 
   private async gremove(
@@ -1182,17 +1177,9 @@ class App {
     process.stdout.write(`${text.value}\n`);
   }
 
-  private async ginvite(
-    gid: string | undefined,
-    role: string | undefined,
-  ): Promise<void> {
+  private async ginvite(gid: string | undefined): Promise<void> {
     if (gid === undefined) {
-      this.error('usage: ginvite <gid> [admin|member]');
-      return;
-    }
-    const inviteRole = role ?? 'member';
-    if (inviteRole !== 'admin' && inviteRole !== 'member') {
-      this.error('role must be admin or member');
+      this.error('usage: ginvite <gid>');
       return;
     }
     const session = this.requireSession();
@@ -1201,7 +1188,7 @@ class App {
     const created = await this.writeAndReadJson<{ code: string }>(
       `/group/${gid}/invites`,
       session,
-      { role: inviteRole },
+      {},
     );
     if (!created.ok) return this.report(created);
     process.stdout.write(`invite code=${created.value.code}\n`);
@@ -1238,7 +1225,7 @@ class App {
     );
     if (!info.ok) return this.report(info);
     process.stdout.write(
-      `invite role=${String(info.value['role'])} createdBy=${String(info.value['createdBy'])}\n`,
+      `invite createdBy=${String(info.value['createdBy'])}\n`,
     );
   }
 
@@ -1265,17 +1252,21 @@ class App {
     gid: string | undefined,
     code: string | undefined,
   ): Promise<void> {
-    if (gid === undefined) return this.error('usage: gjoin <gid> [code]');
+    if (gid === undefined || code === undefined)
+      return this.error('usage: gjoin <gid> <code>');
     const session = this.requireSession();
     if (session === undefined) return;
 
-    const payload = code === undefined ? {} : { code };
-    const written = await this.writeJsonPath(
-      `/group/${gid}/join`,
+    const fd = await this.client.open(
+      `/group/${gid}/invites/${code}`,
+      { read: false, write: true },
       session,
-      payload,
     );
+    if (!fd.ok) return this.report(fd);
+    const written = await this.client.write(fd.value, bytesOf(''));
+    const closed = await this.client.closeFd(fd.value);
     if (!written.ok) return this.report(written);
+    if (!closed.ok) return this.report(closed);
     process.stdout.write('joined\n');
   }
 
@@ -1285,7 +1276,7 @@ class App {
     if (session === undefined) return;
 
     const written = await this.writeJsonPath(
-      `/group/${gid}/apply`,
+      `/group/${gid}/applications/${session.uid}`,
       session,
       {},
     );
@@ -1357,12 +1348,11 @@ class App {
     const session = this.requireSession();
     if (session === undefined) return;
 
-    const written = await this.writeJsonPath(
-      `/group/${gid}/leave`,
+    const removed = await this.client.unlink(
+      `/group/${gid}/members/${session.uid}`,
       session,
-      {},
     );
-    if (!written.ok) return this.report(written);
+    if (!removed.ok) return this.report(removed);
     process.stdout.write('left\n');
   }
 
