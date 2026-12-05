@@ -307,7 +307,7 @@ write /group/<gid>/applications/<uid> { status: "approved" | "rejected" }
 - 解散群：先删 index 行/成员/settings，再 best-effort 删消息文件；
 - 消息文件可能留下 orphan，后续可扫描修复；
 - 账号删除：清理 index 里的 members/applications，**保留 groups 和消息**；群主删除后群主字段保留，后续可做转移/清理。
-- GroupStore 只从 `Credential.uid` 取 owner/member，不自己校验账号 token；需要由 gateway/上层保证 cred 的有效性。
+- kernel 不直接对外，gateway 是唯一入口；gateway 在访问群节点前用 `/account/verify` 校验账号 token。GroupStore 只从 `Credential.uid` 取 owner/member，不重复实现 token 校验。
 - index 的 `groups.path` 和实际 hash 目录不一致时以 hash 计算为准，index 只做校验。
 
 ## 9. 实现选择

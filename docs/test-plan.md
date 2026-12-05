@@ -360,36 +360,20 @@ group delete <gid>
 - L4 对每个 subcommand 至少测：成功、未登录/无权限、参数错误；
 - 测试不再用 `output.includes(...)`，直接解析 JSON。
 
-## 9. 账号校验
+## 9. 信任边界
 
-现状问题：`GroupStore` 的 owner/member 直接来自 `Credential.uid`，不校验账号 token。任何客户端只要填一个 uid 就能冒充群主/成员。
+kernel 从不直接对外，gateway 是唯一外部入口。因此身份校验只做一次，不把逻辑复制进每个 store：
 
-要求：
+- AccountStore 负责 token/session：`token`、`register`、`login`、`continue`，以及只给 gateway 用的 `/account/verify`；
+- gateway 在访问其余节点前调用 `/account/verify`，失败就不转发；
+- GroupStore 只信任 gateway 填进来的 `Credential.uid`，不再校验 token；
+- kernel 直连、store 单测属于内部可信调用，不重复模拟“无效 token”。
 
-- 所有群动作先校验账号 session；无效/过期/已删除账号拒绝；
-- 校验通过后，使用 **token 解析出的 uid**，不再使用客户端填的 `cred.uid`；
-- 不能把校验逻辑复制到 GroupStore；也不能靠 gateway 单独校验，因为 kernel 直连也要安全。
+测试分层也按这个边界：
 
-推荐方案：
-
-```ts
-interface CredentialVerifier {
-  verify(credential: Credential): StoreResult<{ uid: string }>;
-}
-```
-
-- `AccountStore` 实现 `verify`：查 token hash、uid、过期时间；
-- `Kernel` 持有 verifier，`AccountStore` 挂载时注册；
-- `GroupStore` 在每个 `open`/`getattr`/`unlink`/`rmdir`/`rename`/`mkdir` 前调用 verifier；
-- 群动作里的 uid 一律用 verifier 返回的 uid；
-- verifier 不存在时 GroupStore 一律拒绝，避免静默降级。
-
-备选：
-
-- GroupStore 只读打开 AccountStore 的 DB：实现简单，但把账号 schema 耦合进群 store；
-- Gateway 先 continue 再转发：只保护 gateway，保护不了 kernel 直连和 CLI 直连。
-
-测试矩阵中，`deleted account` / `invalid token` / `expired token` 这几个 actor 依赖 verifier；在 verifier 落地前先标为待实现，不伪造通过。
+- L1 GroupStore 矩阵只测角色/成员/visibility，`actor` 表示群内身份，不测 token 有效性；
+- L3 gateway 矩阵测 `invalid token` / `expired token` / `deleted account` / `uid=0`，这些在进 store 前就应该被拒；
+- 不在 GroupStore 里造一套重复的 `CredentialVerifier`，也不要求 GroupStore 读 AccountStore 的 DB。
 
 ## 10. 特殊不变量
 
@@ -410,7 +394,7 @@ interface CredentialVerifier {
 
 ## 11. 实施顺序
 
-1. `CredentialVerifier` + AccountStore 实现 + GroupStore 接入；
+1. gateway `/account/verify` + 客户端 uid=0 禁用（已实现）；
 2. `tests/matrix/types.ts`、`fixtures.ts`、`driver.ts`；
 3. Account manifest + cases；
 4. Group manifest + cases；
@@ -425,5 +409,5 @@ interface CredentialVerifier {
 1. CLI 加 `--json`，并改成 subcommand 形式；
 2. probe 报告放在 `tests/matrix/reports/`；
 3. 矩阵覆盖每个 path，每个 path 都要有全部 10 个 action；
-4. 账号校验用 kernel 级 `CredentialVerifier`，GroupStore 不信任裸 `cred.uid`；
+4. 身份校验只在 gateway + AccountStore 做；GroupStore 信任内部 `Credential.uid`，不重复校验；
 5. L1 全矩阵运行时间控制在 30 秒内。
