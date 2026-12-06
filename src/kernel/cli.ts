@@ -70,18 +70,18 @@ export function initLogger(
     }
   });
   logger.on('resultBegin', (date) => {
-    if (resultState === 'begin') {
+    if (resultState === 'begin')
       logger.emit('log', 'fatal', 'resultBegin called twice');
-    }
+
     resultBeginDate = date;
     resultState = 'begin';
 
     drawLog(rl, console.info, '');
   });
   logger.on('resultEnd', (date) => {
-    if (resultState === 'end') {
+    if (resultState === 'end')
       logger.emit('log', 'fatal', 'resultEnd called twice');
-    }
+
     const time = date - resultBeginDate;
     resultBeginDate = 0;
     resultState = 'end';

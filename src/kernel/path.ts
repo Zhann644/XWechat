@@ -38,9 +38,9 @@ export class Path {
   /** 由若干原始文本构造，逐段校验后打标。收 string 而不是 Segment，这里是唯一的信任边界。 */
   static of(...segments: string[]): Path | undefined {
     if (segments.length === 0) return Path.root;
-    for (const segment of segments) {
+    for (const segment of segments)
       if (!isValidSegment(segment)) return undefined;
-    }
+
     return new Path(segments.map(Segment.unsafe));
   }
 
@@ -74,10 +74,10 @@ export class Path {
   join(...parts: readonly (string | Path)[]): Path | undefined {
     if (parts.length === 0) return this;
     const merged: string[] = [...this.segments];
-    for (const part of parts) {
+    for (const part of parts)
       if (typeof part === 'string') merged.push(part);
       else merged.push(...part.segments);
-    }
+
     return Path.of(...merged);
   }
 
@@ -97,9 +97,9 @@ export class Path {
 
   startsWith(prefix: Path): boolean {
     if (prefix.length > this.length) return false;
-    for (let i = 0; i < prefix.length; i += 1) {
+    for (let i = 0; i < prefix.length; i += 1)
       if (this.segments[i] !== prefix.segments[i]) return false;
-    }
+
     return true;
   }
 

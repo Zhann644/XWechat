@@ -187,7 +187,7 @@ export class AccountStore implements Store {
     let empty = emptyEntry();
     const accounts: AccountEntry[] = [];
 
-    for (const row of rows) {
+    for (const row of rows)
       try {
         const entry = JSON.parse(String(row['data'] ?? '')) as
           AccountEntry | undefined;
@@ -205,7 +205,6 @@ export class AccountStore implements Store {
       } catch {
         continue;
       }
-    }
 
     return { empty, accounts };
   }
@@ -597,7 +596,7 @@ export class AccountStore implements Store {
         return StoreResult.error('permission denied');
       return this.newHandle('d', storePath, options, cred);
     });
-    for (const field of ['uid', 'token'] as const) {
+    for (const field of ['uid', 'token'] as const)
       r.addRoute(
         'open',
         `continue/${field}`,
@@ -609,7 +608,7 @@ export class AccountStore implements Store {
           return this.newHandle('f', storePath, options, cred);
         },
       );
-    }
+
     r.addRoute('open', 'logout', async (cred, storePath, options) => {
       if (options.read || !options.write)
         return StoreResult.error('permission denied');
@@ -631,7 +630,7 @@ export class AccountStore implements Store {
       if (options.write) return StoreResult.error('is a directory');
       return this.newHandle('d', storePath, options, cred);
     });
-    for (const field of ['nickname'] as const) {
+    for (const field of ['nickname'] as const)
       r.addRoute(
         'open',
         `<uid>/${field}`,
@@ -643,7 +642,7 @@ export class AccountStore implements Store {
           return this.newHandle('f', storePath, options, cred);
         },
       );
-    }
+
     r.addRoute('open', '<uid>/email', async (cred, storePath, options, uid) => {
       if (this.identityOf(cred) === undefined || cred.uid !== uid)
         return StoreResult.error('permission denied');
@@ -683,7 +682,7 @@ export class AccountStore implements Store {
       if (uid === undefined) return StoreResult.error('not found');
       return StoreResult.ok(Bytes.slice(Bytes.from(uid), options));
     });
-    for (const field of ['uid', 'token'] as const) {
+    for (const field of ['uid', 'token'] as const)
       r.addRoute('read', `continue/${field}`, async (fd, options) =>
         this.withHandle(fd, (handle) => {
           const entry = this.continueEntry(handle.credential);
@@ -693,8 +692,8 @@ export class AccountStore implements Store {
           return StoreResult.ok(Bytes.slice(Bytes.from(value), options));
         }),
       );
-    }
-    for (const field of ['nickname', 'email'] as const) {
+
+    for (const field of ['nickname', 'email'] as const)
       r.addRoute('read', `<uid>/${field}`, async (_fd, options, uid) => {
         const account = findAccount(this.load(), uid);
         if (account === undefined) return StoreResult.error('not found');
@@ -702,15 +701,15 @@ export class AccountStore implements Store {
           Bytes.slice(Bytes.from(account.profile[field]), options),
         );
       });
-    }
+
     r.addRoute('read', '<uid>/uxid', async (_fd, options, uid) => {
       if (findAccount(this.load(), uid) === undefined)
         return StoreResult.error('not found');
       return StoreResult.ok(Bytes.slice(Bytes.from(this.uxidOf(uid)), options));
     });
-    for (const on of ['', 'continue', '<uid>'] as const) {
+    for (const on of ['', 'continue', '<uid>'] as const)
       r.addRoute('read', on, async () => StoreResult.error('is a directory'));
-    }
+
     r.addRoute('read', '<uid>/password', async () =>
       StoreResult.error('permission denied'),
     );
@@ -734,7 +733,7 @@ export class AccountStore implements Store {
     r.addRoute('write', 'continue', async (fd) =>
       this.withHandle(fd, (handle) => this.continueRefresh(handle.credential)),
     );
-    for (const field of ['nickname', 'email'] as const) {
+    for (const field of ['nickname', 'email'] as const)
       r.addRoute('write', `<uid>/${field}`, async (fd, data, options, uid) =>
         this.withHandle(fd, (handle) => {
           if (handle.credential.uid !== uid)
@@ -747,7 +746,7 @@ export class AccountStore implements Store {
           );
         }),
       );
-    }
+
     r.addRoute('write', '<uid>/uxid', async (fd, data, _options, uid) =>
       this.withHandle(fd, (handle) => {
         if (handle.credential.uid !== uid)
@@ -797,12 +796,12 @@ export class AccountStore implements Store {
       return this.stat('f', Bytes.from(uid).length);
     });
     r.addRoute('getattr', 'continue', async () => this.stat('d'));
-    for (const field of ['uid', 'token', 'password'] as const) {
+    for (const field of ['uid', 'token', 'password'] as const)
       r.addRoute('getattr', `continue/${field}`, async () => this.stat('f'));
-    }
-    for (const on of ['register', 'login', 'logout', 'verify'] as const) {
+
+    for (const on of ['register', 'login', 'logout', 'verify'] as const)
       r.addRoute('getattr', on, async () => this.stat('f'));
-    }
+
     r.addRoute('getattr', '', async (cred) => {
       if (this.identityOf(cred) === undefined)
         return StoreResult.error('permission denied');
@@ -815,7 +814,7 @@ export class AccountStore implements Store {
         return StoreResult.error('permission denied');
       return this.stat('d');
     });
-    for (const field of ['nickname', 'email'] as const) {
+    for (const field of ['nickname', 'email'] as const)
       r.addRoute('getattr', `<uid>/${field}`, async (cred, _path, uid) => {
         const account = findAccount(this.load(), uid);
         if (account === undefined) return StoreResult.error('not found');
@@ -823,7 +822,7 @@ export class AccountStore implements Store {
           return StoreResult.error('permission denied');
         return this.stat('f', Bytes.from(account.profile[field]).length);
       });
-    }
+
     r.addRoute('getattr', '<uid>/uxid', async (cred, _path, uid) => {
       if (findAccount(this.load(), uid) === undefined)
         return StoreResult.error('not found');

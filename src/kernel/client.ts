@@ -88,9 +88,9 @@ export class KernelClient {
   }
 
   private failAll(): void {
-    for (const [, settle] of this.pending) {
+    for (const [, settle] of this.pending)
       settle(StoreCallResult.error('call failed'));
-    }
+
     this.pending.clear();
   }
 }

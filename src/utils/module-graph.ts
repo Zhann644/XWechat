@@ -28,12 +28,11 @@ export class ModuleGraph {
     for (const candidate of [
       absolute,
       ...extensions.map((ext) => absolute + ext),
-    ]) {
+    ])
       if (fs.existsSync(candidate)) {
         found = candidate;
         break;
       }
-    }
 
     if (found === undefined) return Promise.resolve('module not found');
 
@@ -79,15 +78,14 @@ export class ModuleGraph {
     const external = this.externals.get(specifier);
     if (external !== undefined) return this.synthetic(specifier, external);
 
-    if (specifier.startsWith('file:')) {
+    if (specifier.startsWith('file:'))
       return this.source(url.fileURLToPath(specifier));
-    }
 
     if (specifier.startsWith('.') || path.isAbsolute(specifier)) {
       const from = referencing.identifier;
-      if (typeof from !== 'string' || !path.isAbsolute(from)) {
+      if (typeof from !== 'string' || !path.isAbsolute(from))
         return 'module not found';
-      }
+
       return this.source(path.resolve(path.dirname(from), specifier));
     }
 

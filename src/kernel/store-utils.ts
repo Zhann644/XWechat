@@ -355,30 +355,24 @@ export function toWire(value: unknown): unknown {
   // 原始类型：null / undefined / string / number / boolean / bigint / symbol / function
 
   // eslint-disable-next-line no-restricted-syntax
-  if (value === null || typeof value !== 'object') {
-    return value;
-  }
+  if (value === null || typeof value !== 'object') return value;
 
   // 必须在“普通对象”分支之前，否则 Uint8Array 会被按索引展开
-  if (isUint8Array(value)) {
-    return Bytes.toWire(value);
-  }
+  if (isUint8Array(value)) return Bytes.toWire(value);
+
   // Date 没有自有可枚举键，按普通对象走会变成 {}，所以先转成 ISO 字符串。
-  if (value instanceof Date) {
-    return value.toISOString();
-  }
+  if (value instanceof Date) return value.toISOString();
+
   // Path 要按它的字符串形式出去（带 toJSON 也没用，toWire 在 stringify 之前）。
-  if (value instanceof Path) {
-    return value.toString();
-  }
-  if (Array.isArray(value)) {
-    return value.map(toWire);
-  }
+  if (value instanceof Path) return value.toString();
+
+  if (Array.isArray(value)) return value.map(toWire);
+
   // 普通对象：只保留自有可枚举字符串键
   const out: Record<string, unknown> = {};
-  for (const key of Object.keys(value)) {
+  for (const key of Object.keys(value))
     out[key] = toWire((value as Record<string, unknown>)[key]);
-  }
+
   return out;
 }
 
@@ -407,24 +401,21 @@ function reviveStorePath(value: {
 
 export function fromWire(value: unknown): unknown {
   // eslint-disable-next-line no-restricted-syntax
-  if (value === null || typeof value !== 'object') {
-    return value;
-  }
+  if (value === null || typeof value !== 'object') return value;
+
   // 必须在“普通对象”分支之前识别标记对象
-  if (isWireBytes(value)) {
-    return Bytes.fromWire(value);
-  }
+  if (isWireBytes(value)) return Bytes.fromWire(value);
+
   if (isWireStorePath(value)) {
     const path = reviveStorePath(value);
     if (path !== undefined) return path;
   }
-  if (Array.isArray(value)) {
-    return value.map(fromWire);
-  }
+  if (Array.isArray(value)) return value.map(fromWire);
+
   const out: Record<string, unknown> = {};
-  for (const key of Object.keys(value)) {
+  for (const key of Object.keys(value))
     out[key] = fromWire((value as Record<string, unknown>)[key]);
-  }
+
   return out;
 }
 

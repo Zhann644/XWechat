@@ -138,9 +138,9 @@ function parseRunOptions(argv: readonly string[]): RunOptions {
     }
     if (arg === '--token-file') {
       const next = argv[index + 1];
-      if (next === undefined || next === '') {
+      if (next === undefined || next === '')
         return { help, error: '--token-file needs a path' };
-      }
+
       tokenFile = next;
       index += 1;
       continue;

@@ -24,13 +24,10 @@ function compile(route: StoreRoute): CompiledRoute {
   const params: string[] = [];
   let literals = 0;
 
-  for (const segment of segments) {
-    if (segment.startsWith('<') && segment.endsWith('>')) {
+  for (const segment of segments)
+    if (segment.startsWith('<') && segment.endsWith('>'))
       params.push(segment.slice(1, -1));
-    } else {
-      literals += 1;
-    }
-  }
+    else literals += 1;
 
   return { route, segments, params, literals };
 }

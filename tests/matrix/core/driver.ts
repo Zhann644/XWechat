@@ -40,7 +40,7 @@ async function runCase(
 ): Promise<MatrixResult> {
   const credential = actors[testCase.actor] ?? { uid: '', token: '' };
 
-  if (testCase.action === 'open') {
+  if (testCase.action === 'open')
     return normalize(
       await store.open(
         credential,
@@ -48,7 +48,6 @@ async function runCase(
         testCase.options ?? StoreOptions.read,
       ),
     );
-  }
 
   if (
     testCase.action === 'read' ||
@@ -132,13 +131,13 @@ async function runAccountMatrix(): Promise<Record<string, MatrixResult>> {
     const node = accountNodes(fixture)[nodeIndex];
     if (node === undefined) assert.fail(`missing account node ${nodeIndex}`);
     const cases = buildAccountCases([node], ACCOUNT_ACTORS);
-    for (const testCase of cases) {
+    for (const testCase of cases)
       results[testCase.id] = await runCase(
         fixture.store,
         fixture.actors,
         testCase,
       );
-    }
+
     fixture.dispose();
   }
   return results;
@@ -155,13 +154,13 @@ async function runGroupMatrix(): Promise<Record<string, MatrixResult>> {
     const node = groupNodes(fixture)[nodeIndex];
     if (node === undefined) assert.fail(`missing group node ${nodeIndex}`);
     const cases = buildGroupCases([node], GROUP_ACTORS);
-    for (const testCase of cases) {
+    for (const testCase of cases)
       results[testCase.id] = await runCase(
         fixture.store,
         fixture.actors,
         testCase,
       );
-    }
+
     fixture.dispose();
   }
   return results;

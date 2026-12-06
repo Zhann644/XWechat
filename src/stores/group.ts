@@ -291,16 +291,14 @@ export class GroupStore implements Store {
         ? { ...defaults.roles }
         : defaults.roles;
 
-    if (rawRoles !== undefined && typeof rawRoles === 'object') {
+    if (rawRoles !== undefined && typeof rawRoles === 'object')
       for (const [name, rawRole] of Object.entries(
         rawRoles as Record<string, unknown>,
       )) {
         const parsed = this.parseRole(rawRole);
-        if (parsed !== undefined && this.validRoleName(name)) {
+        if (parsed !== undefined && this.validRoleName(name))
           roles[name] = parsed;
-        }
       }
-    }
 
     // owner 行永远来自预设；预设名字不允许被删除。
     roles[OWNER] = this.role(1000, ALL_PERMISSIONS);
@@ -548,20 +546,20 @@ export class GroupStore implements Store {
   }
 
   private setGxid(gid: string, gxid: string): StoreResult<void> {
-    if (!this.validGxid(gid, gxid)) {
+    if (!this.validGxid(gid, gxid))
       return StoreResult.error('invalid argument');
-    }
+
     return this.runTransaction(() => {
       try {
         this.index
           .prepare('UPDATE groups SET gxid = ? WHERE gid = ?')
           .run(gxid, gid);
         this.index.prepare('DELETE FROM gid_index WHERE gid = ?').run(gid);
-        if (gxid !== '') {
+        if (gxid !== '')
           this.index
             .prepare('INSERT INTO gid_index (gxid, gid) VALUES (?, ?)')
             .run(gxid, gid);
-        }
+
         return StoreResult.ok();
       } catch {
         return StoreResult.error('already exists');
@@ -596,15 +594,15 @@ export class GroupStore implements Store {
     type: StoreType = 'f',
   ): Promise<StoreResult<StoreFd>> {
     if (this.group(gid) === undefined) return StoreResult.error('not found');
-    if (options.write && !this.can(gid, cred.uid, writePermission)) {
+    if (options.write && !this.can(gid, cred.uid, writePermission))
       return StoreResult.error('permission denied');
-    }
-    if (options.read && !this.can(gid, cred.uid, readPermission)) {
+
+    if (options.read && !this.can(gid, cred.uid, readPermission))
       return StoreResult.error('permission denied');
-    }
-    if (!options.read && !options.write) {
+
+    if (!options.read && !options.write)
       return StoreResult.error('permission denied');
-    }
+
     return this.newHandle(type, storePath, options, cred);
   }
 
@@ -729,9 +727,9 @@ export class GroupStore implements Store {
     field: 'sender' | 'createdAt',
   ): StoreResult<StoreStat> {
     if (this.group(gid) === undefined) return StoreResult.error('not found');
-    if (!this.can(gid, cred.uid, 'messages.read')) {
+    if (!this.can(gid, cred.uid, 'messages.read'))
       return StoreResult.error('permission denied');
-    }
+
     const row = this.message(gid, mid);
     if (row === undefined) return StoreResult.error('not found');
     return this.statText(
@@ -746,9 +744,9 @@ export class GroupStore implements Store {
     field: 'createdBy' | 'expiresAt',
   ): StoreResult<StoreStat> {
     if (this.group(gid) === undefined) return StoreResult.error('not found');
-    if (!this.can(gid, cred.uid, 'invites.manage')) {
+    if (!this.can(gid, cred.uid, 'invites.manage'))
       return StoreResult.error('permission denied');
-    }
+
     const row = this.invite(gid, code);
     if (row === undefined) return StoreResult.error('not found');
     return this.statText(
@@ -806,12 +804,12 @@ export class GroupStore implements Store {
       next === OWNER ||
       next === settings.nonMemberRole ||
       settings.roles[next] === undefined
-    ) {
+    )
       return StoreResult.error('invalid argument');
-    }
-    if (!this.canAssignRole(gid, actor, next)) {
+
+    if (!this.canAssignRole(gid, actor, next))
       return StoreResult.error('permission denied');
-    }
+
     settings.memberRole = next;
     return this.runTransaction(() => {
       this.saveSettings(gid, settings);
@@ -834,9 +832,9 @@ export class GroupStore implements Store {
       next === OWNER ||
       next === settings.memberRole ||
       settings.roles[next] === undefined
-    ) {
+    )
       return StoreResult.error('invalid argument');
-    }
+
     const used = this.index
       .prepare('SELECT 1 FROM members WHERE gid = ? AND role = ? LIMIT 1')
       .get(gid, next);
@@ -864,9 +862,9 @@ export class GroupStore implements Store {
       next === OWNER ||
       next === settings.nonMemberRole ||
       settings.roles[next] === undefined
-    ) {
+    )
       return StoreResult.error('invalid argument');
-    }
+
     settings.formerOwnerRole = next;
     return this.runTransaction(() => {
       this.saveSettings(gid, settings);
@@ -895,47 +893,39 @@ export class GroupStore implements Store {
     const group = this.group(gid);
     if (group === undefined) return StoreResult.error('not found');
     if (name === OWNER) return StoreResult.error('permission denied');
-    if (!this.validRoleName(name)) {
-      return StoreResult.error('invalid argument');
-    }
+    if (!this.validRoleName(name)) return StoreResult.error('invalid argument');
 
     const text = Bytes.to(data);
     const rank = Number(text);
-    if (text === '' || !Number.isInteger(rank)) {
+    if (text === '' || !Number.isInteger(rank))
       return StoreResult.error('invalid argument');
-    }
-    if (rank < 0 || rank >= 1000) {
-      return StoreResult.error('invalid argument');
-    }
+
+    if (rank < 0 || rank >= 1000) return StoreResult.error('invalid argument');
 
     const settings = this.settings(gid);
     const existing = settings.roles[name];
     if (actor !== group.owner) {
       if (existing !== undefined) {
-        if (existing.rank >= this.actorRank(gid, actor)) {
+        if (existing.rank >= this.actorRank(gid, actor))
           return StoreResult.error('permission denied');
-        }
+
         if (
           !existing.permissions.every((permission) =>
             this.can(gid, actor, permission),
           )
-        ) {
+        )
           return StoreResult.error('permission denied');
-        }
       }
-      if (rank >= this.actorRank(gid, actor)) {
+      if (rank >= this.actorRank(gid, actor))
         return StoreResult.error('permission denied');
-      }
     }
-    if (this.rankTaken(settings, name, rank)) {
+    if (this.rankTaken(settings, name, rank))
       return StoreResult.error('invalid argument');
-    }
 
-    if (existing === undefined) {
+    if (existing === undefined)
       settings.roles[name] = { rank, permissions: [] };
-    } else {
-      existing.rank = rank;
-    }
+    else existing.rank = rank;
+
     return this.runTransaction(() => {
       this.saveSettings(gid, settings);
       return StoreResult.ok();
@@ -951,31 +941,28 @@ export class GroupStore implements Store {
     const group = this.group(gid);
     if (group === undefined) return StoreResult.error('not found');
     if (name === OWNER) return StoreResult.error('permission denied');
-    if (!this.validRoleName(name)) {
+    if (!this.validRoleName(name)) return StoreResult.error('invalid argument');
+
+    if (!this.isPermission(permission))
       return StoreResult.error('invalid argument');
-    }
-    if (!this.isPermission(permission)) {
-      return StoreResult.error('invalid argument');
-    }
 
     const settings = this.settings(gid);
     const existing = settings.roles[name];
     if (existing === undefined) return StoreResult.error('not found');
     if (actor !== group.owner) {
-      if (existing.rank >= this.actorRank(gid, actor)) {
+      if (existing.rank >= this.actorRank(gid, actor))
         return StoreResult.error('permission denied');
-      }
-      if (!existing.permissions.every((item) => this.can(gid, actor, item))) {
+
+      if (!existing.permissions.every((item) => this.can(gid, actor, item)))
         return StoreResult.error('permission denied');
-      }
-      if (!this.can(gid, actor, permission)) {
+
+      if (!this.can(gid, actor, permission))
         return StoreResult.error('permission denied');
-      }
     }
 
-    if (!existing.permissions.includes(permission)) {
+    if (!existing.permissions.includes(permission))
       existing.permissions.push(permission);
-    }
+
     return this.runTransaction(() => {
       this.saveSettings(gid, settings);
       return StoreResult.ok();
@@ -991,12 +978,10 @@ export class GroupStore implements Store {
     const group = this.group(gid);
     if (group === undefined) return StoreResult.error('not found');
     if (name === OWNER) return StoreResult.error('permission denied');
-    if (!this.validRoleName(name)) {
+    if (!this.validRoleName(name)) return StoreResult.error('invalid argument');
+
+    if (!this.isPermission(permission))
       return StoreResult.error('invalid argument');
-    }
-    if (!this.isPermission(permission)) {
-      return StoreResult.error('invalid argument');
-    }
 
     const settings = this.settings(gid);
     const existing = settings.roles[name];
@@ -1005,12 +990,11 @@ export class GroupStore implements Store {
       (item) => item !== permission,
     );
     if (actor !== group.owner) {
-      if (existing.rank >= this.actorRank(gid, actor)) {
+      if (existing.rank >= this.actorRank(gid, actor))
         return StoreResult.error('permission denied');
-      }
-      if (!remaining.every((item) => this.can(gid, actor, item))) {
+
+      if (!remaining.every((item) => this.can(gid, actor, item)))
         return StoreResult.error('permission denied');
-      }
     }
 
     existing.permissions = remaining;
@@ -1113,22 +1097,21 @@ export class GroupStore implements Store {
     const group = this.group(gid);
     if (group === undefined) return StoreResult.error('not found');
     if (target === group.owner) return StoreResult.error('permission denied');
-    if (this.roleOf(gid, target) === undefined) {
+    if (this.roleOf(gid, target) === undefined)
       return StoreResult.error('not found');
-    }
+
     if (target === actor) return StoreResult.error('permission denied');
 
     const nextRole = Bytes.to(data);
     const settings = this.settings(gid);
-    if (settings.roles[nextRole] === undefined) {
+    if (settings.roles[nextRole] === undefined)
       return StoreResult.error('invalid argument');
-    }
-    if (nextRole === OWNER || nextRole === settings.nonMemberRole) {
+
+    if (nextRole === OWNER || nextRole === settings.nonMemberRole)
       return StoreResult.error('permission denied');
-    }
-    if (!this.canWriteMemberRole(gid, actor, target, nextRole)) {
+
+    if (!this.canWriteMemberRole(gid, actor, target, nextRole))
       return StoreResult.error('permission denied');
-    }
 
     return this.runTransaction(() => {
       this.index
@@ -1145,17 +1128,17 @@ export class GroupStore implements Store {
   ): StoreResult<void> {
     return this.runTransaction(() => {
       // 事务内重新检查，保证一个 invite 只能兑换一次。
-      if (this.roleOf(gid, actor) !== undefined) {
+      if (this.roleOf(gid, actor) !== undefined)
         return StoreResult.error('already exists');
-      }
-      if (this.invite(gid, code) === undefined) {
+
+      if (this.invite(gid, code) === undefined)
         return StoreResult.error('not found');
-      }
+
       const currentSettings = this.settings(gid);
       const roleName = currentSettings.memberRole;
-      if (currentSettings.roles[roleName] === undefined) {
+      if (currentSettings.roles[roleName] === undefined)
         return StoreResult.error('invalid argument');
-      }
+
       this.index
         .prepare('INSERT INTO members (gid, uid, role) VALUES (?, ?, ?)')
         .run(gid, actor, roleName);
@@ -1177,12 +1160,11 @@ export class GroupStore implements Store {
     const status = Bytes.to(data);
 
     if (target === actor) {
-      if (this.roleOf(gid, actor) !== undefined) {
+      if (this.roleOf(gid, actor) !== undefined)
         return StoreResult.error('already exists');
-      }
-      if (status !== 'pending') {
-        return StoreResult.error('invalid argument');
-      }
+
+      if (status !== 'pending') return StoreResult.error('invalid argument');
+
       return this.runTransaction(() => {
         this.index
           .prepare(
@@ -1193,22 +1175,21 @@ export class GroupStore implements Store {
       });
     }
 
-    if (status !== 'approved' && status !== 'rejected') {
+    if (status !== 'approved' && status !== 'rejected')
       return StoreResult.error('invalid argument');
-    }
-    if (this.application(gid, target) === undefined) {
+
+    if (this.application(gid, target) === undefined)
       return StoreResult.error('not found');
-    }
 
     return this.runTransaction(() => {
       if (status === 'approved') {
-        if (this.roleOf(gid, target) !== undefined) {
+        if (this.roleOf(gid, target) !== undefined)
           return StoreResult.error('already exists');
-        }
+
         const settings = this.settings(gid);
-        if (!this.canAssignRole(gid, actor, settings.memberRole)) {
+        if (!this.canAssignRole(gid, actor, settings.memberRole))
           return StoreResult.error('permission denied');
-        }
+
         this.index
           .prepare('INSERT INTO members (gid, uid, role) VALUES (?, ?, ?)')
           .run(gid, target, settings.memberRole);
@@ -1229,20 +1210,19 @@ export class GroupStore implements Store {
     const group = this.group(gid);
     if (group === undefined) return StoreResult.error('not found');
     const target = Bytes.to(data);
-    if (target === '' || target === actor) {
+    if (target === '' || target === actor)
       return StoreResult.error('invalid argument');
-    }
-    if (this.roleOf(gid, target) === undefined) {
+
+    if (this.roleOf(gid, target) === undefined)
       return StoreResult.error('not found');
-    }
+
     const settings = this.settings(gid);
     if (
       settings.formerOwnerRole === OWNER ||
       settings.formerOwnerRole === settings.nonMemberRole ||
       settings.roles[settings.formerOwnerRole] === undefined
-    ) {
+    )
       return StoreResult.error('invalid argument');
-    }
 
     return this.runTransaction(() => {
       this.index
@@ -1271,36 +1251,36 @@ export class GroupStore implements Store {
       return this.newHandle('d', storePath, options, cred);
     });
     router.addRoute('open', 'create', async (cred, storePath, options) => {
-      if (options.write || !options.read || cred.uid === '') {
+      if (options.write || !options.read || cred.uid === '')
         return StoreResult.error('permission denied');
-      }
+
       return this.newHandle('f', storePath, options, cred);
     });
     router.addRoute('open', 'discover', async (cred, storePath, options) => {
-      if (options.write || !options.read) {
+      if (options.write || !options.read)
         return StoreResult.error('permission denied');
-      }
+
       return this.newHandle('d', storePath, options, cred);
     });
     router.addRoute(
       'open',
       'gidof/<gxid>',
       async (cred, storePath, options, gxid) => {
-        if (options.write || !options.read) {
+        if (options.write || !options.read)
           return StoreResult.error('permission denied');
-        }
-        if (this.gidOf(gxid) === undefined) {
+
+        if (this.gidOf(gxid) === undefined)
           return StoreResult.error('not found');
-        }
+
         return this.newHandle('f', storePath, options, cred);
       },
     );
     router.addRoute('open', '<gid>', async (cred, storePath, options, gid) => {
       const group = this.group(gid);
       if (group === undefined) return StoreResult.error('not found');
-      if (!this.can(gid, cred.uid, 'group.read')) {
+      if (!this.can(gid, cred.uid, 'group.read'))
         return StoreResult.error('permission denied');
-      }
+
       if (options.write) return StoreResult.error('is a directory');
       if (!options.read) return StoreResult.error('permission denied');
       return this.newHandle('d', storePath, options, cred);
@@ -1309,7 +1289,7 @@ export class GroupStore implements Store {
       ['name', 'group.editName'],
       ['gxid', 'group.editGxid'],
       ['owner', 'owner.transfer'],
-    ] as const) {
+    ] as const)
       router.addRoute(
         'open',
         `<gid>/${field}`,
@@ -1323,7 +1303,7 @@ export class GroupStore implements Store {
             writePermission,
           ),
       );
-    }
+
     router.addRoute(
       'open',
       '<gid>/settings',
@@ -1332,9 +1312,9 @@ export class GroupStore implements Store {
         if (group === undefined) return StoreResult.error('not found');
         if (options.write) return StoreResult.error('is a directory');
         if (!options.read) return StoreResult.error('permission denied');
-        if (!this.can(gid, cred.uid, 'group.readSettings')) {
+        if (!this.can(gid, cred.uid, 'group.readSettings'))
           return StoreResult.error('permission denied');
-        }
+
         return this.newHandle('d', storePath, options, cred);
       },
     );
@@ -1344,12 +1324,12 @@ export class GroupStore implements Store {
       async (cred, storePath, options, gid) => {
         const group = this.group(gid);
         if (group === undefined) return StoreResult.error('not found');
-        if (options.read && !this.can(gid, cred.uid, 'group.readSettings')) {
+        if (options.read && !this.can(gid, cred.uid, 'group.readSettings'))
           return StoreResult.error('permission denied');
-        }
-        if (options.write && !this.can(gid, cred.uid, 'group.editSettings')) {
+
+        if (options.write && !this.can(gid, cred.uid, 'group.editSettings'))
           return StoreResult.error('permission denied');
-        }
+
         return this.newHandle('f', storePath, options, cred);
       },
     );
@@ -1357,7 +1337,7 @@ export class GroupStore implements Store {
       'memberRole',
       'nonMemberRole',
       'formerOwnerRole',
-    ] as const) {
+    ] as const)
       router.addRoute(
         'open',
         `<gid>/settings/${field}`,
@@ -1371,7 +1351,7 @@ export class GroupStore implements Store {
             'roles.manage',
           ),
       );
-    }
+
     router.addRoute(
       'open',
       '<gid>/settings/roles',
@@ -1380,9 +1360,9 @@ export class GroupStore implements Store {
         if (group === undefined) return StoreResult.error('not found');
         if (options.write) return StoreResult.error('is a directory');
         if (!options.read) return StoreResult.error('permission denied');
-        if (!this.can(gid, cred.uid, 'group.readSettings')) {
+        if (!this.can(gid, cred.uid, 'group.readSettings'))
           return StoreResult.error('permission denied');
-        }
+
         return this.newHandle('d', storePath, options, cred);
       },
     );
@@ -1394,12 +1374,12 @@ export class GroupStore implements Store {
         if (group === undefined) return StoreResult.error('not found');
         if (options.write) return StoreResult.error('is a directory');
         if (!options.read) return StoreResult.error('permission denied');
-        if (!this.can(gid, cred.uid, 'group.readSettings')) {
+        if (!this.can(gid, cred.uid, 'group.readSettings'))
           return StoreResult.error('permission denied');
-        }
-        if (this.settings(gid).roles[name] === undefined) {
+
+        if (this.settings(gid).roles[name] === undefined)
           return StoreResult.error('not found');
-        }
+
         return this.newHandle('d', storePath, options, cred);
       },
     );
@@ -1409,15 +1389,15 @@ export class GroupStore implements Store {
       async (cred, storePath, options, gid, name) => {
         const group = this.group(gid);
         if (group === undefined) return StoreResult.error('not found');
-        if (options.read && !this.can(gid, cred.uid, 'group.readSettings')) {
+        if (options.read && !this.can(gid, cred.uid, 'group.readSettings'))
           return StoreResult.error('permission denied');
-        }
-        if (options.write && !this.can(gid, cred.uid, 'roles.manage')) {
+
+        if (options.write && !this.can(gid, cred.uid, 'roles.manage'))
           return StoreResult.error('permission denied');
-        }
-        if (options.read && this.settings(gid).roles[name] === undefined) {
+
+        if (options.read && this.settings(gid).roles[name] === undefined)
           return StoreResult.error('not found');
-        }
+
         return this.newHandle('f', storePath, options, cred);
       },
     );
@@ -1429,12 +1409,12 @@ export class GroupStore implements Store {
         if (group === undefined) return StoreResult.error('not found');
         if (options.write) return StoreResult.error('is a directory');
         if (!options.read) return StoreResult.error('permission denied');
-        if (!this.can(gid, cred.uid, 'group.readSettings')) {
+        if (!this.can(gid, cred.uid, 'group.readSettings'))
           return StoreResult.error('permission denied');
-        }
-        if (this.settings(gid).roles[name] === undefined) {
+
+        if (this.settings(gid).roles[name] === undefined)
           return StoreResult.error('not found');
-        }
+
         return this.newHandle('d', storePath, options, cred);
       },
     );
@@ -1444,15 +1424,15 @@ export class GroupStore implements Store {
       async (cred, storePath, options, gid, name) => {
         const group = this.group(gid);
         if (group === undefined) return StoreResult.error('not found');
-        if (options.read && !this.can(gid, cred.uid, 'group.readSettings')) {
+        if (options.read && !this.can(gid, cred.uid, 'group.readSettings'))
           return StoreResult.error('permission denied');
-        }
-        if (options.write && !this.can(gid, cred.uid, 'roles.manage')) {
+
+        if (options.write && !this.can(gid, cred.uid, 'roles.manage'))
           return StoreResult.error('permission denied');
-        }
-        if (this.settings(gid).roles[name] === undefined) {
+
+        if (this.settings(gid).roles[name] === undefined)
           return StoreResult.error('not found');
-        }
+
         return this.newHandle('f', storePath, options, cred);
       },
     );
@@ -1462,12 +1442,12 @@ export class GroupStore implements Store {
       async (cred, storePath, options, gid) => {
         const group = this.group(gid);
         if (group === undefined) return StoreResult.error('not found');
-        if (options.write || !options.read) {
+        if (options.write || !options.read)
           return StoreResult.error('permission denied');
-        }
-        if (!this.can(gid, cred.uid, 'members.read')) {
+
+        if (!this.can(gid, cred.uid, 'members.read'))
           return StoreResult.error('permission denied');
-        }
+
         return this.newHandle('d', storePath, options, cred);
       },
     );
@@ -1477,19 +1457,18 @@ export class GroupStore implements Store {
       async (cred, storePath, options, gid, uid) => {
         const group = this.group(gid);
         if (group === undefined) return StoreResult.error('not found');
-        if (!this.can(gid, cred.uid, 'members.read')) {
+        if (!this.can(gid, cred.uid, 'members.read'))
           return StoreResult.error('permission denied');
-        }
-        if (this.roleOf(gid, uid) === undefined) {
+
+        if (this.roleOf(gid, uid) === undefined)
           return StoreResult.error('not found');
-        }
+
         if (options.write) {
-          if (uid === group.owner) {
+          if (uid === group.owner)
             return StoreResult.error('permission denied');
-          }
-          if (!this.can(gid, cred.uid, 'members.write')) {
+
+          if (!this.can(gid, cred.uid, 'members.write'))
             return StoreResult.error('permission denied');
-          }
         }
         return this.newHandle('f', storePath, options, cred);
       },
@@ -1500,15 +1479,15 @@ export class GroupStore implements Store {
       async (cred, storePath, options, gid) => {
         const group = this.group(gid);
         if (group === undefined) return StoreResult.error('not found');
-        if (options.read && !this.can(gid, cred.uid, 'messages.read')) {
+        if (options.read && !this.can(gid, cred.uid, 'messages.read'))
           return StoreResult.error('permission denied');
-        }
-        if (options.write && !this.can(gid, cred.uid, 'messages.write')) {
+
+        if (options.write && !this.can(gid, cred.uid, 'messages.write'))
           return StoreResult.error('permission denied');
-        }
-        if (!options.read && !options.write) {
+
+        if (!options.read && !options.write)
           return StoreResult.error('permission denied');
-        }
+
         return this.newHandle('d', storePath, options, cred);
       },
     );
@@ -1518,38 +1497,38 @@ export class GroupStore implements Store {
       async (cred, storePath, options, gid, mid) => {
         const group = this.group(gid);
         if (group === undefined) return StoreResult.error('not found');
-        if (options.write || !options.read) {
+        if (options.write || !options.read)
           return StoreResult.error('permission denied');
-        }
-        if (!this.can(gid, cred.uid, 'messages.read')) {
+
+        if (!this.can(gid, cred.uid, 'messages.read'))
           return StoreResult.error('permission denied');
-        }
-        if (this.message(gid, mid) === undefined) {
+
+        if (this.message(gid, mid) === undefined)
           return StoreResult.error('not found');
-        }
+
         return this.newHandle('d', storePath, options, cred);
       },
     );
-    for (const field of ['body', 'sender', 'createdAt'] as const) {
+    for (const field of ['body', 'sender', 'createdAt'] as const)
       router.addRoute(
         'open',
         `<gid>/messages/<mid>/${field}`,
         async (cred, storePath, options, gid, mid) => {
           const group = this.group(gid);
           if (group === undefined) return StoreResult.error('not found');
-          if (options.write || !options.read) {
+          if (options.write || !options.read)
             return StoreResult.error('permission denied');
-          }
-          if (!this.can(gid, cred.uid, 'messages.read')) {
+
+          if (!this.can(gid, cred.uid, 'messages.read'))
             return StoreResult.error('permission denied');
-          }
-          if (this.message(gid, mid) === undefined) {
+
+          if (this.message(gid, mid) === undefined)
             return StoreResult.error('not found');
-          }
+
           return this.newHandle('f', storePath, options, cred);
         },
       );
-    }
+
     router.addRoute(
       'open',
       '<gid>/invites',
@@ -1557,12 +1536,12 @@ export class GroupStore implements Store {
         const group = this.group(gid);
         if (group === undefined) return StoreResult.error('not found');
         if (cred.uid === '') return StoreResult.error('permission denied');
-        if (!this.can(gid, cred.uid, 'invites.manage')) {
+        if (!this.can(gid, cred.uid, 'invites.manage'))
           return StoreResult.error('permission denied');
-        }
-        if (!options.read && !options.write) {
+
+        if (!options.read && !options.write)
           return StoreResult.error('permission denied');
-        }
+
         return this.newHandle('d', storePath, options, cred);
       },
     );
@@ -1574,56 +1553,54 @@ export class GroupStore implements Store {
         if (group === undefined) return StoreResult.error('not found');
         if (options.write) {
           if (cred.uid === '') return StoreResult.error('permission denied');
-          if (this.roleOf(gid, cred.uid) !== undefined) {
+          if (this.roleOf(gid, cred.uid) !== undefined)
             return StoreResult.error('already exists');
-          }
         }
-        if (options.read) {
-          if (!this.can(gid, cred.uid, 'invites.manage')) {
+        if (options.read)
+          if (!this.can(gid, cred.uid, 'invites.manage'))
             return StoreResult.error('permission denied');
-          }
-        }
-        if (!options.read && !options.write) {
+
+        if (!options.read && !options.write)
           return StoreResult.error('permission denied');
-        }
-        if (this.invite(gid, code) === undefined) {
+
+        if (this.invite(gid, code) === undefined)
           return StoreResult.error('not found');
-        }
+
         return this.newHandle('d', storePath, options, cred);
       },
     );
-    for (const field of ['createdBy', 'expiresAt'] as const) {
+    for (const field of ['createdBy', 'expiresAt'] as const)
       router.addRoute(
         'open',
         `<gid>/invites/<code>/${field}`,
         async (cred, storePath, options, gid, code) => {
           const group = this.group(gid);
           if (group === undefined) return StoreResult.error('not found');
-          if (options.write || !options.read) {
+          if (options.write || !options.read)
             return StoreResult.error('permission denied');
-          }
-          if (!this.can(gid, cred.uid, 'invites.manage')) {
+
+          if (!this.can(gid, cred.uid, 'invites.manage'))
             return StoreResult.error('permission denied');
-          }
-          if (this.invite(gid, code) === undefined) {
+
+          if (this.invite(gid, code) === undefined)
             return StoreResult.error('not found');
-          }
+
           return this.newHandle('f', storePath, options, cred);
         },
       );
-    }
+
     router.addRoute(
       'open',
       '<gid>/applications',
       async (cred, storePath, options, gid) => {
         const group = this.group(gid);
         if (group === undefined) return StoreResult.error('not found');
-        if (options.write || !options.read) {
+        if (options.write || !options.read)
           return StoreResult.error('permission denied');
-        }
-        if (!this.can(gid, cred.uid, 'applications.read')) {
+
+        if (!this.can(gid, cred.uid, 'applications.read'))
           return StoreResult.error('permission denied');
-        }
+
         return this.newHandle('d', storePath, options, cred);
       },
     );
@@ -1635,33 +1612,29 @@ export class GroupStore implements Store {
         if (group === undefined) return StoreResult.error('not found');
         const target = uid as string;
         const self = target === cred.uid;
-        if (options.read) {
-          if (!self && !this.can(gid, cred.uid, 'applications.read')) {
+        if (options.read)
+          if (!self && !this.can(gid, cred.uid, 'applications.read'))
             return StoreResult.error('permission denied');
-          }
-        }
-        if (options.write) {
+
+        if (options.write)
           if (self) {
-            if (target === '') {
+            if (target === '') return StoreResult.error('permission denied');
+
+            if (!this.can(gid, cred.uid, 'applications.apply'))
               return StoreResult.error('permission denied');
-            }
-            if (!this.can(gid, cred.uid, 'applications.apply')) {
-              return StoreResult.error('permission denied');
-            }
-          } else if (!this.can(gid, cred.uid, 'applications.manage')) {
+          } else if (!this.can(gid, cred.uid, 'applications.manage'))
             return StoreResult.error('permission denied');
-          }
-        }
-        if (!options.read && !options.write) {
+
+        if (!options.read && !options.write)
           return StoreResult.error('permission denied');
-        }
+
         if (
           options.read &&
           !options.write &&
           this.application(gid, target) === undefined
-        ) {
+        )
           return StoreResult.error('not found');
-        }
+
         return this.newHandle('f', storePath, options, cred);
       },
     );
@@ -1727,14 +1700,14 @@ export class GroupStore implements Store {
       'memberRole',
       'nonMemberRole',
       'formerOwnerRole',
-    ] as const) {
+    ] as const)
       router.addRoute(
         'read',
         `<gid>/settings/${field}`,
         async (_fd, options, gid) =>
           this.readSettingsField(gid, field, options),
       );
-    }
+
     router.addRoute('read', '<gid>/settings/roles', async () =>
       StoreResult.error('is a directory'),
     );
@@ -1745,9 +1718,9 @@ export class GroupStore implements Store {
       'read',
       '<gid>/settings/roles/<name>/rank',
       async (_fd, options, gid, name) => {
-        if (this.group(gid) === undefined) {
+        if (this.group(gid) === undefined)
           return StoreResult.error('not found');
-        }
+
         const def = this.settings(gid).roles[name];
         if (def === undefined) return StoreResult.error('not found');
         return StoreResult.ok(
@@ -1764,12 +1737,12 @@ export class GroupStore implements Store {
       'read',
       '<gid>/settings/roles/<name>/permissions/<permission>',
       async (_fd, options, gid, name) => {
-        if (this.group(gid) === undefined) {
+        if (this.group(gid) === undefined)
           return StoreResult.error('not found');
-        }
-        if (this.settings(gid).roles[name] === undefined) {
+
+        if (this.settings(gid).roles[name] === undefined)
           return StoreResult.error('not found');
-        }
+
         return StoreResult.ok(Bytes.slice(Bytes.empty, options));
       },
     );
@@ -1780,9 +1753,9 @@ export class GroupStore implements Store {
       'read',
       '<gid>/members/<uid>',
       async (_fd, options, gid, uid) => {
-        if (this.group(gid) === undefined) {
+        if (this.group(gid) === undefined)
           return StoreResult.error('not found');
-        }
+
         const roleName = this.roleOf(gid, uid);
         if (roleName === undefined) return StoreResult.error('not found');
         return StoreResult.ok(Bytes.slice(Bytes.from(roleName), options));
@@ -1805,14 +1778,14 @@ export class GroupStore implements Store {
         return StoreResult.ok(Bytes.slice(this.bodyOf(row), options));
       },
     );
-    for (const field of ['sender', 'createdAt'] as const) {
+    for (const field of ['sender', 'createdAt'] as const)
       router.addRoute(
         'read',
         `<gid>/messages/<mid>/${field}`,
         async (_fd, options, gid, mid) =>
           this.readMessageField(gid, mid, field, options),
       );
-    }
+
     router.addRoute('read', '<gid>/invites', async (fd, options) => {
       const pending = this.pendingInvites.get(fd);
       if (pending === undefined) return StoreResult.error('is a directory');
@@ -1821,14 +1794,14 @@ export class GroupStore implements Store {
     router.addRoute('read', '<gid>/invites/<code>', async () =>
       StoreResult.error('is a directory'),
     );
-    for (const field of ['createdBy', 'expiresAt'] as const) {
+    for (const field of ['createdBy', 'expiresAt'] as const)
       router.addRoute(
         'read',
         `<gid>/invites/<code>/${field}`,
         async (_fd, options, gid, code) =>
           this.readInviteField(gid, code, field, options),
       );
-    }
+
     router.addRoute('read', '<gid>/applications', async () =>
       StoreResult.error('is a directory'),
     );
@@ -1836,9 +1809,9 @@ export class GroupStore implements Store {
       'read',
       '<gid>/applications/<uid>',
       async (_fd, options, gid, uid) => {
-        if (this.group(gid) === undefined) {
+        if (this.group(gid) === undefined)
           return StoreResult.error('not found');
-        }
+
         const row = this.application(gid, uid);
         if (row === undefined) return StoreResult.error('not found');
         return StoreResult.ok(
@@ -1866,23 +1839,23 @@ export class GroupStore implements Store {
     );
     router.addRoute('write', '<gid>/name', async (fd, data, options, gid) =>
       this.withHandle(fd, (handle) => {
-        if (this.group(gid) === undefined) {
+        if (this.group(gid) === undefined)
           return StoreResult.error('not found');
-        }
-        if (!this.can(gid, handle.credential.uid, 'group.editName')) {
+
+        if (!this.can(gid, handle.credential.uid, 'group.editName'))
           return StoreResult.error('permission denied');
-        }
+
         return this.updateText(gid, data, options);
       }),
     );
     router.addRoute('write', '<gid>/gxid', async (fd, data, _options, gid) =>
       this.withHandle(fd, (handle) => {
-        if (this.group(gid) === undefined) {
+        if (this.group(gid) === undefined)
           return StoreResult.error('not found');
-        }
-        if (!this.can(gid, handle.credential.uid, 'group.editGxid')) {
+
+        if (!this.can(gid, handle.credential.uid, 'group.editGxid'))
           return StoreResult.error('permission denied');
-        }
+
         return this.setGxid(gid, Bytes.to(data));
       }),
     );
@@ -1966,12 +1939,12 @@ export class GroupStore implements Store {
       '<gid>/messages',
       async (fd, data, _options, gid) =>
         this.withHandle(fd, (handle) => {
-          if (this.group(gid) === undefined) {
+          if (this.group(gid) === undefined)
             return StoreResult.error('not found');
-          }
-          if (!this.can(gid, handle.credential.uid, 'messages.write')) {
+
+          if (!this.can(gid, handle.credential.uid, 'messages.write'))
             return StoreResult.error('permission denied');
-          }
+
           const created = this.createMessage(gid, handle.credential.uid, data);
           if (!created.ok) return created;
           this.pendingMessages.set(fd, created.value);
@@ -1981,22 +1954,22 @@ export class GroupStore implements Store {
     router.addRoute('write', '<gid>/messages/<mid>', async () =>
       StoreResult.error('is a directory'),
     );
-    for (const field of ['body', 'sender', 'createdAt'] as const) {
+    for (const field of ['body', 'sender', 'createdAt'] as const)
       router.addRoute('write', `<gid>/messages/<mid>/${field}`, async () =>
         StoreResult.error('permission denied'),
       );
-    }
+
     router.addRoute(
       'write',
       '<gid>/invites',
       async (fd, _data, _options, gid) =>
         this.withHandle(fd, (handle) => {
-          if (this.group(gid) === undefined) {
+          if (this.group(gid) === undefined)
             return StoreResult.error('not found');
-          }
-          if (!this.can(gid, handle.credential.uid, 'invites.manage')) {
+
+          if (!this.can(gid, handle.credential.uid, 'invites.manage'))
             return StoreResult.error('permission denied');
-          }
+
           const created = this.createInvite(gid, handle.credential.uid);
           if (!created.ok) return created;
           this.pendingInvites.set(fd, created.value);
@@ -2011,11 +1984,11 @@ export class GroupStore implements Store {
           this.redeemInvite(gid, handle.credential.uid, code),
         ),
     );
-    for (const field of ['createdBy', 'expiresAt'] as const) {
+    for (const field of ['createdBy', 'expiresAt'] as const)
       router.addRoute('write', `<gid>/invites/<code>/${field}`, async () =>
         StoreResult.error('permission denied'),
       );
-    }
+
     router.addRoute('write', '<gid>/applications', async () =>
       StoreResult.error('permission denied'),
     );
@@ -2065,12 +2038,11 @@ export class GroupStore implements Store {
     router.addRoute('readdir', '<gid>', async (fd, options, gid) => {
       const handle = this.registry.getHandle(fd);
       if (handle === undefined) return StoreResult.error('fd not exists');
-      if (this.group(gid) === undefined) {
-        return StoreResult.error('not found');
-      }
-      if (!this.can(gid, handle.credential.uid, 'group.read')) {
+      if (this.group(gid) === undefined) return StoreResult.error('not found');
+
+      if (!this.can(gid, handle.credential.uid, 'group.read'))
         return StoreResult.error('permission denied');
-      }
+
       return StoreResult.ok(
         readdirPage(
           [
@@ -2090,12 +2062,11 @@ export class GroupStore implements Store {
     router.addRoute('readdir', '<gid>/settings', async (fd, options, gid) => {
       const handle = this.registry.getHandle(fd);
       if (handle === undefined) return StoreResult.error('fd not exists');
-      if (this.group(gid) === undefined) {
-        return StoreResult.error('not found');
-      }
-      if (!this.can(gid, handle.credential.uid, 'group.readSettings')) {
+      if (this.group(gid) === undefined) return StoreResult.error('not found');
+
+      if (!this.can(gid, handle.credential.uid, 'group.readSettings'))
         return StoreResult.error('permission denied');
-      }
+
       return StoreResult.ok(
         readdirPage(
           [
@@ -2115,12 +2086,12 @@ export class GroupStore implements Store {
       async (fd, options, gid) => {
         const handle = this.registry.getHandle(fd);
         if (handle === undefined) return StoreResult.error('fd not exists');
-        if (this.group(gid) === undefined) {
+        if (this.group(gid) === undefined)
           return StoreResult.error('not found');
-        }
-        if (!this.can(gid, handle.credential.uid, 'group.readSettings')) {
+
+        if (!this.can(gid, handle.credential.uid, 'group.readSettings'))
           return StoreResult.error('permission denied');
-        }
+
         return StoreResult.ok(
           readdirPage(Object.keys(this.settings(gid).roles).sort(), options),
         );
@@ -2132,15 +2103,15 @@ export class GroupStore implements Store {
       async (fd, options, gid, name) => {
         const handle = this.registry.getHandle(fd);
         if (handle === undefined) return StoreResult.error('fd not exists');
-        if (this.group(gid) === undefined) {
+        if (this.group(gid) === undefined)
           return StoreResult.error('not found');
-        }
-        if (!this.can(gid, handle.credential.uid, 'group.readSettings')) {
+
+        if (!this.can(gid, handle.credential.uid, 'group.readSettings'))
           return StoreResult.error('permission denied');
-        }
-        if (this.settings(gid).roles[name] === undefined) {
+
+        if (this.settings(gid).roles[name] === undefined)
           return StoreResult.error('not found');
-        }
+
         return StoreResult.ok(readdirPage(['rank', 'permissions'], options));
       },
     );
@@ -2150,12 +2121,12 @@ export class GroupStore implements Store {
       async (fd, options, gid, name) => {
         const handle = this.registry.getHandle(fd);
         if (handle === undefined) return StoreResult.error('fd not exists');
-        if (this.group(gid) === undefined) {
+        if (this.group(gid) === undefined)
           return StoreResult.error('not found');
-        }
-        if (!this.can(gid, handle.credential.uid, 'group.readSettings')) {
+
+        if (!this.can(gid, handle.credential.uid, 'group.readSettings'))
           return StoreResult.error('permission denied');
-        }
+
         const def = this.settings(gid).roles[name];
         if (def === undefined) return StoreResult.error('not found');
         return StoreResult.ok(
@@ -2166,12 +2137,11 @@ export class GroupStore implements Store {
     router.addRoute('readdir', '<gid>/members', async (fd, options, gid) => {
       const handle = this.registry.getHandle(fd);
       if (handle === undefined) return StoreResult.error('fd not exists');
-      if (this.group(gid) === undefined) {
-        return StoreResult.error('not found');
-      }
-      if (!this.can(gid, handle.credential.uid, 'members.read')) {
+      if (this.group(gid) === undefined) return StoreResult.error('not found');
+
+      if (!this.can(gid, handle.credential.uid, 'members.read'))
         return StoreResult.error('permission denied');
-      }
+
       const rows = this.index
         .prepare('SELECT uid FROM members WHERE gid = ? ORDER BY uid')
         .all(gid) as Record<string, unknown>[];
@@ -2185,12 +2155,11 @@ export class GroupStore implements Store {
     router.addRoute('readdir', '<gid>/messages', async (fd, options, gid) => {
       const handle = this.registry.getHandle(fd);
       if (handle === undefined) return StoreResult.error('fd not exists');
-      if (this.group(gid) === undefined) {
-        return StoreResult.error('not found');
-      }
-      if (!this.can(gid, handle.credential.uid, 'messages.read')) {
+      if (this.group(gid) === undefined) return StoreResult.error('not found');
+
+      if (!this.can(gid, handle.credential.uid, 'messages.read'))
         return StoreResult.error('permission denied');
-      }
+
       const db = this.openMessageDb(gid, false);
       if (db === undefined) return StoreResult.ok([]);
       try {
@@ -2213,15 +2182,15 @@ export class GroupStore implements Store {
       async (fd, options, gid, mid) => {
         const handle = this.registry.getHandle(fd);
         if (handle === undefined) return StoreResult.error('fd not exists');
-        if (this.group(gid) === undefined) {
+        if (this.group(gid) === undefined)
           return StoreResult.error('not found');
-        }
-        if (!this.can(gid, handle.credential.uid, 'messages.read')) {
+
+        if (!this.can(gid, handle.credential.uid, 'messages.read'))
           return StoreResult.error('permission denied');
-        }
-        if (this.message(gid, mid) === undefined) {
+
+        if (this.message(gid, mid) === undefined)
           return StoreResult.error('not found');
-        }
+
         return StoreResult.ok(
           readdirPage(['body', 'sender', 'createdAt'], options),
         );
@@ -2230,12 +2199,11 @@ export class GroupStore implements Store {
     router.addRoute('readdir', '<gid>/invites', async (fd, options, gid) => {
       const handle = this.registry.getHandle(fd);
       if (handle === undefined) return StoreResult.error('fd not exists');
-      if (this.group(gid) === undefined) {
-        return StoreResult.error('not found');
-      }
-      if (!this.can(gid, handle.credential.uid, 'invites.manage')) {
+      if (this.group(gid) === undefined) return StoreResult.error('not found');
+
+      if (!this.can(gid, handle.credential.uid, 'invites.manage'))
         return StoreResult.error('permission denied');
-      }
+
       this.pruneInvites(gid);
       const rows = this.index
         .prepare('SELECT code FROM invites WHERE gid = ? ORDER BY code')
@@ -2253,15 +2221,15 @@ export class GroupStore implements Store {
       async (fd, options, gid, code) => {
         const handle = this.registry.getHandle(fd);
         if (handle === undefined) return StoreResult.error('fd not exists');
-        if (this.group(gid) === undefined) {
+        if (this.group(gid) === undefined)
           return StoreResult.error('not found');
-        }
-        if (!this.can(gid, handle.credential.uid, 'invites.manage')) {
+
+        if (!this.can(gid, handle.credential.uid, 'invites.manage'))
           return StoreResult.error('permission denied');
-        }
-        if (this.invite(gid, code) === undefined) {
+
+        if (this.invite(gid, code) === undefined)
           return StoreResult.error('not found');
-        }
+
         return StoreResult.ok(readdirPage(['createdBy', 'expiresAt'], options));
       },
     );
@@ -2271,12 +2239,12 @@ export class GroupStore implements Store {
       async (fd, options, gid) => {
         const handle = this.registry.getHandle(fd);
         if (handle === undefined) return StoreResult.error('fd not exists');
-        if (this.group(gid) === undefined) {
+        if (this.group(gid) === undefined)
           return StoreResult.error('not found');
-        }
-        if (!this.can(gid, handle.credential.uid, 'applications.read')) {
+
+        if (!this.can(gid, handle.credential.uid, 'applications.read'))
           return StoreResult.error('permission denied');
-        }
+
         const rows = this.index
           .prepare('SELECT uid FROM applications WHERE gid = ? ORDER BY uid')
           .all(gid) as Record<string, unknown>[];
@@ -2300,45 +2268,43 @@ export class GroupStore implements Store {
       return this.statText(gid);
     });
     router.addRoute('getattr', '<gid>', async (cred, _path, gid) => {
-      if (this.group(gid) === undefined) {
-        return StoreResult.error('not found');
-      }
-      if (!this.can(gid, cred.uid, 'group.read')) {
+      if (this.group(gid) === undefined) return StoreResult.error('not found');
+
+      if (!this.can(gid, cred.uid, 'group.read'))
         return StoreResult.error('permission denied');
-      }
+
       return this.stat('d');
     });
     router.addRoute('getattr', '<gid>/name', async (cred, _path, gid) => {
       const group = this.group(gid);
       if (group === undefined) return StoreResult.error('not found');
-      if (!this.can(gid, cred.uid, 'group.read')) {
+      if (!this.can(gid, cred.uid, 'group.read'))
         return StoreResult.error('permission denied');
-      }
+
       return this.statText(group.name);
     });
     router.addRoute('getattr', '<gid>/gxid', async (cred, _path, gid) => {
       const group = this.group(gid);
       if (group === undefined) return StoreResult.error('not found');
-      if (!this.can(gid, cred.uid, 'group.read')) {
+      if (!this.can(gid, cred.uid, 'group.read'))
         return StoreResult.error('permission denied');
-      }
+
       return this.statText(group.gxid);
     });
     router.addRoute('getattr', '<gid>/owner', async (cred, _path, gid) => {
       const group = this.group(gid);
       if (group === undefined) return StoreResult.error('not found');
-      if (!this.can(gid, cred.uid, 'group.read')) {
+      if (!this.can(gid, cred.uid, 'group.read'))
         return StoreResult.error('permission denied');
-      }
+
       return this.statText(group.owner);
     });
     router.addRoute('getattr', '<gid>/settings', async (cred, _path, gid) => {
-      if (this.group(gid) === undefined) {
-        return StoreResult.error('not found');
-      }
-      if (!this.can(gid, cred.uid, 'group.readSettings')) {
+      if (this.group(gid) === undefined) return StoreResult.error('not found');
+
+      if (!this.can(gid, cred.uid, 'group.readSettings'))
         return StoreResult.error('permission denied');
-      }
+
       return this.stat('d');
     });
     router.addRoute(
@@ -2347,9 +2313,9 @@ export class GroupStore implements Store {
       async (cred, _path, gid) => {
         const group = this.group(gid);
         if (group === undefined) return StoreResult.error('not found');
-        if (!this.can(gid, cred.uid, 'group.readSettings')) {
+        if (!this.can(gid, cred.uid, 'group.readSettings'))
           return StoreResult.error('permission denied');
-        }
+
         return this.statText(group.visibility);
       },
     );
@@ -2357,31 +2323,31 @@ export class GroupStore implements Store {
       'memberRole',
       'nonMemberRole',
       'formerOwnerRole',
-    ] as const) {
+    ] as const)
       router.addRoute(
         'getattr',
         `<gid>/settings/${field}`,
         async (cred, _path, gid) => {
-          if (this.group(gid) === undefined) {
+          if (this.group(gid) === undefined)
             return StoreResult.error('not found');
-          }
-          if (!this.can(gid, cred.uid, 'group.readSettings')) {
+
+          if (!this.can(gid, cred.uid, 'group.readSettings'))
             return StoreResult.error('permission denied');
-          }
+
           return this.statText(this.settings(gid)[field]);
         },
       );
-    }
+
     router.addRoute(
       'getattr',
       '<gid>/settings/roles',
       async (cred, _path, gid) => {
-        if (this.group(gid) === undefined) {
+        if (this.group(gid) === undefined)
           return StoreResult.error('not found');
-        }
-        if (!this.can(gid, cred.uid, 'group.readSettings')) {
+
+        if (!this.can(gid, cred.uid, 'group.readSettings'))
           return StoreResult.error('permission denied');
-        }
+
         return this.stat('d');
       },
     );
@@ -2389,15 +2355,15 @@ export class GroupStore implements Store {
       'getattr',
       '<gid>/settings/roles/<name>',
       async (cred, _path, gid, name) => {
-        if (this.group(gid) === undefined) {
+        if (this.group(gid) === undefined)
           return StoreResult.error('not found');
-        }
-        if (!this.can(gid, cred.uid, 'group.readSettings')) {
+
+        if (!this.can(gid, cred.uid, 'group.readSettings'))
           return StoreResult.error('permission denied');
-        }
-        if (this.settings(gid).roles[name] === undefined) {
+
+        if (this.settings(gid).roles[name] === undefined)
           return StoreResult.error('not found');
-        }
+
         return this.stat('d');
       },
     );
@@ -2405,12 +2371,12 @@ export class GroupStore implements Store {
       'getattr',
       '<gid>/settings/roles/<name>/rank',
       async (cred, _path, gid, name) => {
-        if (this.group(gid) === undefined) {
+        if (this.group(gid) === undefined)
           return StoreResult.error('not found');
-        }
-        if (!this.can(gid, cred.uid, 'group.readSettings')) {
+
+        if (!this.can(gid, cred.uid, 'group.readSettings'))
           return StoreResult.error('permission denied');
-        }
+
         const def = this.settings(gid).roles[name];
         if (def === undefined) return StoreResult.error('not found');
         return this.statText(String(def.rank));
@@ -2420,15 +2386,15 @@ export class GroupStore implements Store {
       'getattr',
       '<gid>/settings/roles/<name>/permissions',
       async (cred, _path, gid, name) => {
-        if (this.group(gid) === undefined) {
+        if (this.group(gid) === undefined)
           return StoreResult.error('not found');
-        }
-        if (!this.can(gid, cred.uid, 'group.readSettings')) {
+
+        if (!this.can(gid, cred.uid, 'group.readSettings'))
           return StoreResult.error('permission denied');
-        }
-        if (this.settings(gid).roles[name] === undefined) {
+
+        if (this.settings(gid).roles[name] === undefined)
           return StoreResult.error('not found');
-        }
+
         return this.stat('d');
       },
     );
@@ -2436,64 +2402,62 @@ export class GroupStore implements Store {
       'getattr',
       '<gid>/settings/roles/<name>/permissions/<permission>',
       async (cred, _path, gid, name) => {
-        if (this.group(gid) === undefined) {
+        if (this.group(gid) === undefined)
           return StoreResult.error('not found');
-        }
-        if (!this.can(gid, cred.uid, 'group.readSettings')) {
+
+        if (!this.can(gid, cred.uid, 'group.readSettings'))
           return StoreResult.error('permission denied');
-        }
-        if (this.settings(gid).roles[name] === undefined) {
+
+        if (this.settings(gid).roles[name] === undefined)
           return StoreResult.error('not found');
-        }
+
         return this.stat('f');
       },
     );
     router.addRoute('getattr', '<gid>/members', async (cred, _path, gid) => {
-      if (this.group(gid) === undefined) {
-        return StoreResult.error('not found');
-      }
-      if (!this.can(gid, cred.uid, 'members.read')) {
+      if (this.group(gid) === undefined) return StoreResult.error('not found');
+
+      if (!this.can(gid, cred.uid, 'members.read'))
         return StoreResult.error('permission denied');
-      }
+
       return this.stat('d');
     });
     router.addRoute(
       'getattr',
       '<gid>/members/<uid>',
       async (cred, _path, gid, uid) => {
-        if (this.group(gid) === undefined) {
+        if (this.group(gid) === undefined)
           return StoreResult.error('not found');
-        }
-        if (!this.can(gid, cred.uid, 'members.read')) {
+
+        if (!this.can(gid, cred.uid, 'members.read'))
           return StoreResult.error('permission denied');
-        }
+
         const roleName = this.roleOf(gid, uid);
         if (roleName === undefined) return StoreResult.error('not found');
         return this.statText(roleName);
       },
     );
     router.addRoute('getattr', '<gid>/messages', async (cred, _path, gid) => {
-      if (this.group(gid) === undefined) {
-        return StoreResult.error('not found');
-      }
-      if (!this.can(gid, cred.uid, 'messages.read')) {
+      if (this.group(gid) === undefined) return StoreResult.error('not found');
+
+      if (!this.can(gid, cred.uid, 'messages.read'))
         return StoreResult.error('permission denied');
-      }
+
       return this.stat('d');
     });
     router.addRoute(
       'getattr',
       '<gid>/messages/<mid>',
       async (cred, _path, gid, mid) => {
-        if (this.group(gid) === undefined) {
+        if (this.group(gid) === undefined)
           return StoreResult.error('not found');
-        }
-        if (!this.can(gid, cred.uid, 'messages.read')) {
+
+        if (!this.can(gid, cred.uid, 'messages.read'))
           return StoreResult.error('permission denied');
-        }
-        if (this.message(gid, mid) === undefined) {
+
+        if (this.message(gid, mid) === undefined)
           return StoreResult.error('not found');
-        }
+
         return this.stat('d');
       },
     );
@@ -2501,68 +2465,67 @@ export class GroupStore implements Store {
       'getattr',
       '<gid>/messages/<mid>/body',
       async (cred, _path, gid, mid) => {
-        if (this.group(gid) === undefined) {
+        if (this.group(gid) === undefined)
           return StoreResult.error('not found');
-        }
-        if (!this.can(gid, cred.uid, 'messages.read')) {
+
+        if (!this.can(gid, cred.uid, 'messages.read'))
           return StoreResult.error('permission denied');
-        }
+
         const row = this.message(gid, mid);
         if (row === undefined) return StoreResult.error('not found');
         return this.stat('f', this.bodyOf(row).length);
       },
     );
-    for (const field of ['sender', 'createdAt'] as const) {
+    for (const field of ['sender', 'createdAt'] as const)
       router.addRoute(
         'getattr',
         `<gid>/messages/<mid>/${field}`,
         async (cred, _path, gid, mid) =>
           this.statMessageField(cred, gid, mid, field),
       );
-    }
+
     router.addRoute('getattr', '<gid>/invites', async (cred, _path, gid) => {
-      if (this.group(gid) === undefined) {
-        return StoreResult.error('not found');
-      }
-      if (!this.can(gid, cred.uid, 'invites.manage')) {
+      if (this.group(gid) === undefined) return StoreResult.error('not found');
+
+      if (!this.can(gid, cred.uid, 'invites.manage'))
         return StoreResult.error('permission denied');
-      }
+
       return this.stat('d');
     });
     router.addRoute(
       'getattr',
       '<gid>/invites/<code>',
       async (cred, _path, gid, code) => {
-        if (this.group(gid) === undefined) {
+        if (this.group(gid) === undefined)
           return StoreResult.error('not found');
-        }
-        if (!this.can(gid, cred.uid, 'invites.manage')) {
+
+        if (!this.can(gid, cred.uid, 'invites.manage'))
           return StoreResult.error('permission denied');
-        }
-        if (this.invite(gid, code) === undefined) {
+
+        if (this.invite(gid, code) === undefined)
           return StoreResult.error('not found');
-        }
+
         return this.stat('d');
       },
     );
-    for (const field of ['createdBy', 'expiresAt'] as const) {
+    for (const field of ['createdBy', 'expiresAt'] as const)
       router.addRoute(
         'getattr',
         `<gid>/invites/<code>/${field}`,
         async (cred, _path, gid, code) =>
           this.statInviteField(cred, gid, code, field),
       );
-    }
+
     router.addRoute(
       'getattr',
       '<gid>/applications',
       async (cred, _path, gid) => {
-        if (this.group(gid) === undefined) {
+        if (this.group(gid) === undefined)
           return StoreResult.error('not found');
-        }
-        if (!this.can(gid, cred.uid, 'applications.read')) {
+
+        if (!this.can(gid, cred.uid, 'applications.read'))
           return StoreResult.error('permission denied');
-        }
+
         return this.stat('d');
       },
     );
@@ -2570,12 +2533,12 @@ export class GroupStore implements Store {
       'getattr',
       '<gid>/applications/<uid>',
       async (cred, _path, gid, uid) => {
-        if (this.group(gid) === undefined) {
+        if (this.group(gid) === undefined)
           return StoreResult.error('not found');
-        }
-        if (uid !== cred.uid && !this.can(gid, cred.uid, 'applications.read')) {
+
+        if (uid !== cred.uid && !this.can(gid, cred.uid, 'applications.read'))
           return StoreResult.error('permission denied');
-        }
+
         const row = this.application(gid, uid);
         if (row === undefined) return StoreResult.error('not found');
         return this.statText(String(row['status']));
@@ -2591,16 +2554,15 @@ export class GroupStore implements Store {
         const group = this.group(gid);
         if (group === undefined) return StoreResult.error('not found');
         if (uid === group.owner) return StoreResult.error('permission denied');
-        if (this.roleOf(gid, uid) === undefined) {
+        if (this.roleOf(gid, uid) === undefined)
           return StoreResult.error('not found');
-        }
+
         if (uid === cred.uid) {
-          if (!this.can(gid, cred.uid, 'members.leave')) {
+          if (!this.can(gid, cred.uid, 'members.leave'))
             return StoreResult.error('permission denied');
-          }
-        } else if (!this.canManageMember(gid, cred.uid, uid)) {
+        } else if (!this.canManageMember(gid, cred.uid, uid))
           return StoreResult.error('permission denied');
-        }
+
         return this.removeMember(gid, uid);
       },
     );
@@ -2608,12 +2570,12 @@ export class GroupStore implements Store {
       'unlink',
       '<gid>/invites/<code>',
       async (cred, _path, gid, code) => {
-        if (this.group(gid) === undefined) {
+        if (this.group(gid) === undefined)
           return StoreResult.error('not found');
-        }
-        if (!this.can(gid, cred.uid, 'invites.manage')) {
+
+        if (!this.can(gid, cred.uid, 'invites.manage'))
           return StoreResult.error('permission denied');
-        }
+
         return this.revokeInvite(gid, code);
       },
     );
@@ -2621,18 +2583,15 @@ export class GroupStore implements Store {
       'unlink',
       '<gid>/applications/<uid>',
       async (cred, _path, gid, uid) => {
-        if (this.group(gid) === undefined) {
+        if (this.group(gid) === undefined)
           return StoreResult.error('not found');
-        }
-        if (
-          uid !== cred.uid &&
-          !this.can(gid, cred.uid, 'applications.manage')
-        ) {
+
+        if (uid !== cred.uid && !this.can(gid, cred.uid, 'applications.manage'))
           return StoreResult.error('permission denied');
-        }
-        if (this.application(gid, uid) === undefined) {
+
+        if (this.application(gid, uid) === undefined)
           return StoreResult.error('not found');
-        }
+
         return this.removeApplication(gid, uid);
       },
     );
@@ -2649,9 +2608,9 @@ export class GroupStore implements Store {
     router.addRoute('rmdir', '<gid>', async (cred, _path, gid) => {
       const group = this.group(gid);
       if (group === undefined) return StoreResult.error('not found');
-      if (!this.can(gid, cred.uid, 'group.dissolve')) {
+      if (!this.can(gid, cred.uid, 'group.dissolve'))
         return StoreResult.error('permission denied');
-      }
+
       return this.dissolveGroup(gid);
     });
     for (const on of [
@@ -2665,11 +2624,10 @@ export class GroupStore implements Store {
       '<gid>/invites',
       '<gid>/invites/<code>',
       '<gid>/applications',
-    ]) {
+    ])
       router.addRoute('rmdir', on, async () =>
         StoreResult.error('permission denied'),
       );
-    }
   }
 
   // ----- Store interface

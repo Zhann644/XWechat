@@ -96,7 +96,7 @@ export async function serveConnection(
         withCredential(frame.request, credential),
       );
 
-      if (frame.request.name === 'open') {
+      if (frame.request.name === 'open')
         rememberOpen(frame.request, result, {
           tokenFds,
           continueFds,
@@ -105,7 +105,7 @@ export async function serveConnection(
           promotionFds,
           logoutFds,
         });
-      } else if (frame.request.name === 'read') {
+      else if (frame.request.name === 'read') {
         const fd = frame.request.args[0];
         if (tokenFds.has(fd)) {
           const token = readToken(result);
@@ -143,13 +143,13 @@ export async function serveConnection(
       send(socket, { kind: 'return', id: frame.id, result });
     }
   } finally {
-    if (guest !== undefined && !promoted) {
+    if (guest !== undefined && !promoted)
       try {
         await revokeGuest(client, guest);
       } catch {
         /* 断连清理失败就算了 */
       }
-    }
+
     socket.end();
   }
 }
@@ -191,9 +191,9 @@ function needsVerification(request: ClientCallRequest): boolean {
 }
 
 function isAuthPath(path: string): boolean {
-  for (const base of AUTH_PATHS) {
+  for (const base of AUTH_PATHS)
     if (path === base || path.startsWith(`${base}/`)) return true;
-  }
+
   return false;
 }
 

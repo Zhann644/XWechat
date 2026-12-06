@@ -47,8 +47,8 @@ function addOpenCases(
   node: MatrixNode,
   actors: readonly string[],
 ): void {
-  for (const actor of actors) {
-    for (const variant of OPEN_VARIANTS) {
+  for (const actor of actors)
+    for (const variant of OPEN_VARIANTS)
       cases.push({
         id: caseId(store, node.id, actor, 'open', variant.suffix),
         store,
@@ -58,8 +58,6 @@ function addOpenCases(
         action: 'open',
         options: variant.options,
       });
-    }
-  }
 }
 
 function addFdCases(
@@ -77,7 +75,7 @@ function addFdCases(
           ? StoreOptions.read
           : StoreOptions.read;
 
-    for (const fdMode of FD_MODES) {
+    for (const fdMode of FD_MODES)
       cases.push({
         id: caseId(store, node.id, fdActor, action, '', fdMode),
         store,
@@ -90,7 +88,6 @@ function addFdCases(
         fdActor,
         bytes: payload,
       });
-    }
   }
 }
 
@@ -100,7 +97,7 @@ function addDirectCases(
   node: MatrixNode,
   actors: readonly string[],
 ): void {
-  for (const actor of actors) {
+  for (const actor of actors)
     for (const action of DIRECT_ACTIONS) {
       const to = node.path === '/' ? '/renamed' : `${node.path}/renamed`;
       cases.push({
@@ -113,7 +110,6 @@ function addDirectCases(
         to,
       });
     }
-  }
 }
 
 function accountFdActor(node: MatrixNode): AccountActor {

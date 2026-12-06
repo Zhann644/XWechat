@@ -180,9 +180,9 @@ async function runCommand(cmd: string, args: string[]) {
       }
       // 挂载是结构变更：走 commit，等在途调用收尾后再换 registry，避免半截状态。
       const failure = await storeKernel.commit(() => {
-        if (storeRegistry.get(prefix) !== undefined) {
+        if (storeRegistry.get(prefix) !== undefined)
           return `${prefix.toString()} is already mounted, rmst it first`;
-        }
+
         storeRegistry.register(
           prefix,
           new StoreClass(storeRegistry, storeKernel),
@@ -232,9 +232,9 @@ async function runCommand(cmd: string, args: string[]) {
       // 卸载同样是结构变更；顺便把该前缀名下的句柄一起作废。
       const report = await storeKernel.commit(() => {
         const mounted = storeRegistry.get(prefix);
-        if (mounted === undefined) {
+        if (mounted === undefined)
           return { failure: `${prefix.toString()} is not mounted` };
-        }
+
         disposeStore(mounted);
         storeRegistry.unregister(prefix);
         const dropped = storeRegistry.dropHandles(prefix);

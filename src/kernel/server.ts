@@ -37,9 +37,8 @@ export class KernelServer {
         resolve(false);
       });
     });
-    if (await isListening) {
+    if (await isListening)
       return `${socketPath} is already served by another kernel`;
-    }
 
     try {
       fs.rmSync(socketPath, { force: true });

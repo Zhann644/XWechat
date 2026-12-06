@@ -92,7 +92,7 @@ function assertMatrixShape(
   for (const id of Object.keys(results))
     assert.equal(ids.has(id), true, `extra result ${id}`);
 
-  for (const testCase of cases) {
+  for (const testCase of cases)
     if (
       FD_ACTIONS.includes(testCase.action) &&
       (testCase.fdMode === 'closed' || testCase.fdMode === 'invalid')
@@ -101,7 +101,6 @@ function assertMatrixShape(
       assert.ok(result);
       if (result !== undefined) assertError(result, 'fd not exists');
     }
-  }
 
   for (const node of nodes) {
     if (node.kind === 'dir') {
@@ -132,7 +131,7 @@ function assertMatrixShape(
     }
   }
 
-  for (const action of ['mkdir', 'rename'] as const) {
+  for (const action of ['mkdir', 'rename'] as const)
     for (const testCase of cases.filter(
       (testCase) => testCase.action === action,
     )) {
@@ -140,7 +139,6 @@ function assertMatrixShape(
       assert.ok(result);
       if (result !== undefined) assertError(result);
     }
-  }
 }
 
 test(
@@ -196,7 +194,7 @@ test(
         resultOf(cases, results, 'public/members', 'open', 'outsider', 'r'),
       );
 
-      for (const visibility of ['private', 'public'] as const) {
+      for (const visibility of ['private', 'public'] as const)
         assertError(
           resultOf(
             cases,
@@ -207,7 +205,6 @@ test(
             'r',
           ),
         );
-      }
 
       assertOk(
         resultOf(cases, results, 'private/settings', 'open', 'member', 'r'),

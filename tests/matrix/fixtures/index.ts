@@ -393,13 +393,12 @@ export async function createGroupFixture(): Promise<GroupFixture> {
       'group.read',
       'members.read',
       'applications.apply',
-    ]) {
+    ])
       await writeEmpty(
         store,
         actors.owner,
         `/${gid}/settings/roles/visitor/permissions/${permission}`,
       );
-    }
 
     const mid = await sendMessage(store, actors.member, gid);
     const invite = await createInvite(store, actors.owner, gid);
