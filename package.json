@@ -21,7 +21,7 @@
     "test": "npm run test:matrix",
     "test:matrix": "npm run build && node --import tsx --test tests/matrix/tests/*.test.ts",
     "test:probe": "node --import tsx tests/matrix/probe.ts",
-    "format": "prettier --write .",
+    "format": "eslint --fix src tests && prettier --write .",
     "start:kernel": "node --experimental-vm-modules --no-warnings=ExperimentalWarning dist/kernel.js",
     "start:gateway": "node dist/gateway.js",
     "start:client": "node dist/client.js"

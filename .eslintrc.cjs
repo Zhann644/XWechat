@@ -16,6 +16,9 @@ module.exports = {
   rules: {
     '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
 
+    // 单语句 if 不加大括号；多语句必须加。
+    curly: ['error', 'multi'],
+
     // 跨目录一律走别名（@kernel/*、@utils/*），不许用 .. 往上爬。
     '@typescript-eslint/no-restricted-imports': [
       'error',
