@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { test } from 'node:test';
 import { decodeText, encodeText, target } from '../client/protocol';
-import { startStack, waitFor } from './helpers';
+import { startStack, startStaticServer, waitFor } from './helpers';
 
 type Inner =
   | { readonly ok: true; readonly value: unknown }
@@ -44,8 +44,8 @@ class RawSocket {
     });
   }
 
-  static async connect(port: number): Promise<RawSocket> {
-    const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+  static async connect(url: string): Promise<RawSocket> {
+    const socket = new WebSocket(url);
     await new Promise<void>((resolve) => {
       socket.addEventListener('open', () => resolve(), { once: true });
       socket.addEventListener('error', () => resolve(), { once: true });
@@ -110,50 +110,26 @@ async function call(
   return reply.result.value;
 }
 
-test('bridge：静态资源、健康检查与 404', { timeout: 60000 }, async (t) => {
-  const stack = await startStack();
-  t.after(async () => {
-    await stack.stop();
-  });
-
-  const index = await fetch(`http://127.0.0.1:${stack.bridgePort}/`);
-  assert.equal(index.status, 200);
-  assert.equal(index.headers.get('x-content-type-options'), 'nosniff');
-  const html = await index.text();
-  assert.match(html, /xwechat/);
-  assert.match(html, /\/client\/main\.js/);
-  assert.match(html, /data-panel="messages"/);
-
-  const style = await fetch(`http://127.0.0.1:${stack.bridgePort}/style.css`);
-  assert.equal(style.status, 200);
-  assert.match(style.headers.get('content-type') ?? '', /text\/css/);
-
-  const script = await fetch(
-    `http://127.0.0.1:${stack.bridgePort}/client/main.js`,
-  );
-  assert.equal(script.status, 200);
-  assert.match(script.headers.get('content-type') ?? '', /javascript/);
-
-  const health = await fetch(`http://127.0.0.1:${stack.bridgePort}/healthz`);
-  assert.equal(health.status, 200);
-  assert.deepEqual(await health.json(), { ok: true, bridge: 'xwechat-web' });
-
-  const missing = await fetch(
-    `http://127.0.0.1:${stack.bridgePort}/no-such-file`,
-  );
-  assert.equal(missing.status, 404);
-});
-
 test(
-  'bridge：WebSocket 转发 call，拒绝非法帧与跨站 Origin',
+  '浏览器/Node WebSocket 直连 gateway，静态服务只提供配置',
   { timeout: 60000 },
   async (t) => {
     const stack = await startStack();
+    const gatewayUrl = `ws://127.0.0.1:${stack.gatewayPort}/ws`;
+    const staticServer = await startStaticServer(gatewayUrl);
     t.after(async () => {
+      await staticServer.close();
       await stack.stop();
     });
 
-    const socket = await RawSocket.connect(stack.bridgePort);
+    const config = await fetch(
+      `http://127.0.0.1:${staticServer.port}/api/config`,
+    );
+    assert.equal(config.status, 200);
+    const value = (await config.json()) as { gatewayUrl?: string };
+    assert.equal(value.gatewayUrl, gatewayUrl);
+
+    const socket = await RawSocket.connect(gatewayUrl);
 
     const fd = await call(socket, 'open-token', {
       name: 'open',
@@ -177,13 +153,7 @@ test(
       args: [fd.value],
     });
     assert.equal(closed.ok, true);
-    assert.equal(
-      stack.logs.some((line) => token !== undefined && line.includes(token)),
-      false,
-      'bridge log must not contain the token',
-    );
 
-    // register 需要游客凭据；这里顺便验证 credential 透传。
     const register = await call(
       socket,
       'open-register',
@@ -200,30 +170,81 @@ test(
       name: 'write',
       args: [
         register.value,
-        encodeText('bridge-test-password'),
+        encodeText('direct-websocket-password'),
         { append: false },
       ],
     });
     assert.equal(written.ok, true);
 
-    const gate = await call(socket, 'open-verify', {
-      name: 'open',
-      args: [target('/account/verify'), { read: false, write: true }],
+    const continued = await call(
+      socket,
+      'open-continue',
+      {
+        name: 'open',
+        args: [target('/account/continue'), { read: true, write: true }],
+      },
+      { uid: '', token },
+    );
+    assert.equal(continued.ok, true);
+    if (!continued.ok) return;
+    const renewed = await call(socket, 'write-continue', {
+      name: 'write',
+      args: [continued.value, encodeText(''), { append: false }],
     });
-    assert.equal(gate.ok, false);
-    assert.equal(!gate.ok ? gate.error : '', 'invalid argument');
+    assert.equal(renewed.ok, true);
+    await call(socket, 'close-continue', {
+      name: 'close',
+      args: [continued.value],
+    });
 
-    // 非法帧应被 bridge 直接关闭。
+    const uidFd = await call(
+      socket,
+      'open-continue-uid',
+      {
+        name: 'open',
+        args: [target('/account/continue/uid'), { read: true, write: false }],
+      },
+      { uid: '', token },
+    );
+    assert.equal(uidFd.ok, true);
+    if (!uidFd.ok) return;
+    const uidRead = await call(socket, 'read-continue-uid', {
+      name: 'read',
+      args: [uidFd.value, { offset: 0, limit: 1 << 20 }],
+    });
+    assert.equal(uidRead.ok, true);
+    if (!uidRead.ok) return;
+    assert.notEqual(decodeText(uidRead.value), '');
+    await call(socket, 'close-continue-uid', {
+      name: 'close',
+      args: [uidFd.value],
+    });
+
     socket.send({ kind: 'not-a-call' });
-    await waitFor(() => socket.isClosed(), 'bridge close after invalid frame');
+    const errorFrame = (await socket.next()) as Frame | undefined;
+    assert.equal(errorFrame?.kind, 'error');
+    await waitFor(() => socket.isClosed(), 'gateway close after invalid frame');
     socket.close();
 
-    // 跨站 Origin 在握手阶段被 403。
-    const status = await rawUpgradeStatus(
-      stack.bridgePort,
+    assert.equal(
+      stack.logs.join('\n').includes(token),
+      false,
+      'gateway logs must not contain the token',
+    );
+
+    // Gateway 允许回环地址跨端口 Origin（静态页 3082 → gateway 3081）。
+    const crossPort = await rawUpgradeStatus(
+      stack.gatewayPort,
+      `http://127.0.0.1:${staticServer.port}`,
+    );
+    assert.equal(crossPort, 101);
+
+    // 非回环且 host 不一致的 Origin 仍拒绝。
+    const evil = await rawUpgradeStatus(
+      stack.gatewayPort,
       'http://evil.example',
     );
-    assert.equal(status, 403);
+    assert.equal(evil, 403);
   },
 );
 
@@ -239,6 +260,7 @@ function rawUpgradeStatus(port: number, origin: string): Promise<number> {
         'Sec-WebSocket-Version': '13',
         'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==',
         Origin: origin,
+        Host: `127.0.0.1:${port}`,
       },
     });
     request.on('upgrade', (_response, socket) => {

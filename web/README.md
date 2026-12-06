@@ -1,26 +1,26 @@
 # xwechat web 客户端
 
-浏览器可用的 Web 客户端。它不直接连 gateway 的 TCP/NDJSON，而是连本地 Node
-桥接层；桥接层再为每条 WebSocket 建立一条 gateway TCP 连接。
+浏览器可用的 Web 客户端。Web 页面由本地静态服务器提供；页面拿到配置后，
+**直接连 gateway 的 WebSocket**。这里不再有 TCP 代理层。
 
 ```text
-浏览器 ──HTTP 静态资源──▶ web bridge ──TCP NDJSON──▶ gateway ──unix socket──▶ kernel
-浏览器 ──WebSocket JSON──▶ web bridge
+浏览器 ──HTTP 静态资源──▶ web static server (127.0.0.1:3082)
+浏览器 ──WebSocket /ws──▶ gateway (127.0.0.1:3081) ──unix socket──▶ kernel
 ```
 
 ## 目录
 
-| 路径              | 作用                                                    |
-| ----------------- | ------------------------------------------------------- |
-| `web/server/`     | 桥接层：HTTP 静态文件、WebSocket 握手/帧、gateway 转发  |
-| `web/client/`     | 浏览器端：gateway 协议客户端、账号/群/消息/邀请/申请 UI |
-| `web/public/`     | `index.html` + `style.css`                              |
-| `web/dist/client` | `tsc` 产物，构建后由桥接层挂到 `/client/*`              |
-| `web/test/`       | 桥接协议测试、真实 kernel/gateway 下的客户端 flow 测试  |
+| 路径              | 作用                                                       |
+| ----------------- | ---------------------------------------------------------- |
+| `web/server/`     | 静态资源服务器：HTML/CSS/JS、`/api/config`；不代理 gateway |
+| `web/client/`     | 浏览器端：gateway WebSocket 客户端、账号/群/消息/邀请 UI   |
+| `web/public/`     | `index.html` + `style.css`                                 |
+| `web/dist/client` | `tsc` 产物，构建后由静态服务器挂到 `/client/*`             |
+| `web/test/`       | 静态服务测试、直连 gateway 的协议测试、客户端 flow 测试    |
 
 ## 启动
 
-先按根 README 启动 kernel 并挂载 store，再启动 gateway：
+先按根 README 启动 kernel 并挂载 store，再启动 gateway 和静态服务器：
 
 ```sh
 npm install
@@ -29,53 +29,55 @@ npm run build
 # 终端 1：kernel（按根 README 挂 FsStore / AccountStore / GroupStore）
 npm run start:kernel
 
-# 终端 2
+# 终端 2：gateway WebSocket，默认 127.0.0.1:3081/ws
 npm run start:gateway
 
-# 终端 3
+# 终端 3：静态资源，默认 http://127.0.0.1:3082
 npm run start:web
-# web bridge listening on http://127.0.0.1:3082
 ```
 
-打开 <http://127.0.0.1:3082>。开发时用：
+打开 <http://127.0.0.1:3082>。页面会请求 `GET /api/config`，拿到
+`{"gatewayUrl":"ws://127.0.0.1:3081/ws"}` 后直接建 WebSocket。
+
+开发时用：
 
 ```sh
-npm run dev:web   # 先构建浏览器端，再用 tsx 直接跑桥接层
+npm run dev:web   # 先构建浏览器端，再用 tsx 直接跑静态服务
 ```
 
 注意：`npm run dev:web` 不会 watch 浏览器代码；改完 `web/client` 后重跑一次即可。
 
-## 桥接层协议
+## 静态服务接口
 
 - `GET /`、`/style.css`、`/client/*`：静态资源。
-- `GET /healthz`：`{"ok":true,"bridge":"xwechat-web"}`。
-- `GET /ws` 升级为 WebSocket。双向消息就是 gateway 的 JSON 帧：
+- `GET /healthz`：`{"ok":true,"static":"xwechat-web"}`。
+- `GET /api/config`：`{"gatewayUrl":"ws://127.0.0.1:3081/ws"}`。
+- `GET /ws`：404；静态服务不处理 WebSocket，也不会把请求转发给 gateway。
+- 其他路径：404。
 
-```json
-{"kind":"call","id":"c1","credential":{"uid":"","token":"..."},"request":{"name":"open","args":[...]}}
-```
+gateway 地址由静态服务的环境变量决定：
 
-```json
-{"kind":"return","id":"c1","result":{"ok":true,"value":{"ok":true,"value":...}}}
-```
+1. `XWECHAT_GATEWAY_URL`（完整 `ws://` / `wss://` URL）优先；
+2. 否则用 `XWECHAT_GATEWAY_HOST` + `XWECHAT_GATEWAY_PORT` 拼出
+   `ws://<host>:<port>/ws`，默认 `ws://127.0.0.1:3081/ws`。
 
-桥接层只校验 `kind`、`id`、`request`、`credential` 的形状，不解释 request；
-`credential` 只透传，不写日志。每条 WebSocket 对应一条新的 gateway TCP 连接，
-所以 gateway 的游客 token 捕获、continue 捕获、断连 logout 语义保持不变。
+浏览器端只读 `/api/config`；配置不可用时回退到
+`ws://127.0.0.1:3081/ws`。重连时会重新读取配置。
 
 ## 安全决策
 
-- **默认只监听 `127.0.0.1`**（`XWECHAT_WEB_HOST`），不提供 TLS。
-- 浏览器 WebSocket 必须带同源 `Origin`；非回环或不同端口的 Origin 在握手阶段
-  返回 403。非浏览器客户端没有 `Origin` 时按本机工具放行。
-- 单帧上限 4 MiB；非法帧关闭连接。
-- token 不写日志、不写 URL；桥接层日志只有连接编号、错误和关闭事件。
-- 静态文件拒绝目录穿越；响应带 CSP、`nosniff`、`DENY`、`no-referrer`。
+- **静态服务默认只监听 `127.0.0.1`**（`XWECHAT_WEB_HOST`），不提供 TLS。
+- 静态服务不代理 gateway、不处理 upgrade；浏览器 WebSocket 直连 gateway。
+- 静态服务响应带 CSP，`connect-src` 只放行 `'self'` 和配置里的 gateway
+  origin（例如 `ws://127.0.0.1:3081`），不是宽泛的通配。
+- gateway 的 Origin 校验由 gateway 负责：回环地址允许跨端口
+  （页面 `127.0.0.1:3082` → gateway `127.0.0.1:3081`）；非回环仍要求同 host。
+- token 不写静态服务日志、不写 URL；静态服务没有 token 可转发。
 - 浏览器端 token 存在 **`sessionStorage`**（key
   `xwechat.web.credential.v1`），只保存 `{uid, token}`；同一标签页刷新会保留，
   关闭标签页后消失；**不使用 localStorage**。游客 token 只在内存，且不持久化。
   登出、删除账号、continue 失败时清空。
-- **客户端/桥接层不 import Store 实现**。浏览器只发 gateway 的路径/动作帧；
+- **客户端/静态服务不 import Store 实现**。浏览器只发 gateway 的路径/动作帧；
   ESLint 对 `web/` 禁止 `@kernel`、`@stores` 等导入。
 
 ## 功能覆盖
@@ -100,14 +102,18 @@ rank、权限节点增删；owner 行在界面上锁定。
 
 ## 环境变量
 
-| 变量                     | 作用                                          |
-| ------------------------ | --------------------------------------------- |
-| `XWECHAT_WEB_HOST`       | 桥接层监听地址，默认 `127.0.0.1`              |
-| `XWECHAT_WEB_PORT`       | 桥接层端口，默认 `3082`；`0` 表示系统分配     |
-| `XWECHAT_GATEWAY_HOST`   | gateway 地址，默认 `127.0.0.1`                |
-| `XWECHAT_GATEWAY_PORT`   | gateway 端口，默认 `3081`                     |
-| `XWECHAT_WEB_PUBLIC_DIR` | 静态 HTML/CSS 目录，默认 `<repo>/web/public`  |
-| `XWECHAT_WEB_CLIENT_DIR` | 浏览器 JS 目录，默认 `<repo>/web/dist/client` |
+| 变量                     | 作用                                             |
+| ------------------------ | ------------------------------------------------ |
+| `XWECHAT_WEB_HOST`       | 静态服务监听地址，默认 `127.0.0.1`               |
+| `XWECHAT_WEB_PORT`       | 静态服务端口，默认 `3082`；不要占用 3080         |
+| `XWECHAT_GATEWAY_URL`    | 浏览器直连的完整 WebSocket URL；优先于 host/port |
+| `XWECHAT_GATEWAY_HOST`   | 拼 `gatewayUrl` 用，默认 `127.0.0.1`             |
+| `XWECHAT_GATEWAY_PORT`   | 拼 `gatewayUrl` 用，默认 `3081`                  |
+| `XWECHAT_WEB_PUBLIC_DIR` | 静态 HTML/CSS 目录，默认 `<repo>/web/public`     |
+| `XWECHAT_WEB_CLIENT_DIR` | 浏览器 JS 目录，默认 `<repo>/web/dist/client`    |
+
+如果 gateway 用 `XWECHAT_GATEWAY_PORT=0` 由系统分配端口，静态服务无法猜出实际
+端口，需要额外设置 `XWECHAT_GATEWAY_URL`。
 
 ## 脚本
 
@@ -115,20 +121,21 @@ rank、权限节点增删；owner 行在界面上锁定。
 | ------------------- | ----------------------------------------------- |
 | `npm run build`     | tsup 全部入口（含 `dist/web.js`）+ 编译浏览器端 |
 | `npm run build:web` | 只构建浏览器端和 `dist/web.js`                  |
-| `npm run start:web` | 运行 `dist/web.js`                              |
-| `npm run dev:web`   | 构建浏览器端后用 tsx 运行桥接层                 |
-| `npm run test:web`  | 构建 web 后跑 `web/test/*.test.ts`              |
+| `npm run start:web` | 运行静态服务 `dist/web.js`                      |
+| `npm run dev:web`   | 构建浏览器端后用 tsx 运行静态服务               |
+| `npm run test:web`  | 构建全部入口后跑 `web/test/*.test.ts`           |
 | `npm run typecheck` | 根 tsconfig + `web/tsconfig.json`               |
 | `npm run lint`      | `eslint src tests web`                          |
 
 ## 测试
 
-`npm run test:web` 会启动真实 `dist/kernel.js`（挂三个 store）和 `dist/gateway.js`，
-然后：
+`npm run test:web` 会启动真实 `dist/kernel.js`（挂三个 store）、`dist/gateway.js`
+和静态服务，然后：
 
-1. 校验静态资源、健康检查、404；
-2. 用原生 WebSocket 走 bridge 拿游客 token、读 token、注册、关闭 fd；
-3. 校验非法帧被关闭、跨站 Origin 被 403、token 不出现在 bridge 日志；
+1. 校验静态页面、`/api/config`、CSP、`/ws` 404、404 页面；
+2. 用 Node 原生 WebSocket 按 `/api/config` 直连 gateway，走游客 token、注册、
+   continue、非法帧关闭；
+3. 校验回环跨端口 Origin 被 gateway 接受、非回环不同 host 被 403；
 4. 用浏览器端 `XwechatClient` 覆盖注册、uxid 登录、资料、continue、建群、
    public discover、创建角色/rank/权限、邀请兑换、消息发送/读取、退出、
    申请/审批、转让/解散、删除账号、登出后旧 token 失效；
@@ -137,14 +144,14 @@ rank、权限节点增删；owner 行在界面上锁定。
 
 ## 已知限制 / 风险
 
-- 桥接层和 gateway 之间仍是明文 TCP，只适合本机开发；上生产需要 TLS/WSS
-  或把桥接层放到受控反向代理后面。
+- 静态服务和 gateway 之间不再有代理，但 gateway 到客户端仍是无 TLS 的
+  WebSocket，只适合本机开发；上生产需要 TLS/WSS 或受控反向代理。
 - 浏览器端没有实时推送：消息/申请需要手动刷新或切 tab 时重新拉取。
 - 消息页是 N+1 读取（先 readdir 再逐条 read），本地数据量下可接受；量大时
   应该在 gateway 侧增加批量接口。
 - 账号列表会列出所有 uid，这是 AccountStore 现有语义；生产环境需要收敛权限。
-- 没有登录限流、没有 CSRF token；桥接层只服务回环地址，且 WebSocket 有 Origin
-  校验，但仍不建议暴露到公网。
+- 没有登录限流；静态服务只服务回环地址，gateway 有 Origin 校验，但仍不建议
+  暴露到公网。
 - `sessionStorage` 按标签页隔离；关闭标签页后需要重新登录（CLI token 文件不受影响）。
 - 群设置/角色/申请按钮是否显示没有完全按权限预判，最终由 store 返回
   `permission denied` 并在界面展示。

@@ -24,11 +24,40 @@ import type {
 } from './protocol.js';
 
 /**
- * 浏览器里的 gateway 协议客户端：把 CLI 的 TCP NDJSON 换成 WebSocket，
- * 其余帧格式完全一致。所有高层操作都只通过 gateway 的路径/动作完成。
+ * 浏览器里的 gateway 协议客户端：直接连 gateway 的 WebSocket /ws，
+ * 帧格式与 CLI 完全一致。所有高层操作都只通过 gateway 的路径/动作完成。
  */
 
 const CALL_TIMEOUT_MS = 15000;
+export const DEFAULT_GATEWAY_URL = 'ws://127.0.0.1:3081/ws';
+
+/**
+ * 从静态服务的 /api/config 读取 gateway URL；静态服务不可达或配置非法时
+ * 回退到本机默认值。重连时重新读取，方便改配置后重启静态服务。
+ */
+export async function resolveGatewayUrl(): Promise<string> {
+  try {
+    const response = await fetch('/api/config', { cache: 'no-store' });
+    if (!response.ok) return DEFAULT_GATEWAY_URL;
+    const value: unknown = await response.json();
+    if (!isRecord(value)) return DEFAULT_GATEWAY_URL;
+    const gatewayUrl = value['gatewayUrl'];
+    if (typeof gatewayUrl === 'string' && isWebSocketUrl(gatewayUrl))
+      return gatewayUrl;
+  } catch {
+    /* fall through */
+  }
+  return DEFAULT_GATEWAY_URL;
+}
+
+function isWebSocketUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'ws:' || url.protocol === 'wss:';
+  } catch {
+    return false;
+  }
+}
 
 export class GatewaySocket {
   private readonly socket: WebSocket;
@@ -86,12 +115,12 @@ export class GatewaySocket {
       );
       socket.addEventListener(
         'error',
-        () => done('cannot connect to web bridge'),
+        () => done('cannot connect to gateway'),
         { once: true },
       );
       socket.addEventListener(
         'close',
-        () => done('web bridge closed the connection'),
+        () => done('gateway closed the connection'),
         { once: true },
       );
     });
@@ -147,18 +176,18 @@ export class GatewaySocket {
 
   private onMessage(data: unknown): void {
     if (typeof data !== 'string') {
-      this.failPending('invalid bridge response');
+      this.failPending('invalid gateway response');
       return;
     }
     let frame: unknown;
     try {
       frame = JSON.parse(data);
     } catch {
-      this.failPending('invalid bridge frame');
+      this.failPending('invalid gateway frame');
       return;
     }
     if (!isRecord(frame)) {
-      this.failPending('invalid bridge frame');
+      this.failPending('invalid gateway frame');
       return;
     }
     if (frame['kind'] === 'error') {

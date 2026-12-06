@@ -2,7 +2,7 @@
  * 浏览器侧的 gateway 协议类型与字节编码。
  *
  * 这里只描述 gateway 的 call/return 线格式，不 import kernel 的 Store 契约，
- * 也不包含任何 store 业务函数。浏览器通过 bridge 的 WebSocket 发这些帧。
+ * 也不包含任何 store 业务函数。浏览器直接通过 gateway 的 WebSocket 发这些帧。
  */
 
 export type Credential = { readonly uid: string; readonly token: string };
@@ -78,7 +78,7 @@ export function fail<T>(error: string): Outcome<T> {
   return { ok: false, error };
 }
 
-/** 客户端只认 gateway 的路径形状；absolute/relative 由 bridge 原样转发。 */
+/** 客户端只认 gateway 的路径形状；absolute/relative 由 gateway 原样转发。 */
 export function target(path: string): StorePathWire {
   return { absolute: path, relative: path };
 }

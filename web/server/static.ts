@@ -49,7 +49,10 @@ export function sendJson(
   response.end(body);
 }
 
-export function setSecurityHeaders(response: ServerResponse): void {
+export function setSecurityHeaders(
+  response: ServerResponse,
+  connectSources: readonly string[],
+): void {
   response.setHeader(
     'Content-Security-Policy',
     [
@@ -57,7 +60,7 @@ export function setSecurityHeaders(response: ServerResponse): void {
       "script-src 'self'",
       "style-src 'self'",
       "img-src 'self' data:",
-      "connect-src 'self' ws://127.0.0.1:* ws://localhost:* ws://[::1]:*",
+      `connect-src ${["'self'", ...connectSources].join(' ')}`,
       "frame-ancestors 'none'",
       "base-uri 'none'",
       "form-action 'self'",

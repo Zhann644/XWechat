@@ -19,7 +19,7 @@ function sourceFiles(dir: string): string[] {
   return files;
 }
 
-test('web 客户端/桥接层不 import kernel 或 store 实现', () => {
+test('web 客户端/静态服务不 import kernel 或 store 实现', () => {
   const forbidden = /from\s+['"](@kernel|@stores|@utils|@helpers|@matrix)/;
   for (const file of [
     ...sourceFiles(path.join(repoRoot, 'web/client')),

@@ -2,18 +2,22 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { createBridgeServer } from './bridge';
+import { createStaticServer } from './static-server';
 
 /**
- * Web 桥接层入口。
+ * Web 静态资源服务入口。
+ *
+ * 浏览器从 /api/config 拿到 gatewayUrl，然后直接连 gateway 的 WebSocket；
+ * 这个进程不代理 gateway，也不处理 /ws。
  *
  * 用法: node dist/web.js
  *
  * 环境变量:
  *   XWECHAT_WEB_HOST           默认 127.0.0.1（只监听本机）
- *   XWECHAT_WEB_PORT           默认 3082
- *   XWECHAT_GATEWAY_HOST       默认 127.0.0.1
- *   XWECHAT_GATEWAY_PORT       默认 3081
+ *   XWECHAT_WEB_PORT           默认 3082（不要占用 3080）
+ *   XWECHAT_GATEWAY_HOST       写进前端配置，默认 127.0.0.1
+ *   XWECHAT_GATEWAY_PORT       写进前端配置，默认 3081
+ *   XWECHAT_GATEWAY_URL        可选，完整 WebSocket URL；优先于 host/port
  *   XWECHAT_WEB_PUBLIC_DIR     默认 <repo>/web/public
  *   XWECHAT_WEB_CLIENT_DIR     默认 <repo>/web/dist/client
  */
@@ -47,6 +51,27 @@ async function main(): Promise<number> {
     return 2;
   }
 
+  const rawGatewayUrl = process.env['XWECHAT_GATEWAY_URL'];
+  let gatewayUrl: string;
+  if (rawGatewayUrl !== undefined && rawGatewayUrl !== '') {
+    const normalized = normalizeGatewayUrl(rawGatewayUrl);
+    if (normalized === undefined) {
+      process.stderr.write(
+        `invalid XWECHAT_GATEWAY_URL (expected ws:// or wss://): ${rawGatewayUrl}\n`,
+      );
+      return 2;
+    }
+    gatewayUrl = normalized;
+  } else {
+    if (gatewayPort === 0) {
+      process.stderr.write(
+        'XWECHAT_GATEWAY_PORT=0 needs XWECHAT_GATEWAY_URL so the browser knows the actual port\n',
+      );
+      return 2;
+    }
+    gatewayUrl = buildGatewayUrl(gatewayHost, gatewayPort);
+  }
+
   const root = findRepoRoot();
   const publicDir =
     process.env['XWECHAT_WEB_PUBLIC_DIR'] ?? path.join(root, 'web', 'public');
@@ -65,16 +90,15 @@ async function main(): Promise<number> {
 
   if (!isLoopback(host))
     process.stderr.write(
-      `warning: ${host} is not loopback; the bridge has no TLS and trusts Origin checks for browser clients\n`,
+      `warning: ${host} is not loopback; the static server has no TLS and gateway Origin checks still apply\n`,
     );
 
-  const server = await createBridgeServer({
+  const server = await createStaticServer({
     host,
     port,
-    gatewayHost,
-    gatewayPort,
     publicDir,
     clientDir,
+    gatewayUrl,
   });
   if (typeof server === 'string') {
     process.stderr.write(`cannot listen on ${host}:${port}: ${server}\n`);
@@ -82,11 +106,9 @@ async function main(): Promise<number> {
   }
 
   process.stdout.write(
-    `web bridge listening on http://${host}:${server.port}\n`,
+    `web static server listening on http://${host}:${server.port}\n`,
   );
-  process.stdout.write(
-    `web bridge gateway target ${gatewayHost}:${gatewayPort}\n`,
-  );
+  process.stdout.write(`web static server gateway websocket ${gatewayUrl}\n`);
 
   const stop = (): void => {
     void server.close().then(() => process.exit(0));
@@ -107,6 +129,29 @@ function readPort(
   if (!Number.isInteger(value) || value < 0 || value > 65535)
     return `invalid ${name}: ${raw}`;
   return value;
+}
+
+function normalizeGatewayUrl(raw: string): string | undefined {
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'ws:' && url.protocol !== 'wss:') return undefined;
+    if (url.pathname === '' || url.pathname === '/') url.pathname = '/ws';
+    return url.toString();
+  } catch {
+    return undefined;
+  }
+}
+
+function buildGatewayUrl(host: string, port: number): string {
+  return `ws://${browserHost(host)}:${port}/ws`;
+}
+
+/** 0.0.0.0 / :: 是监听地址，不是浏览器能连的地址。 */
+function browserHost(host: string): string {
+  if (host === '0.0.0.0') return '127.0.0.1';
+  if (host === '::' || host === '::1') return '[::1]';
+  if (host.includes(':') && !host.startsWith('[')) return `[${host}]`;
+  return host;
 }
 
 function isLoopback(host: string): boolean {

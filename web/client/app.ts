@@ -1,4 +1,9 @@
-import { ALL_PERMISSIONS, GatewaySocket, XwechatClient } from './gateway.js';
+import {
+  ALL_PERMISSIONS,
+  GatewaySocket,
+  XwechatClient,
+  resolveGatewayUrl,
+} from './gateway.js';
 import type {
   ApplicationInfo,
   GroupSettingsInfo,
@@ -11,7 +16,7 @@ import type { Credential, Outcome } from './protocol.js';
 
 /**
  * 纯 DOM 的 Web 客户端。没有框架，也没有任何 store 依赖：
- * 所有数据都来自 gateway 的路径/动作，经 bridge 的 WebSocket 转发。
+ * 所有数据都来自 gateway 的路径/动作，浏览器直接连 gateway WebSocket。
  */
 
 const STORAGE_KEY = 'xwechat.web.credential.v1';
@@ -191,7 +196,7 @@ async function runVoid(
 
 function requireClient(): XwechatClient | undefined {
   if (client === undefined || !client.connected) {
-    fail('尚未连接 web bridge');
+    fail('尚未连接 gateway');
     return undefined;
   }
   return client;
@@ -260,16 +265,13 @@ async function connect(): Promise<void> {
   const previous = client?.currentCredential ?? loadStoredCredential();
   client?.close();
 
-  const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
-  const socket = await GatewaySocket.connect(
-    `${scheme}://${location.host}/ws`,
-    () => {
-      if (current !== generation) return;
-      setConnection('offline', '连接断开');
-      log('web bridge 连接断开', 'error');
-      scheduleReconnect();
-    },
-  );
+  const gatewayUrl = await resolveGatewayUrl();
+  const socket = await GatewaySocket.connect(gatewayUrl, () => {
+    if (current !== generation) return;
+    setConnection('offline', 'gateway 连接断开');
+    log(`gateway 连接断开: ${gatewayUrl}`, 'error');
+    scheduleReconnect();
+  });
 
   if (current !== generation) {
     if (typeof socket !== 'string') socket.close();
@@ -277,12 +279,13 @@ async function connect(): Promise<void> {
   }
   if (typeof socket === 'string') {
     setConnection('offline', '连接失败');
-    log(`连接 web bridge 失败: ${socket}`, 'error');
+    log(`连接 gateway 失败: ${socket}`, 'error');
     scheduleReconnect();
     return;
   }
 
   client = new XwechatClient(socket);
+  log(`已连接 gateway: ${gatewayUrl}`);
   // 游客 token 会在旧 WebSocket 断开时被 gateway 自动 logout，重连后不要复用。
   if (previous !== undefined && previous.uid !== '')
     client.setCredential(previous);

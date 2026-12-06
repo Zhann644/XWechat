@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createBridgeServer } from '../server/bridge';
+import { createStaticServer } from '../server/static-server';
 
 const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -12,13 +12,13 @@ const repoRoot = path.resolve(
 );
 
 export type Stack = {
-  readonly bridgePort: number;
   readonly gatewayPort: number;
   readonly logs: string[];
   readonly dir: string;
   stop(): Promise<void>;
 };
 
+/** 真实 dist/kernel.js + dist/gateway.js；浏览器测试直连 gateway 的 WebSocket。 */
 export async function startStack(): Promise<Stack> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xwechat-web-'));
   const socketPath = path.join(dir, 'kernel.sock');
@@ -92,34 +92,45 @@ export async function startStack(): Promise<Stack> {
   assert.ok(match);
   const gatewayPort = Number(match[1]);
 
-  const logs: string[] = [];
-  const bridge = await createBridgeServer({
-    host: '127.0.0.1',
-    port: 0,
-    gatewayHost: '127.0.0.1',
-    gatewayPort,
-    publicDir: path.join(repoRoot, 'web/public'),
-    clientDir: path.join(repoRoot, 'web/dist/client'),
-    log: (line) => {
-      logs.push(line);
-    },
-  });
-  if (typeof bridge === 'string') assert.fail(`bridge: ${bridge}`);
-
   let stopped = false;
   return {
-    bridgePort: bridge.port,
     gatewayPort,
-    logs,
+    logs: [kernelOutput, gatewayOutput],
     dir,
     stop: async () => {
       if (stopped) return;
       stopped = true;
-      await bridge.close();
       gateway.kill('SIGKILL');
       kernel.kill('SIGKILL');
       fs.rmSync(dir, { recursive: true, force: true });
     },
+  };
+}
+
+export type StaticServerHandle = {
+  readonly port: number;
+  readonly gatewayUrl: string;
+  close(): Promise<void>;
+};
+
+export async function startStaticServer(
+  gatewayUrl = 'ws://127.0.0.1:3081/ws',
+): Promise<StaticServerHandle> {
+  const server = await createStaticServer({
+    host: '127.0.0.1',
+    port: 0,
+    gatewayUrl,
+    publicDir: path.join(repoRoot, 'web/public'),
+    clientDir: path.join(repoRoot, 'web/dist/client'),
+    log: () => {
+      /* 静默；静态测试不需要访问日志 */
+    },
+  });
+  if (typeof server === 'string') assert.fail(`static server: ${server}`);
+  return {
+    port: server.port,
+    gatewayUrl: server.gatewayUrl,
+    close: () => server.close(),
   };
 }
 

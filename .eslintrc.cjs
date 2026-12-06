@@ -101,7 +101,7 @@ module.exports = {
 
   overrides: [
     {
-      // Web 客户端和桥接层只能通过 gateway 协议访问，不能 import store 实现。
+      // Web 客户端和静态服务只能通过 gateway 协议访问，不能 import store 实现。
       files: ['web/server/**/*.ts', 'web/client/**/*.ts'],
       env: { node: true, browser: true, es2022: true },
       rules: {
@@ -121,7 +121,7 @@ module.exports = {
                   '@matrix/*',
                 ],
                 message:
-                  'Web 客户端/桥接层只能通过 gateway 协议访问；禁止 import kernel/store 实现。',
+                  'Web 客户端/静态服务只能通过 gateway 协议访问；禁止 import kernel/store 实现。',
               },
               {
                 group: ['..', '../**'],
@@ -154,7 +154,7 @@ module.exports = {
                   '@matrix/*',
                 ],
                 message:
-                  'Web 测试通过 bridge/client 的公开入口访问，不直接 import store 实现。',
+                  'Web 测试通过静态服务/client 的公开入口访问，不直接 import store 实现。',
               },
             ],
           },
