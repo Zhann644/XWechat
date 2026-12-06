@@ -32,6 +32,8 @@ export function accountNodes(fixture: AccountFixture): MatrixNode[] {
     { id: 'register', path: '/register', kind: 'file' },
     { id: 'login', path: '/login', kind: 'file' },
     { id: 'continue', path: '/continue', kind: 'dir' },
+    { id: 'continueUid', path: '/continue/uid', kind: 'file' },
+    { id: 'continueToken', path: '/continue/token', kind: 'file' },
     { id: 'logout', path: '/logout', kind: 'file' },
     { id: 'verify', path: '/verify', kind: 'file' },
     { id: 'uidof', path: `/uidof/${fixture.aliceUxid}`, kind: 'file' },
@@ -76,6 +78,51 @@ export function groupNodes(fixture: GroupFixture): MatrixNode[] {
         path: `/${gid}/settings`,
         kind: 'dir',
       },
+      {
+        id: `${visibility}/settingsVisibility`,
+        path: `/${gid}/settings/visibility`,
+        kind: 'file',
+      },
+      {
+        id: `${visibility}/settingsMemberRole`,
+        path: `/${gid}/settings/memberRole`,
+        kind: 'file',
+      },
+      {
+        id: `${visibility}/settingsNonMemberRole`,
+        path: `/${gid}/settings/nonMemberRole`,
+        kind: 'file',
+      },
+      {
+        id: `${visibility}/settingsFormerOwnerRole`,
+        path: `/${gid}/settings/formerOwnerRole`,
+        kind: 'file',
+      },
+      {
+        id: `${visibility}/settingsRoles`,
+        path: `/${gid}/settings/roles`,
+        kind: 'dir',
+      },
+      {
+        id: `${visibility}/settingsRole`,
+        path: `/${gid}/settings/roles/visitor`,
+        kind: 'dir',
+      },
+      {
+        id: `${visibility}/settingsRoleRank`,
+        path: `/${gid}/settings/roles/visitor/rank`,
+        kind: 'file',
+      },
+      {
+        id: `${visibility}/settingsRolePermissions`,
+        path: `/${gid}/settings/roles/visitor/permissions`,
+        kind: 'dir',
+      },
+      {
+        id: `${visibility}/settingsRolePermission`,
+        path: `/${gid}/settings/roles/visitor/permissions/group.read`,
+        kind: 'file',
+      },
       { id: `${visibility}/members`, path: `/${gid}/members`, kind: 'dir' },
       {
         id: `${visibility}/member`,
@@ -93,6 +140,21 @@ export function groupNodes(fixture: GroupFixture): MatrixNode[] {
         kind: 'dir',
       },
       {
+        id: `${visibility}/messageBody`,
+        path: `/${gid}/messages/${group.mid}/body`,
+        kind: 'file',
+      },
+      {
+        id: `${visibility}/messageSender`,
+        path: `/${gid}/messages/${group.mid}/sender`,
+        kind: 'file',
+      },
+      {
+        id: `${visibility}/messageCreatedAt`,
+        path: `/${gid}/messages/${group.mid}/createdAt`,
+        kind: 'file',
+      },
+      {
         id: `${visibility}/invites`,
         path: `/${gid}/invites`,
         kind: 'dir',
@@ -101,6 +163,16 @@ export function groupNodes(fixture: GroupFixture): MatrixNode[] {
         id: `${visibility}/invite`,
         path: `/${gid}/invites/${group.invite}`,
         kind: 'dir',
+      },
+      {
+        id: `${visibility}/inviteCreatedBy`,
+        path: `/${gid}/invites/${group.invite}/createdBy`,
+        kind: 'file',
+      },
+      {
+        id: `${visibility}/inviteExpiresAt`,
+        path: `/${gid}/invites/${group.invite}/expiresAt`,
+        kind: 'file',
       },
       {
         id: `${visibility}/applications`,

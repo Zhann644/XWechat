@@ -77,6 +77,37 @@ test('account token/continue 使用新协议', async () => {
         assert.equal(Bytes.to(read.value), fixture.actors.alice.token);
       await fixture.store.close(token.value);
     }
+    const uxid = await fixture.store.open(
+      fixture.actors.alice,
+      path(`/${fixture.aliceUid}/uxid`),
+      StoreOptions.read,
+    );
+    assert.ok(uxid.ok);
+    if (uxid.ok) {
+      const read = await fixture.store.read(uxid.value, ReadOptions.all);
+      assert.ok(read.ok);
+      if (read.ok) assert.equal(Bytes.to(read.value), fixture.aliceUxid);
+      await fixture.store.close(uxid.value);
+    }
+
+    const fields = await fixture.store.open(
+      fixture.actors.alice,
+      path(`/${fixture.aliceUid}`),
+      StoreOptions.read,
+    );
+    assert.ok(fields.ok);
+    if (fields.ok) {
+      const read = await fixture.store.readdir(fields.value, {
+        offset: 0,
+        limit: 100,
+      });
+      assert.ok(read.ok);
+      if (read.ok) {
+        assert.deepEqual(read.value, ['nickname', 'email']);
+        assert.equal(read.value.includes('uxid'), false);
+      }
+      await fixture.store.close(fields.value);
+    }
   } finally {
     fixture.dispose();
   }

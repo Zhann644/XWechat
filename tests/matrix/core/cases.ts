@@ -116,6 +116,7 @@ function accountFdActor(node: MatrixNode): AccountActor {
   if (node.id === 'verify') return 'gateway';
   if (node.id === 'login') return 'loginAlice';
   if (node.id === 'continue' || node.id === 'account') return 'alice';
+  if (node.id === 'continueUid' || node.id === 'continueToken') return 'alice';
   if (
     node.id === 'uxid' ||
     node.id === 'nickname' ||
@@ -129,7 +130,13 @@ function accountFdActor(node: MatrixNode): AccountActor {
 }
 
 function groupFdActor(node: MatrixNode): GroupActor {
-  if (node.id.endsWith('/message')) return 'member';
+  if (
+    node.id.endsWith('/message') ||
+    node.id.endsWith('/messageBody') ||
+    node.id.endsWith('/messageSender') ||
+    node.id.endsWith('/messageCreatedAt')
+  )
+    return 'member';
   return 'owner';
 }
 
@@ -152,16 +159,17 @@ function accountPayload(node: MatrixNode): string {
 
 function groupPayload(node: MatrixNode): string {
   if (node.id.endsWith('/name') || node.id.endsWith('/gxid')) return 'x';
-  if (node.id.endsWith('/settings'))
-    return JSON.stringify({ visibility: 'public' });
-  if (node.id.endsWith('/member')) return JSON.stringify({ role: 'member' });
-  if (node.id.endsWith('/owner')) return JSON.stringify({ uid: 'u-member' });
-  if (node.id.endsWith('/messages')) return JSON.stringify({ body: 'x' });
-  if (node.id.endsWith('/invites')) return '{}';
-  if (node.id.endsWith('/application'))
-    return JSON.stringify({ status: 'approved' });
-  if (node.id.endsWith('/applications'))
-    return JSON.stringify({ status: 'approved' });
+  if (node.id.endsWith('/settingsVisibility')) return 'public';
+  if (node.id.endsWith('/settingsMemberRole')) return 'member';
+  if (node.id.endsWith('/settingsNonMemberRole')) return 'visitor';
+  if (node.id.endsWith('/settingsFormerOwnerRole')) return 'admin';
+  if (node.id.endsWith('/settingsRoleRank')) return '0';
+  if (node.id.endsWith('/member')) return 'member';
+  if (node.id.endsWith('/owner')) return 'u-member';
+  if (node.id.endsWith('/messages')) return 'x';
+  if (node.id.endsWith('/invites')) return '';
+  if (node.id.endsWith('/application')) return 'approved';
+  if (node.id.endsWith('/applications')) return 'approved';
   return '{}';
 }
 

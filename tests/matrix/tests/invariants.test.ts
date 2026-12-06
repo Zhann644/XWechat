@@ -417,3 +417,100 @@ test('visitor 可被授予 invites.manage 并自行兑换加入', async () => {
     fixture.dispose();
   }
 });
+
+test('消息 sender / createdAt 元数据', async () => {
+  const fixture = await createGroupFixture();
+  try {
+    const group = fixture.groups.private;
+    const readField = async (field: string): Promise<string | undefined> => {
+      const fd = await fixture.store.open(
+        fixture.actors.member,
+        path(`/${group.gid}/messages/${group.mid}/${field}`),
+        StoreOptions.read,
+      );
+      if (!fd.ok) return undefined;
+      const read = await fixture.store.read(fd.value, ReadOptions.all);
+      await fixture.store.close(fd.value);
+      return read.ok ? Bytes.to(read.value) : undefined;
+    };
+
+    assert.equal(await readField('body'), 'hello');
+    assert.equal(await readField('sender'), 'u-member');
+    const createdAt = await readField('createdAt');
+    assert.ok(createdAt !== undefined);
+    if (createdAt !== undefined) {
+      assert.equal(Number.isFinite(Number(createdAt)), true);
+      assert.ok(Number(createdAt) > 0);
+    }
+  } finally {
+    fixture.dispose();
+  }
+});
+
+test('邀请过期后不能再兑换', async () => {
+  const fixture = await createGroupFixture();
+  try {
+    const group = fixture.groups.public;
+    const db = new DatabaseSync(nodePath.join(fixture.root, 'index.db'));
+    try {
+      db.prepare(
+        'UPDATE invites SET expires_at = ? WHERE gid = ? AND code = ?',
+      ).run(Date.now() - 1000, group.gid, group.invite);
+    } finally {
+      db.close();
+    }
+
+    const expired = await fixture.store.open(
+      fixture.actors.outsider,
+      path(`/${group.gid}/invites/${group.invite}`),
+      StoreOptions.write,
+    );
+    assert.equal(expired.ok, false);
+  } finally {
+    fixture.dispose();
+  }
+});
+
+test('申请通过后创建成员并删除申请', async () => {
+  const fixture = await createGroupFixture();
+  try {
+    const group = fixture.groups.private;
+    const review = await fixture.store.open(
+      fixture.actors.owner,
+      path(`/${group.gid}/applications/u-outsider`),
+      StoreOptions.write,
+    );
+    assert.ok(review.ok);
+    if (review.ok) {
+      const written = await fixture.store.write(
+        review.value,
+        Bytes.from('approved'),
+        WriteOptions.overwrite,
+      );
+      assert.ok(written.ok);
+      await fixture.store.close(review.value);
+    }
+
+    const member = await fixture.store.open(
+      fixture.actors.owner,
+      path(`/${group.gid}/members/u-outsider`),
+      StoreOptions.read,
+    );
+    assert.ok(member.ok);
+    if (member.ok) {
+      const read = await fixture.store.read(member.value, ReadOptions.all);
+      assert.ok(read.ok);
+      if (read.ok) assert.equal(Bytes.to(read.value), 'member');
+      await fixture.store.close(member.value);
+    }
+
+    const application = await fixture.store.open(
+      fixture.actors.owner,
+      path(`/${group.gid}/applications/u-outsider`),
+      StoreOptions.read,
+    );
+    assert.equal(application.ok, false);
+  } finally {
+    fixture.dispose();
+  }
+});
