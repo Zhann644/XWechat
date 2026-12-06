@@ -9,6 +9,9 @@ export type FunctionOf<T, K extends keyof T> = Extract<
   (...args: never[]) => unknown
 >;
 
+/** 方法名联合类型；Store 路由里的 fn 用它，不从 StoreCallRequest 反推。 */
+export type MethodName<T> = FunctionKeys<T>;
+
 export type MethodUnion<T> = {
   [K in FunctionKeys<T>]: {
     name: K;

@@ -1,5 +1,5 @@
 import { ulid } from 'ulid';
-import { MethodUnion } from '@utils/method';
+import { MethodName, MethodUnion } from '@utils/method';
 import { Credential } from './cred';
 import { Path } from './path';
 import { Kernel } from './kernel';
@@ -149,6 +149,44 @@ export const StoreResult = {
 /** 一次 store 调用：方法名 + 参数。kernel 按名字索引 store，不做别的检测。 */
 export type StoreCallRequest = MethodUnion<Store>;
 
+/** fn 的联合类型：'open' | 'read' | 'write' | ...。 */
+export type StoreCallFn = MethodName<Store>;
+
+/**
+ * 从 /group/<gid>/messages/<mid>/body 这类路径模板提取参数元组。
+ *
+ * 这里只关心“有几个参数”，不把占位符名字带进类型：
+ * 运行时参数永远是 string，所以 handler 里应该是 gid: string、mid: string，
+ * 而不是 gid: "gid"、mid: "mid"。
+ */
+export type PathParams<Pattern extends string> =
+  Pattern extends `${string}<${string}>${infer Rest}`
+    ? [string, ...PathParams<Rest>]
+    : [];
+
+/**
+ * 数据驱动路由：fn + on + handle。
+ *
+ * handle 的参数顺序：
+ *   1. 该方法原本的参数，例如 open(cred, path, options)；
+ *   2. 路径模板参数，例如 gid、mid。
+ */
+export type StoreRouteHandler<
+  Fn extends StoreCallFn,
+  Pattern extends string,
+> = (
+  ...args: [...Parameters<Store[Fn]>, ...PathParams<Pattern>]
+) => ReturnType<Store[Fn]>;
+
+export type StoreRoute<
+  Fn extends StoreCallFn = StoreCallFn,
+  Pattern extends string = string,
+> = {
+  readonly fn: Fn;
+  readonly on: Pattern;
+  readonly handle: StoreRouteHandler<Fn, Pattern>;
+};
+
 export type StoreCallError =
   'call failed' | 'master store not exists' | 'store method not exists';
 
@@ -212,20 +250,6 @@ export const Bytes = {
     return bytes.slice(offset, Math.min(bytes.length, offset + limit));
   },
 };
-
-/** 把 JSON 值编码成 store 的字节。 */
-export function JSON2Bytes(value: unknown): Bytes {
-  return Bytes.from(JSON.stringify(value) ?? '');
-}
-
-/** 把 store 字节解成 JSON；解析失败返回 undefined。 */
-export function Bytes2JSON<T = unknown>(value: Bytes): T | undefined {
-  try {
-    return JSON.parse(Bytes.to(value)) as T;
-  } catch {
-    return undefined;
-  }
-}
 
 // ----- options
 

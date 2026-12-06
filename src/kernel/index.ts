@@ -10,6 +10,8 @@ export { Kernel } from './kernel';
 export { Registry } from './registry';
 export { KernelServer } from './server';
 export { KernelClient } from './client';
+export { StoreRouter } from './store-router';
+export type { StoreRouteMatch } from './store-router';
 export { initLogger } from './cli';
 
 // ----- 路径与身份
@@ -26,6 +28,10 @@ export type {
   StoreConstructor,
   StoreError,
   StoreCallRequest,
+  StoreCallFn,
+  PathParams,
+  StoreRouteHandler,
+  StoreRoute,
   StoreCallError,
   WireBytes,
 } from './store-utils';
@@ -42,8 +48,6 @@ export {
   readdirPage,
   WriteOptions,
   Bytes,
-  JSON2Bytes,
-  Bytes2JSON,
   toWire,
   fromWire,
 } from './store-utils';

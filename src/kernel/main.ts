@@ -22,6 +22,7 @@ import * as credModule from './cred';
 import * as kernelModule from './kernel';
 import * as pathModule from './path';
 import * as registryModule from './registry';
+import * as storeRouterModule from './store-router';
 import * as storeUtils from './store-utils';
 
 /**
@@ -38,6 +39,7 @@ const storeExternals = new Map<string, ModuleExports>([
       ...kernelModule,
       ...pathModule,
       ...registryModule,
+      ...storeRouterModule,
       ...storeUtils,
     },
   ],
