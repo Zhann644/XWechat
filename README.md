@@ -101,7 +101,7 @@ node dist/client.js --token-file ~/.xwechat/token.json
 
 | 命令                                                                                | 作用                                     |
 | ----------------------------------------------------------------------------------- | ---------------------------------------- |
-| `register <password>`                                                               | 注册，uid 由服务端生成，uxid 稍后设置     |
+| `register <password>`                                                               | 注册，uid 由服务端生成，uxid 稍后设置    |
 | `login <uid\|uxid> <password>`                                                      | 登录                                     |
 | `whoami`                                                                            | 查看当前 uid（continue 续期）            |
 | `get <uxid\|nickname\|email>`                                                       | 读本人字段                               |
@@ -197,14 +197,14 @@ type Credential = { readonly uid: string; readonly token: string };
 
 ## 认证节点
 
-| 节点                    | 读写           | 输入                  | 行为                                            |
-| ----------------------- | -------------- | --------------------- | ----------------------------------------------- |
-| `/account/token`        | 只读           | —                     | 发 ULID 游客 token，返回 token 文本             |
-| `/account/register`     | 只写（游客）   | 密码文本              | 生成 uid、建号，游客 token 转正                 |
-| `/account/login`        | 只写（游客）   | 密码文本              | 目标只接受 uid，来自 `cred.uid`，校验后转正     |
-| `/account/uidof/<uxid>` | 只读           | —                     | 返回 uxid 对应的 uid，供客户端登录前解析        |
-| `/account/continue`     | 只写（已登录） | —                     | 空写入续期；目录子节点 uid/token 只读           |
-| `/account/logout`       | 只写           | —                     | 删除 `cred.token` 对应的 session                |
+| 节点                    | 读写           | 输入     | 行为                                        |
+| ----------------------- | -------------- | -------- | ------------------------------------------- |
+| `/account/token`        | 只读           | —        | 发 ULID 游客 token，返回 token 文本         |
+| `/account/register`     | 只写（游客）   | 密码文本 | 生成 uid、建号，游客 token 转正             |
+| `/account/login`        | 只写（游客）   | 密码文本 | 目标只接受 uid，来自 `cred.uid`，校验后转正 |
+| `/account/uidof/<uxid>` | 只读           | —        | 返回 uxid 对应的 uid，供客户端登录前解析    |
+| `/account/continue`     | 只写（已登录） | —        | 空写入续期；目录子节点 uid/token 只读       |
+| `/account/logout`       | 只写           | —        | 删除 `cred.token` 对应的 session            |
 
 规则：
 

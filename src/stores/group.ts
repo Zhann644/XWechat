@@ -1020,7 +1020,11 @@ export class GroupStore implements Store {
     });
   }
 
-  private createMessage(gid: string, sender: string, data: Bytes): StoreResult<string> {
+  private createMessage(
+    gid: string,
+    sender: string,
+    data: Bytes,
+  ): StoreResult<string> {
     const mid = nextId();
     const db = this.openMessageDb(gid, true);
     if (db === undefined) return StoreResult.error('invalid argument');
@@ -1968,11 +1972,7 @@ export class GroupStore implements Store {
           if (!this.can(gid, handle.credential.uid, 'messages.write')) {
             return StoreResult.error('permission denied');
           }
-          const created = this.createMessage(
-            gid,
-            handle.credential.uid,
-            data,
-          );
+          const created = this.createMessage(gid, handle.credential.uid, data);
           if (!created.ok) return created;
           this.pendingMessages.set(fd, created.value);
           return StoreResult.ok();

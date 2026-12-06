@@ -272,8 +272,7 @@ function rememberOpen(
   if (target === '/account/token') sets.tokenFds.add(fd);
   else if (target === '/account/continue') sets.continueFds.add(fd);
   else if (target === '/account/continue/uid') sets.continueUidFds.add(fd);
-  else if (target === '/account/continue/token')
-    sets.continueTokenFds.add(fd);
+  else if (target === '/account/continue/token') sets.continueTokenFds.add(fd);
   else if (target === '/account/register' || target === '/account/login')
     sets.promotionFds.add(fd);
   else if (target === '/account/logout') sets.logoutFds.add(fd);

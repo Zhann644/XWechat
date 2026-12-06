@@ -28,7 +28,7 @@
 | `Account` 字段        | `nickname`、`email`、`passwordSalt`、`passwordHash`                       |
 | `selfspace`           | 删除；`email` 直接挂 uid 下                                               |
 | 改密码                | 保留 `/account/<uid>/password` 虚拟节点，写明文                           |
-| continue 返回         | 写 `/account/continue` 续期；`uid` / `token` 子节点只读，不续期                  |
+| continue 返回         | 写 `/account/continue` 续期；`uid` / `token` 子节点只读，不续期           |
 
 ---
 
@@ -124,15 +124,15 @@ login 的 `cred.uid` 只接受 uid；客户端如果拿到的是 uxid，先读 `
 
 ### 5.1 认证节点
 
-| 路径                    | 读/写 | 谁能用      | 行为                                                      |
-| ----------------------- | ----- | ----------- | --------------------------------------------------------- |
-| `/account/token`         | read  | 任何人      | 发游客 token，写进 `empty.sessions`，返回 token 文本       |
-| `/account/register`      | write | 游客        | 密码文本；系统生成 uid，游客 token 转正                     |
-| `/account/login`         | write | 游客        | 密码文本；目标 uid 来自 `cred.uid`，游客 token 转正         |
-| `/account/uidof/<uxid>`  | read  | 任何人      | 返回 uxid 对应的 uid，客户端登录前解析                      |
-| `/account/continue`      | write | 已登录      | 空写入续期；read 目录，子节点 `uid` / `token`               |
-| `/account/logout`        | write | 游客/已登录 | 删掉 `cred.token` 对应的 session                             |
-| `/account/verify`        | write | uid=0       | `uid\0token` 校验客户端身份；失败 `invalid argument`        |
+| 路径                    | 读/写 | 谁能用      | 行为                                                 |
+| ----------------------- | ----- | ----------- | ---------------------------------------------------- |
+| `/account/token`        | read  | 任何人      | 发游客 token，写进 `empty.sessions`，返回 token 文本 |
+| `/account/register`     | write | 游客        | 密码文本；系统生成 uid，游客 token 转正              |
+| `/account/login`        | write | 游客        | 密码文本；目标 uid 来自 `cred.uid`，游客 token 转正  |
+| `/account/uidof/<uxid>` | read  | 任何人      | 返回 uxid 对应的 uid，客户端登录前解析               |
+| `/account/continue`     | write | 已登录      | 空写入续期；read 目录，子节点 `uid` / `token`        |
+| `/account/logout`       | write | 游客/已登录 | 删掉 `cred.token` 对应的 session                     |
+| `/account/verify`       | write | uid=0       | `uid\0token` 校验客户端身份；失败 `invalid argument` |
 
 ### 5.2 账号字段
 

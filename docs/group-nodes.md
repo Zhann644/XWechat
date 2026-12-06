@@ -5,38 +5,38 @@
 
 ## 1. 根节点
 
-| 路径                  | 类型 | 读                                             | 写 / 其他                     |
-| --------------------- | ---- | ---------------------------------------------- | ----------------------------- |
-| `/group`              | d    | open read；readdir 返回我加入的 gid            | write 拒绝；mkdir/rename 拒绝 |
-| `/group/create`       | f    | write 后 read 返回 gid 文本；同 fd 可重复读     | 创建群                        |
+| 路径                  | 类型 | 读                                               | 写 / 其他                     |
+| --------------------- | ---- | ------------------------------------------------ | ----------------------------- |
+| `/group`              | d    | open read；readdir 返回我加入的 gid              | write 拒绝；mkdir/rename 拒绝 |
+| `/group/create`       | f    | write 后 read 返回 gid 文本；同 fd 可重复读      | 创建群                        |
 | `/group/discover`     | d    | open read；readdir 返回 visibility=public 的 gid | write 拒绝；rmdir/rename 拒绝 |
-| `/group/gidof/<gxid>` | f    | open read；read 返回 gid 文本                  | write 拒绝                    |
+| `/group/gidof/<gxid>` | f    | open read；read 返回 gid 文本                    | write 拒绝                    |
 
 非成员读字段时使用 `settings.nonMemberRole` 的权限。visibility 只控制 discover，不控制 `/group/gidof`。
 
 ## 2. 群节点
 
-| 路径                    | 类型 | 读                            | 写 / 其他                                       |
-| ----------------------- | ---- | ----------------------------- | ----------------------------------------------- |
-| `/group/<gid>`          | d    | open read；readdir 返回子节点 | write 拒绝；rmdir 需要 `group.dissolve`         |
-| `/group/<gid>/name`     | f    | `group.read`                  | `group.editName`                                |
-| `/group/<gid>/gxid`     | f    | `group.read`                  | `group.editGxid`                                |
-| `/group/<gid>/owner`    | f    | `group.read`                  | `owner.transfer`；写 uid 文本                   |
-| `/group/<gid>/settings` | d    | `group.readSettings`          | 子节点写；见第 3 节                             |
+| 路径                    | 类型 | 读                            | 写 / 其他                               |
+| ----------------------- | ---- | ----------------------------- | --------------------------------------- |
+| `/group/<gid>`          | d    | open read；readdir 返回子节点 | write 拒绝；rmdir 需要 `group.dissolve` |
+| `/group/<gid>/name`     | f    | `group.read`                  | `group.editName`                        |
+| `/group/<gid>/gxid`     | f    | `group.read`                  | `group.editGxid`                        |
+| `/group/<gid>/owner`    | f    | `group.read`                  | `owner.transfer`；写 uid 文本           |
+| `/group/<gid>/settings` | d    | `group.readSettings`          | 子节点写；见第 3 节                     |
 
 ## 3. settings
 
-| 路径                                                              | 类型 | 读              | 写 / 其他                     |
-| ----------------------------------------------------------------- | ---- | --------------- | ----------------------------- |
-| `/group/<gid>/settings/visibility`                                 | f    | 文本            | `group.editSettings`          |
-| `/group/<gid>/settings/memberRole`                                 | f    | role 名         | `roles.manage` / 分配权限     |
-| `/group/<gid>/settings/nonMemberRole`                              | f    | role 名         | owner                         |
-| `/group/<gid>/settings/formerOwnerRole`                            | f    | role 名         | owner                         |
-| `/group/<gid>/settings/roles`                                      | d    | readdir role 名 | 拒绝                          |
-| `/group/<gid>/settings/roles/<name>`                               | d    | readdir 字段    | 拒绝                          |
-| `/group/<gid>/settings/roles/<name>/rank`                          | f    | 数字文本        | `roles.manage`；写 rank 建角色 |
-| `/group/<gid>/settings/roles/<name>/permissions`                   | d    | readdir 权限名  | 拒绝                          |
-| `/group/<gid>/settings/roles/<name>/permissions/<permission>`      | f    | 空              | 写添加；unlink 删除           |
+| 路径                                                          | 类型 | 读              | 写 / 其他                      |
+| ------------------------------------------------------------- | ---- | --------------- | ------------------------------ |
+| `/group/<gid>/settings/visibility`                            | f    | 文本            | `group.editSettings`           |
+| `/group/<gid>/settings/memberRole`                            | f    | role 名         | `roles.manage` / 分配权限      |
+| `/group/<gid>/settings/nonMemberRole`                         | f    | role 名         | owner                          |
+| `/group/<gid>/settings/formerOwnerRole`                       | f    | role 名         | owner                          |
+| `/group/<gid>/settings/roles`                                 | d    | readdir role 名 | 拒绝                           |
+| `/group/<gid>/settings/roles/<name>`                          | d    | readdir 字段    | 拒绝                           |
+| `/group/<gid>/settings/roles/<name>/rank`                     | f    | 数字文本        | `roles.manage`；写 rank 建角色 |
+| `/group/<gid>/settings/roles/<name>/permissions`              | d    | readdir 权限名  | 拒绝                           |
+| `/group/<gid>/settings/roles/<name>/permissions/<permission>` | f    | 空              | 写添加；unlink 删除            |
 
 - `owner` 行锁定：rank/permissions 写一律拒绝；
 - 没有角色删除；删除权限用 unlink。
@@ -55,13 +55,13 @@
 
 ## 5. messages
 
-| 路径                                        | 类型 | 读                                | 写 / 其他                                                                     |
-| ------------------------------------------- | ---- | --------------------------------- | ----------------------------------------------------------------------------- |
-| `/group/<gid>/messages`                     | d    | `messages.read`；readdir 返回 mid | `messages.write`：write 正文 bytes；write 后同 fd read 返回 mid 文本          |
-| `/group/<gid>/messages/<mid>`               | d    | readdir body/sender/createdAt     | write 拒绝                                                                    |
-| `/group/<gid>/messages/<mid>/body`          | f    | 正文 bytes                        | 拒绝                                                                          |
-| `/group/<gid>/messages/<mid>/sender`        | f    | sender uid 文本                   | 拒绝                                                                          |
-| `/group/<gid>/messages/<mid>/createdAt`     | f    | 毫秒时间戳文本                    | 拒绝                                                                          |
+| 路径                                    | 类型 | 读                                | 写 / 其他                                                            |
+| --------------------------------------- | ---- | --------------------------------- | -------------------------------------------------------------------- |
+| `/group/<gid>/messages`                 | d    | `messages.read`；readdir 返回 mid | `messages.write`：write 正文 bytes；write 后同 fd read 返回 mid 文本 |
+| `/group/<gid>/messages/<mid>`           | d    | readdir body/sender/createdAt     | write 拒绝                                                           |
+| `/group/<gid>/messages/<mid>/body`      | f    | 正文 bytes                        | 拒绝                                                                 |
+| `/group/<gid>/messages/<mid>/sender`    | f    | sender uid 文本                   | 拒绝                                                                 |
+| `/group/<gid>/messages/<mid>/createdAt` | f    | 毫秒时间戳文本                    | 拒绝                                                                 |
 
 - mid 由服务端生成 ULID；
 - sender 是 uid；
@@ -69,12 +69,12 @@
 
 ## 6. invites
 
-| 路径                                         | 类型 | 读                                                | 写 / 其他                                                                          |
-| -------------------------------------------- | ---- | ------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `/group/<gid>/invites`                       | d    | `invites.manage`；readdir 返回未过期 code         | `invites.manage`：write 创建邀请；write 后同 fd read 返回 code 文本                |
-| `/group/<gid>/invites/<code>`                | d    | readdir createdBy/expiresAt                       | 非成员 write = 兑换邀请；unlink 撤销                                               |
-| `/group/<gid>/invites/<code>/createdBy`      | f    | uid 文本                                          | 拒绝                                                                               |
-| `/group/<gid>/invites/<code>/expiresAt`      | f    | 毫秒时间戳文本                                    | 拒绝                                                                               |
+| 路径                                    | 类型 | 读                                        | 写 / 其他                                                           |
+| --------------------------------------- | ---- | ----------------------------------------- | ------------------------------------------------------------------- |
+| `/group/<gid>/invites`                  | d    | `invites.manage`；readdir 返回未过期 code | `invites.manage`：write 创建邀请；write 后同 fd read 返回 code 文本 |
+| `/group/<gid>/invites/<code>`           | d    | readdir createdBy/expiresAt               | 非成员 write = 兑换邀请；unlink 撤销                                |
+| `/group/<gid>/invites/<code>/createdBy` | f    | uid 文本                                  | 拒绝                                                                |
+| `/group/<gid>/invites/<code>/expiresAt` | f    | 毫秒时间戳文本                            | 拒绝                                                                |
 
 - 邀请不带 role；兑换统一使用 `settings.memberRole`；
 - 每个 invite 只能使用一次，兑换和删除在同一事务；
@@ -84,10 +84,10 @@
 
 ## 7. applications
 
-| 路径                              | 类型 | 读                                           | 写 / 其他                                                                                            |
-| --------------------------------- | ---- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `/group/<gid>/applications`       | d    | `applications.read`；readdir 返回 uid        | write 拒绝                                                                                           |
-| `/group/<gid>/applications/<uid>` | f    | 本人读自己的；其他人需要 `applications.read` | 本人写 `pending`；`applications.manage` 写 `approved` / `rejected`；unlink 撤回                     |
+| 路径                              | 类型 | 读                                           | 写 / 其他                                                                       |
+| --------------------------------- | ---- | -------------------------------------------- | ------------------------------------------------------------------------------- |
+| `/group/<gid>/applications`       | d    | `applications.read`；readdir 返回 uid        | write 拒绝                                                                      |
+| `/group/<gid>/applications/<uid>` | f    | 本人读自己的；其他人需要 `applications.read` | 本人写 `pending`；`applications.manage` 写 `approved` / `rejected`；unlink 撤回 |
 
 - 申请通过时按 `settings.memberRole` 创建成员，然后删除申请；
 - `rejected` 直接删除申请，不保留 rejected 状态；

@@ -190,8 +190,7 @@ export class AccountStore implements Store {
     for (const row of rows) {
       try {
         const entry = JSON.parse(String(row['data'] ?? '')) as
-          | AccountEntry
-          | undefined;
+          AccountEntry | undefined;
         if (
           entry === undefined ||
           typeof entry !== 'object' ||
@@ -449,8 +448,7 @@ export class AccountStore implements Store {
     if (cred.uid === '' || password === '')
       return StoreResult.error('permission denied');
     const targetUid = findAccount(this.load(), cred.uid)?.uid;
-    if (targetUid === undefined)
-      return StoreResult.error('permission denied');
+    if (targetUid === undefined) return StoreResult.error('permission denied');
     const target = findAccount(this.load(), targetUid);
     if (target === undefined) return StoreResult.error('permission denied');
     if (!(await this.verifyPassword(target.profile, password)))
@@ -489,9 +487,7 @@ export class AccountStore implements Store {
     append: boolean,
   ): StoreResult<void> {
     return this.updateAccount(uid, (account) => {
-      account.profile[field] = append
-        ? account.profile[field] + text
-        : text;
+      account.profile[field] = append ? account.profile[field] + text : text;
       return StoreResult.ok();
     });
   }
@@ -564,13 +560,17 @@ export class AccountStore implements Store {
         return StoreResult.error('permission denied');
       return this.newHandle('f', storePath, options, cred);
     });
-    r.addRoute('open', 'uidof/<uxid>', async (cred, storePath, options, uxid) => {
-      if (options.write || !options.read)
-        return StoreResult.error('permission denied');
-      if (this.uidOf(uxid) === undefined)
-        return StoreResult.error('not found');
-      return this.newHandle('f', storePath, options, cred);
-    });
+    r.addRoute(
+      'open',
+      'uidof/<uxid>',
+      async (cred, storePath, options, uxid) => {
+        if (options.write || !options.read)
+          return StoreResult.error('permission denied');
+        if (this.uidOf(uxid) === undefined)
+          return StoreResult.error('not found');
+        return this.newHandle('f', storePath, options, cred);
+      },
+    );
     r.addRoute('open', 'verify', async (cred, storePath, options) => {
       if (cred.uid !== '0' || options.read || !options.write)
         return StoreResult.error('permission denied');
@@ -656,13 +656,17 @@ export class AccountStore implements Store {
         return StoreResult.error('permission denied');
       return this.newHandle('f', storePath, options, cred);
     });
-    r.addRoute('open', '<uid>/password', async (cred, storePath, options, uid) => {
-      if (this.identityOf(cred) === undefined || cred.uid !== uid)
-        return StoreResult.error('permission denied');
-      if (options.read || !options.write)
-        return StoreResult.error('permission denied');
-      return this.newHandle('f', storePath, options, cred);
-    });
+    r.addRoute(
+      'open',
+      '<uid>/password',
+      async (cred, storePath, options, uid) => {
+        if (this.identityOf(cred) === undefined || cred.uid !== uid)
+          return StoreResult.error('permission denied');
+        if (options.read || !options.write)
+          return StoreResult.error('permission denied');
+        return this.newHandle('f', storePath, options, cred);
+      },
+    );
 
     r.addRoute('read', 'token', async (fd, options) => {
       let token = this.pendingTokens.get(fd);
@@ -683,7 +687,8 @@ export class AccountStore implements Store {
       r.addRoute('read', `continue/${field}`, async (fd, options) =>
         this.withHandle(fd, (handle) => {
           const entry = this.continueEntry(handle.credential);
-          if (entry === undefined) return StoreResult.error('permission denied');
+          if (entry === undefined)
+            return StoreResult.error('permission denied');
           const value = field === 'uid' ? entry.uid : handle.credential.token;
           return StoreResult.ok(Bytes.slice(Bytes.from(value), options));
         }),
@@ -704,9 +709,7 @@ export class AccountStore implements Store {
       return StoreResult.ok(Bytes.slice(Bytes.from(this.uxidOf(uid)), options));
     });
     for (const on of ['', 'continue', '<uid>'] as const) {
-      r.addRoute('read', on, async () =>
-        StoreResult.error('is a directory'),
-      );
+      r.addRoute('read', on, async () => StoreResult.error('is a directory'));
     }
     r.addRoute('read', '<uid>/password', async () =>
       StoreResult.error('permission denied'),
@@ -732,20 +735,17 @@ export class AccountStore implements Store {
       this.withHandle(fd, (handle) => this.continueRefresh(handle.credential)),
     );
     for (const field of ['nickname', 'email'] as const) {
-      r.addRoute(
-        'write',
-        `<uid>/${field}`,
-        async (fd, data, options, uid) =>
-          this.withHandle(fd, (handle) => {
-            if (handle.credential.uid !== uid)
-              return StoreResult.error('permission denied');
-            return this.writeProfileField(
-              uid,
-              field,
-              Bytes.to(data),
-              options.append,
-            );
-          }),
+      r.addRoute('write', `<uid>/${field}`, async (fd, data, options, uid) =>
+        this.withHandle(fd, (handle) => {
+          if (handle.credential.uid !== uid)
+            return StoreResult.error('permission denied');
+          return this.writeProfileField(
+            uid,
+            field,
+            Bytes.to(data),
+            options.append,
+          );
+        }),
       );
     }
     r.addRoute('write', '<uid>/uxid', async (fd, data, _options, uid) =>

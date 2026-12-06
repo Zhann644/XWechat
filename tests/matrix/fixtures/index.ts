@@ -82,7 +82,11 @@ async function continueSession(
     StoreOptions.readWrite,
   );
   if (!parent.ok) assert.fail(`continue open failed: ${parent.error}`);
-  const written = await store.write(parent.value, Bytes.empty, WriteOptions.overwrite);
+  const written = await store.write(
+    parent.value,
+    Bytes.empty,
+    WriteOptions.overwrite,
+  );
   await store.close(parent.value);
   if (!written.ok) assert.fail(`continue failed: ${written.error}`);
 
@@ -385,7 +389,11 @@ export async function createGroupFixture(): Promise<GroupFixture> {
       `/${gid}/settings/visibility`,
       visibility,
     );
-    for (const permission of ['group.read', 'members.read', 'applications.apply']) {
+    for (const permission of [
+      'group.read',
+      'members.read',
+      'applications.apply',
+    ]) {
       await writeEmpty(
         store,
         actors.owner,

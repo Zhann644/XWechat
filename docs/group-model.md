@@ -267,7 +267,7 @@ formerOwnerRole = admin
 | `/group/<gid>/name`               | `group.read`               | `group.editName`                                                                  |
 | `/group/<gid>/gxid`               | `group.read`               | `group.editGxid`                                                                  |
 | `/group/<gid>/owner`              | `group.read`               | `owner.transfer`                                                                  |
-| `/group/<gid>/settings`           | `group.readSettings`       | 子字段写；见 `settings` 字段                                              |
+| `/group/<gid>/settings`           | `group.readSettings`       | 子字段写；见 `settings` 字段                                                      |
 | `/group/<gid>/members`            | `members.read`             | 否                                                                                |
 | `/group/<gid>/members/<uid>`      | `members.read`             | 只能改已有成员角色：`members.write`；unlink 用 `members.leave` / `members.manage` |
 | `/group/<gid>/messages`           | `messages.read`            | `messages.write`；服务端生成 mid，返回 mid 文本                                   |
