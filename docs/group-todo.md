@@ -1,8 +1,10 @@
 # Group 待办（临时记录）
 
-1. 群主账号删除后群归属
-   - 自动转给 admin / 自动解散 / 允许 admin 接管 / 禁止 owner 直接删号，四选一。
-   - 未处理；当前 AccountStore 删除账号时不再触碰 GroupStore，群主字段会悬空。
+1. 群主账号删除后群归属 ✅
+   - 随机选择一个 admin 继承 owner；
+   - 没有 admin 时解散群并删除消息库；
+   - 普通成员删号只删除成员/申请，保留群和消息。
+   - AccountStore 通过 Store 接口完成 GroupStore 清理，不直接访问 Group 业务函数。
 
 2. `gxid` 解析 ✅
    - 已实现 `/group/gidof/<gxid>`；客户端把用户输入先查 gidof，再拼 gid；服务端除 gidof 外只认 gid。

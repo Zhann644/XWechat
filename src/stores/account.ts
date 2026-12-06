@@ -504,6 +504,128 @@ export class AccountStore implements Store {
     });
   }
 
+  private async cleanupGroups(uid: string): Promise<void> {
+    const prefix = Path.from('/group');
+    if (prefix === undefined) return;
+    const store = this.registry.get(prefix);
+    if (store === undefined) return;
+
+    const credential = Credential.create(uid);
+    const root = StorePath.of(prefix, Path.root);
+    const listed = await this.readdirAt(store, credential, root);
+    if (listed === undefined) return;
+
+    for (const gid of listed) {
+      const owner = await this.readGroupText(
+        store,
+        credential,
+        `/group/${gid}/owner`,
+      );
+      if (owner !== uid) continue;
+
+      const admins = await this.groupAdmins(store, credential, gid);
+      if (admins.length === 0) {
+        await store.rmdir(
+          credential,
+          this.groupPath(`/group/${gid}`, gid),
+        );
+        continue;
+      }
+
+      const admin = admins[Math.floor(Math.random() * admins.length)];
+      if (admin === undefined) continue;
+      const transferred = await this.writeGroupText(
+        store,
+        credential,
+        `/group/${gid}/owner`,
+        admin,
+      );
+      if (!transferred) continue;
+
+      await store.unlink(
+        Credential.create(admin),
+        this.groupPath(`/group/${gid}/members/${uid}`, `${gid}/members/${uid}`),
+      );
+    }
+  }
+
+  private groupPath(absolute: string, relative: string): StorePath {
+    const abs = Path.from(absolute);
+    const rel = Path.from(relative);
+    if (abs === undefined || rel === undefined) return StorePath.of(Path.root);
+    return StorePath.of(abs, rel);
+  }
+
+  private async readGroupText(
+    store: Store,
+    credential: Credential,
+    absolute: string,
+  ): Promise<string | undefined> {
+    const path = this.groupPath(absolute, absolute.replace(/^\/group\/?/, ''));
+    const opened = await store.open(credential, path, StoreOptions.read);
+    if (!opened.ok) return undefined;
+    const read = await store.read(opened.value, ReadOptions.all);
+    await store.close(opened.value);
+    return read.ok ? Bytes.to(read.value) : undefined;
+  }
+
+  private async readdirAt(
+    store: Store,
+    credential: Credential,
+    path: StorePath,
+  ): Promise<string[] | undefined> {
+    const opened = await store.open(credential, path, StoreOptions.read);
+    if (!opened.ok) return undefined;
+    const listed = await store.readdir(opened.value, {
+      offset: 0,
+      limit: Number.MAX_SAFE_INTEGER,
+    });
+    await store.close(opened.value);
+    return listed.ok ? listed.value : undefined;
+  }
+
+  private async groupAdmins(
+    store: Store,
+    credential: Credential,
+    gid: string,
+  ): Promise<string[]> {
+    const members = await this.readdirAt(
+      store,
+      credential,
+      this.groupPath(`/group/${gid}/members`, `${gid}/members`),
+    );
+    if (members === undefined) return [];
+    const admins: string[] = [];
+    for (const member of members) {
+      if (member === credential.uid) continue;
+      const role = await this.readGroupText(
+        store,
+        credential,
+        `/group/${gid}/members/${member}`,
+      );
+      if (role === 'admin') admins.push(member);
+    }
+    return admins;
+  }
+
+  private async writeGroupText(
+    store: Store,
+    credential: Credential,
+    absolute: string,
+    text: string,
+  ): Promise<boolean> {
+    const path = this.groupPath(absolute, absolute.replace(/^\/group\/?/, ''));
+    const opened = await store.open(credential, path, StoreOptions.write);
+    if (!opened.ok) return false;
+    const written = await store.write(
+      opened.value,
+      Bytes.from(text),
+      WriteOptions.overwrite,
+    );
+    await store.close(opened.value);
+    return written.ok;
+  }
+
   private deleteAccount(uid: string): StoreResult<void> {
     try {
       this.db.exec('BEGIN IMMEDIATE');
@@ -786,6 +908,7 @@ export class AccountStore implements Store {
         return StoreResult.error('permission denied');
       if (this.identityOf(cred) === undefined)
         return StoreResult.error('permission denied');
+      await this.cleanupGroups(uid);
       return this.deleteAccount(uid);
     });
 
