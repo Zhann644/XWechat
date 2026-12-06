@@ -10,7 +10,6 @@ import type {
 import {
   Bytes,
   Credential as credentialOf,
-  JSON2Bytes,
   Path,
   StoreOptions,
   StorePath,
@@ -18,7 +17,7 @@ import {
   fromWire,
   toWire,
 } from '@kernel';
-import { sessionOf, tokenOf } from './auth';
+import { tokenOf } from './auth';
 import type { ClientCallRequest, ClientFrame, ServerFrame } from './protocol';
 import { withCredential } from './request';
 
@@ -54,6 +53,8 @@ export async function serveConnection(
 
   const tokenFds = new Set<StoreFd>();
   const continueFds = new Set<StoreFd>();
+  const continueUidFds = new Set<StoreFd>();
+  const continueTokenFds = new Set<StoreFd>();
   const promotionFds = new Set<StoreFd>();
   const logoutFds = new Set<StoreFd>();
 
@@ -99,6 +100,8 @@ export async function serveConnection(
         rememberOpen(frame.request, result, {
           tokenFds,
           continueFds,
+          continueUidFds,
+          continueTokenFds,
           promotionFds,
           logoutFds,
         });
@@ -110,12 +113,14 @@ export async function serveConnection(
             guest = credentialOf.create('', token);
             identity = guest;
           }
-        } else if (continueFds.has(fd)) {
-          const session = readSession(result);
-          if (session !== undefined) {
-            identity = session;
+        } else if (continueUidFds.has(fd)) {
+          const uid = readToken(result);
+          if (uid !== undefined) {
+            identity = credentialOf.create(uid, credential.token);
             guest = undefined;
           }
+        } else if (continueTokenFds.has(fd)) {
+          // token 子节点只做读取；身份已在 uid 子节点建立。
         }
       } else if (frame.request.name === 'write') {
         const fd = frame.request.args[0];
@@ -129,6 +134,8 @@ export async function serveConnection(
         const fd = frame.request.args[0];
         tokenFds.delete(fd);
         continueFds.delete(fd);
+        continueUidFds.delete(fd);
+        continueTokenFds.delete(fd);
         promotionFds.delete(fd);
         logoutFds.delete(fd);
       }
@@ -235,7 +242,7 @@ async function verifyCredential(
     name: 'write',
     args: [
       fd,
-      JSON2Bytes({ uid: credential.uid, token: credential.token }),
+      Bytes.from(`${credential.uid}\0${credential.token}`),
       WriteOptions.overwrite,
     ],
   });
@@ -246,6 +253,8 @@ async function verifyCredential(
 type FdSets = {
   readonly tokenFds: Set<StoreFd>;
   readonly continueFds: Set<StoreFd>;
+  readonly continueUidFds: Set<StoreFd>;
+  readonly continueTokenFds: Set<StoreFd>;
   readonly promotionFds: Set<StoreFd>;
   readonly logoutFds: Set<StoreFd>;
 };
@@ -262,6 +271,9 @@ function rememberOpen(
   const target = request.args[0].absolute.toString();
   if (target === '/account/token') sets.tokenFds.add(fd);
   else if (target === '/account/continue') sets.continueFds.add(fd);
+  else if (target === '/account/continue/uid') sets.continueUidFds.add(fd);
+  else if (target === '/account/continue/token')
+    sets.continueTokenFds.add(fd);
   else if (target === '/account/register' || target === '/account/login')
     sets.promotionFds.add(fd);
   else if (target === '/account/logout') sets.logoutFds.add(fd);
@@ -279,10 +291,6 @@ function succeeded(result: StoreCallResult): boolean {
 
 function readToken(result: StoreCallResult): string | undefined {
   return readBytes(result, tokenOf);
-}
-
-function readSession(result: StoreCallResult): Credential | undefined {
-  return readBytes(result, sessionOf);
 }
 
 function readBytes<T>(

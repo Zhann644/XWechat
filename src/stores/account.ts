@@ -8,9 +8,7 @@ import { ulid } from 'ulid';
 import { accountDbPath } from './paths';
 import {
   Bytes,
-  Bytes2JSON,
   Credential,
-  JSON2Bytes,
   Kernel,
   Path,
   ReadDirOptions,
@@ -23,25 +21,19 @@ import {
   StoreOptions,
   StorePath,
   StoreResult,
+  StoreRouter,
   StoreStat,
   StoreType,
   WriteOptions,
 } from '@kernel';
 
 /**
- * 账户 store：`/account`。
+ * 账户 store。
  *
- * - 整份 Database（empty + accounts）作为 JSON 存在 SQLite 的 state 表；
- * - 每个 AccountEntry 自己带 sessions；Session 里存 tokenHash + expiresAt；
- * - 不构造 Auth，身份就是 `{ uid, token }`，uid/token 从 Credential 取；
- * - 游客 token 在 empty.sessions；游客不能 continue；
- * - uid 由 register 生成，不支持 rename。
- *
- * 旧库直接删掉重建：这里会 drop 旧的 accounts / sessions / guest_tokens。
+ * uxid 是账号的登录别名，存放在 uxid_index；它不是 profile 字段，
+ * 因此 readdir /account/<uid> 不返回 uxid，profile JSON 里也不存 uxid。
  */
-
 type Account = {
-  uxid: string;
   nickname: string;
   email: string;
   passwordSalt: string;
@@ -64,11 +56,6 @@ type Database = {
   accounts: AccountEntry[];
 };
 
-type PendingToken = {
-  token: string;
-  expiresAt: number;
-};
-
 const GUEST_TTL = 10 * 60 * 1000;
 const SESSION_TTL = 30 * 24 * 60 * 60 * 1000;
 const KEY_LENGTH = 64;
@@ -82,9 +69,8 @@ const RESERVED = new Set([
   'verify',
   'uidof',
 ]);
-/** 账号字段名也不能当 uxid，避免和虚拟节点混淆。 */
-const ACCOUNT_FIELDS = new Set(['uxid', 'nickname', 'email', 'password']);
-const UXID_MIN = 11; // 必须大于 10 个字符
+const ACCOUNT_FIELDS = new Set(['nickname', 'email', 'password']);
+const UXID_MIN = 11;
 
 const derive = promisify(scrypt) as (
   password: string,
@@ -99,8 +85,8 @@ CREATE TABLE IF NOT EXISTS state (
   data TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS uxid_index (
-  uxid TEXT PRIMARY KEY,
-  uid TEXT NOT NULL UNIQUE
+  uid TEXT PRIMARY KEY,
+  uxid TEXT NOT NULL UNIQUE
 );
 `;
 
@@ -110,7 +96,6 @@ function hashToken(token: string): string {
 
 function emptyProfile(): Account {
   return {
-    uxid: '',
     nickname: '',
     email: '',
     passwordSalt: '',
@@ -122,11 +107,10 @@ function emptyEntry(): AccountEntry {
   return { uid: '', profile: emptyProfile(), sessions: [] };
 }
 
-/** uxid 的形状：> 10 字符、单个合法路径段、不和虚拟节点/字段名冲突。 */
 function validUxid(uxid: string): boolean {
   if (uxid.length < UXID_MIN) return false;
-  const path = Path.of(uxid);
-  if (path === undefined || path.length !== 1) return false;
+  const parsed = Path.of(uxid);
+  if (parsed === undefined || parsed.length !== 1) return false;
   return !RESERVED.has(uxid) && !ACCOUNT_FIELDS.has(uxid);
 }
 
@@ -163,10 +147,9 @@ export class AccountStore implements Store {
   readonly kernel: Kernel;
 
   private readonly db: DatabaseSync;
-  /** 内存里的整份数据；构造时读一次，之后读操作不再碰 DB。 */
   private data: Database;
-  /** token 节点 fd → 已经发出去的游客 token；原文不落库，只能放内存。 */
-  private readonly pendingTokens = new Map<StoreFd, PendingToken>();
+  private readonly pendingTokens = new Map<StoreFd, string>();
+  private readonly router = new StoreRouter();
 
   constructor(registry: Registry, kernel: Kernel, dbPath?: string) {
     this.registry = registry;
@@ -177,60 +160,47 @@ export class AccountStore implements Store {
       mkdirSync(path.dirname(location), { recursive: true });
     this.db = new DatabaseSync(location);
     this.db.exec('PRAGMA journal_mode = WAL');
-
-    // 旧库直接丢弃，不做迁移。
-    // 上一版 state 是 (id, data)；现在按 uid 一行，旧表直接丢掉。
-    const columns = this.db
-      .prepare("PRAGMA table_info('state')")
-      .all() as Record<string, unknown>[];
-    const hasUid = columns.some((column) => String(column['name']) === 'uid');
-    if (columns.length > 0 && !hasUid) this.db.exec('DROP TABLE state');
     this.db.exec(SCHEMA);
-
-    // empty 也占一行；uid 同时是主键和 data 里的字段。
     this.db
       .prepare('INSERT OR IGNORE INTO state (uid, data) VALUES (?, ?)')
       .run('', JSON.stringify(emptyEntry()));
 
     this.data = this.readDatabase();
-    this.syncUxidIndex(this.data);
+    this.registerRoutes();
   }
 
   dispose(): void {
     try {
       this.db.close();
     } catch {
-      /* 已经关掉就算了 */
+      /* ignore */
     }
   }
 
-  // ----- 存储
+  // ----- storage
 
   private readDatabase(): Database {
     const rows = this.db.prepare('SELECT uid, data FROM state').all() as Record<
       string,
       unknown
     >[];
-
     let empty = emptyEntry();
     const accounts: AccountEntry[] = [];
 
     for (const row of rows) {
       try {
         const entry = JSON.parse(String(row['data'] ?? '')) as
-          AccountEntry | undefined;
+          | AccountEntry
+          | undefined;
         if (
           entry === undefined ||
           typeof entry !== 'object' ||
-          typeof entry.uid !== 'string'
+          typeof entry.uid !== 'string' ||
+          entry.uid !== String(row['uid']) ||
+          entry.profile === undefined ||
+          typeof entry.profile !== 'object'
         )
           continue;
-
-        // 主键和 data 里的 uid 必须一致。
-        if (entry.uid !== String(row['uid'])) continue;
-        if (entry.profile === undefined || typeof entry.profile !== 'object')
-          continue;
-        if (typeof entry.profile.uxid !== 'string') entry.profile.uxid = '';
         if (entry.uid === '') empty = entry;
         else accounts.push(entry);
       } catch {
@@ -241,86 +211,14 @@ export class AccountStore implements Store {
     return { empty, accounts };
   }
 
-  private load(): Database {
-    return this.data;
-  }
-
   private save(db: Database): void {
     this.db.exec('DELETE FROM state');
-
     const insert = this.db.prepare(
       'INSERT INTO state (uid, data) VALUES (?, ?)',
     );
     insert.run(db.empty.uid, JSON.stringify(db.empty));
     for (const account of db.accounts)
       insert.run(account.uid, JSON.stringify(account));
-
-    this.syncUxidIndex(db);
-  }
-
-  /** uxid → uid 的索引，和 state 在同一个事务里重建。 */
-  private syncUxidIndex(db: Database): void {
-    this.db.exec('DELETE FROM uxid_index');
-    const insert = this.db.prepare(
-      'INSERT OR IGNORE INTO uxid_index (uxid, uid) VALUES (?, ?)',
-    );
-    for (const account of db.accounts) {
-      if (account.profile.uxid !== '')
-        insert.run(account.profile.uxid, account.uid);
-    }
-  }
-
-  /** 登录标识只接受 uid；uxid → uid 由客户端的 uidof 查询完成。 */
-  private resolveLogin(identifier: string): string | undefined {
-    if (identifier === '') return undefined;
-    return findAccount(this.load(), identifier)?.uid;
-  }
-
-  /** uxid → uid；空 uxid 不参与查找。 */
-  private uidOf(uxid: string): string | undefined {
-    if (uxid === '') return undefined;
-    const row = this.db
-      .prepare('SELECT uid FROM uxid_index WHERE uxid = ?')
-      .get(uxid) as Record<string, unknown> | undefined;
-    return row === undefined ? undefined : String(row['uid']);
-  }
-
-  private validateUxid(
-    db: Database,
-    uid: string,
-    uxid: string,
-  ): StoreResult<void> | undefined {
-    if (uxid === '') return undefined;
-    if (!validUxid(uxid)) return StoreResult.error('invalid argument');
-    if (findAccount(db, uxid) !== undefined)
-      return StoreResult.error('already exists');
-
-    const row = this.db
-      .prepare('SELECT uid FROM uxid_index WHERE uxid = ?')
-      .get(uxid) as Record<string, unknown> | undefined;
-    if (row !== undefined && String(row['uid']) !== uid)
-      return StoreResult.error('already exists');
-
-    return undefined;
-  }
-
-  private setUxid(
-    cred: Credential,
-    uid: string,
-    uxid: string,
-  ): StoreResult<void> {
-    if (cred.uid !== uid) return StoreResult.error('permission denied');
-
-    return this.mutate((db) => {
-      const account = findAccount(db, uid);
-      if (account === undefined) return StoreResult.error('not found');
-
-      const failure = this.validateUxid(db, uid, uxid);
-      if (failure !== undefined) return failure;
-
-      account.profile.uxid = uxid;
-      return StoreResult.ok();
-    });
   }
 
   private mutate<T>(fn: (db: Database) => StoreResult<T>): StoreResult<T> {
@@ -331,7 +229,6 @@ export class AccountStore implements Store {
       this.data = this.readDatabase();
       return StoreResult.error('invalid argument');
     }
-
     if (!result.ok) return result;
 
     try {
@@ -340,27 +237,79 @@ export class AccountStore implements Store {
       this.db.exec('COMMIT');
       return result;
     } catch {
-      this.rollback();
+      try {
+        this.db.exec('ROLLBACK');
+      } catch {
+        /* ignore */
+      }
       this.data = this.readDatabase();
       return StoreResult.error('invalid argument');
     }
   }
 
-  private rollback(): void {
+  private load(): Database {
+    return this.data;
+  }
+
+  private updateAccount(
+    uid: string,
+    change: (account: AccountEntry) => StoreResult<void>,
+  ): StoreResult<void> {
+    return this.mutate((db) => {
+      const account = findAccount(db, uid);
+      if (account === undefined) return StoreResult.error('not found');
+      return change(account);
+    });
+  }
+
+  private uidOf(uxid: string): string | undefined {
+    if (uxid === '') return undefined;
+    const row = this.db
+      .prepare('SELECT uid FROM uxid_index WHERE uxid = ?')
+      .get(uxid) as Record<string, unknown> | undefined;
+    return row === undefined ? undefined : String(row['uid']);
+  }
+
+  private uxidOf(uid: string): string {
+    const row = this.db
+      .prepare('SELECT uxid FROM uxid_index WHERE uid = ?')
+      .get(uid) as Record<string, unknown> | undefined;
+    return row === undefined ? '' : String(row['uxid']);
+  }
+
+  private setUxid(uid: string, uxid: string): StoreResult<void> {
+    const account = findAccount(this.load(), uid);
+    if (account === undefined) return StoreResult.error('not found');
+    if (uxid !== '' && !validUxid(uxid))
+      return StoreResult.error('invalid argument');
+    if (uxid !== '') {
+      const owner = this.uidOf(uxid);
+      if (owner !== undefined && owner !== uid)
+        return StoreResult.error('already exists');
+    }
+
     try {
-      this.db.exec('ROLLBACK');
+      this.db.exec('BEGIN IMMEDIATE');
+      this.db.prepare('DELETE FROM uxid_index WHERE uid = ?').run(uid);
+      if (uxid !== '')
+        this.db
+          .prepare('INSERT INTO uxid_index (uid, uxid) VALUES (?, ?)')
+          .run(uid, uxid);
+      this.db.exec('COMMIT');
+      return StoreResult.ok();
     } catch {
-      /* 事务已经不在就算了 */
+      try {
+        this.db.exec('ROLLBACK');
+      } catch {
+        /* ignore */
+      }
+      return StoreResult.error('already exists');
     }
   }
 
-  // ----- 身份
-
-  /** Credential.uid 必须和 token 指向的 entry 一致；游客就是 uid === ''。 */
   private identityOf(cred: Credential): AccountEntry | undefined {
-    const db = this.load();
     const tokenHash = hashToken(cred.token);
-    const entry = findEntry(db, tokenHash);
+    const entry = findEntry(this.load(), tokenHash);
     if (entry === undefined || entry.uid !== cred.uid) return undefined;
 
     const session = findSession(entry, tokenHash);
@@ -375,47 +324,56 @@ export class AccountStore implements Store {
     return undefined;
   }
 
-  /** register/login 用：cred.uid 不参与查找，token 必须是 empty 里的游客 session。 */
   private guestSession(cred: Credential): Session | undefined {
     return findSession(this.load().empty, hashToken(cred.token));
   }
 
-  /** register 后的第一次 continue 允许 uid=''，由 token 反查生成的 uid。 */
   private entryOfToken(cred: Credential): AccountEntry | undefined {
     return findEntry(this.load(), hashToken(cred.token));
   }
 
-  /**
-   * /account/verify 的 payload：`{ uid, token }`。
-   * 只验证身份是否存在且未过期；身份无效统一返回 invalid argument。
-   */
+  private continueEntry(cred: Credential): AccountEntry | undefined {
+    const entry = this.entryOfToken(cred);
+    if (entry === undefined || entry.uid === '') return undefined;
+    if (cred.uid !== '' && entry.uid !== cred.uid) return undefined;
+    const session = findSession(entry, hashToken(cred.token));
+    if (session === undefined || expired(session)) return undefined;
+    return entry;
+  }
+
+  private continueRefresh(cred: Credential): StoreResult<void> {
+    const tokenHash = hashToken(cred.token);
+    return this.mutate((db) => {
+      const entry = findEntry(db, tokenHash);
+      if (entry === undefined || entry.uid === '')
+        return StoreResult.error('permission denied');
+      if (cred.uid !== '' && entry.uid !== cred.uid)
+        return StoreResult.error('permission denied');
+      const session = findSession(entry, tokenHash);
+      if (session === undefined) return StoreResult.error('permission denied');
+      if (expired(session)) return StoreResult.error('permission denied');
+      session.expiresAt = Date.now() + SESSION_TTL;
+      return StoreResult.ok();
+    });
+  }
+
   private verifyPayload(data: Bytes): StoreResult<void> {
-    const payload = Bytes2JSON<Record<string, unknown>>(data);
-    if (payload === undefined) return StoreResult.error('invalid argument');
-
-    const uid = payload['uid'];
-    const token = payload['token'];
-    if (typeof uid !== 'string' || typeof token !== 'string')
+    const parts = Bytes.to(data).split('\0');
+    if (parts.length !== 2) return StoreResult.error('invalid argument');
+    const [uid, token] = parts;
+    if (uid === undefined || token === undefined || token === '' || uid === '0')
       return StoreResult.error('invalid argument');
-    if (uid === '0') return StoreResult.error('invalid argument');
-
-    const entry = this.identityOf(Credential.create(uid, token));
-    return entry === undefined
+    return this.identityOf(Credential.create(uid, token)) === undefined
       ? StoreResult.error('invalid argument')
       : StoreResult.ok();
   }
-
-  // ----- 密码
 
   private async derivePassword(
     password: string,
   ): Promise<{ salt: string; hash: string }> {
     const salt = randomBytes(16);
     const hash = await derive(password, salt, KEY_LENGTH, SCRYPT_OPTIONS);
-    return {
-      salt: salt.toString('base64'),
-      hash: hash.toString('base64'),
-    };
+    return { salt: salt.toString('base64'), hash: hash.toString('base64') };
   }
 
   private async verifyPassword(
@@ -428,7 +386,6 @@ export class AccountStore implements Store {
       profile.passwordHash === ''
     )
       return false;
-
     const salt = Buffer.from(profile.passwordSalt, 'base64');
     const expected = Buffer.from(profile.passwordHash, 'base64');
     const derived = await derive(password, salt, KEY_LENGTH, SCRYPT_OPTIONS);
@@ -437,26 +394,23 @@ export class AccountStore implements Store {
     );
   }
 
-  // ----- 认证操作
-
-  private issueGuestToken(): StoreResult<PendingToken> {
+  private issueGuestToken(): StoreResult<string> {
     return this.mutate((db) => {
       const token = ulid();
-      const expiresAt = Date.now() + GUEST_TTL;
-      db.empty.sessions.push({ tokenHash: hashToken(token), expiresAt });
-      return StoreResult.ok({ token, expiresAt });
+      db.empty.sessions.push({
+        tokenHash: hashToken(token),
+        expiresAt: Date.now() + GUEST_TTL,
+      });
+      return StoreResult.ok(token);
     });
   }
 
   private async registerWith(
     cred: Credential,
     password: string,
-    uxid = '',
   ): Promise<StoreResult<void>> {
     if (cred.uid !== '') return StoreResult.error('permission denied');
     if (password === '') return StoreResult.error('invalid argument');
-    if (uxid !== '' && !validUxid(uxid))
-      return StoreResult.error('invalid argument');
 
     const guest = this.guestSession(cred);
     if (guest === undefined || expired(guest))
@@ -469,19 +423,14 @@ export class AccountStore implements Store {
       const current = findSession(db.empty, tokenHash);
       if (current === undefined || expired(current))
         return StoreResult.error('permission denied');
-
       const uid = ulid();
       if (findAccount(db, uid) !== undefined)
         return StoreResult.error('already exists');
-
-      const uxidFailure = this.validateUxid(db, uid, uxid);
-      if (uxidFailure !== undefined) return uxidFailure;
 
       removeSession(db.empty, tokenHash);
       db.accounts.push({
         uid,
         profile: {
-          uxid,
           nickname: '',
           email: '',
           passwordSalt: profile.salt,
@@ -499,10 +448,9 @@ export class AccountStore implements Store {
   ): Promise<StoreResult<void>> {
     if (cred.uid === '' || password === '')
       return StoreResult.error('permission denied');
-
-    const targetUid = this.resolveLogin(cred.uid);
-    if (targetUid === undefined) return StoreResult.error('permission denied');
-
+    const targetUid = findAccount(this.load(), cred.uid)?.uid;
+    if (targetUid === undefined)
+      return StoreResult.error('permission denied');
     const target = findAccount(this.load(), targetUid);
     if (target === undefined) return StoreResult.error('permission denied');
     if (!(await this.verifyPassword(target.profile, password)))
@@ -513,10 +461,8 @@ export class AccountStore implements Store {
       const guest = findSession(db.empty, tokenHash);
       if (guest === undefined || expired(guest))
         return StoreResult.error('permission denied');
-
       const account = findAccount(db, targetUid);
       if (account === undefined) return StoreResult.error('not found');
-
       removeSession(db.empty, tokenHash);
       account.sessions.push({
         tokenHash,
@@ -526,28 +472,8 @@ export class AccountStore implements Store {
     });
   }
 
-  private continueRead(cred: Credential): StoreResult<Bytes> {
-    const tokenHash = hashToken(cred.token);
-
-    return this.mutate((db) => {
-      const entry = findEntry(db, tokenHash);
-      if (entry === undefined || entry.uid === '')
-        return StoreResult.error('permission denied');
-      if (cred.uid !== '' && entry.uid !== cred.uid)
-        return StoreResult.error('permission denied');
-
-      const session = findSession(entry, tokenHash);
-      if (session === undefined) return StoreResult.error('permission denied');
-      if (expired(session)) return StoreResult.error('permission denied');
-
-      session.expiresAt = Date.now() + SESSION_TTL;
-      return StoreResult.ok(JSON2Bytes({ uid: entry.uid, token: cred.token }));
-    });
-  }
-
   private doLogout(cred: Credential): StoreResult<void> {
     const tokenHash = hashToken(cred.token);
-
     return this.mutate((db) => {
       const entry = findEntry(db, tokenHash);
       if (entry === undefined) return StoreResult.error('permission denied');
@@ -556,233 +482,379 @@ export class AccountStore implements Store {
     });
   }
 
+  private writeProfileField(
+    uid: string,
+    field: 'nickname' | 'email',
+    text: string,
+    append: boolean,
+  ): StoreResult<void> {
+    return this.updateAccount(uid, (account) => {
+      account.profile[field] = append
+        ? account.profile[field] + text
+        : text;
+      return StoreResult.ok();
+    });
+  }
+
   private async setPassword(
-    cred: Credential,
+    uid: string,
     plaintext: string,
   ): Promise<StoreResult<void>> {
-    if (cred.uid === '') return StoreResult.error('permission denied');
     if (plaintext === '') return StoreResult.error('invalid argument');
-
     const profile = await this.derivePassword(plaintext);
-    const tokenHash = hashToken(cred.token);
-
-    return this.mutate((db) => {
-      const account = findAccount(db, cred.uid);
-      if (account === undefined) return StoreResult.error('not found');
-
-      const session = findSession(account, tokenHash);
-      if (session === undefined || expired(session))
-        return StoreResult.error('permission denied');
-
+    return this.updateAccount(uid, (account) => {
       account.profile.passwordSalt = profile.salt;
       account.profile.passwordHash = profile.hash;
       return StoreResult.ok();
     });
   }
 
-  // ----- 文件
+  private deleteAccount(uid: string): StoreResult<void> {
+    try {
+      this.db.exec('BEGIN IMMEDIATE');
+      this.db.prepare('DELETE FROM uxid_index WHERE uid = ?').run(uid);
+      this.db.prepare('DELETE FROM state WHERE uid = ?').run(uid);
+      this.db.exec('COMMIT');
+      this.data = this.readDatabase();
+      return StoreResult.ok();
+    } catch {
+      try {
+        this.db.exec('ROLLBACK');
+      } catch {
+        /* ignore */
+      }
+      return StoreResult.error('invalid argument');
+    }
+  }
+
+  private stat(type: StoreType, size = 0): StoreResult<StoreStat> {
+    return StoreResult.ok({ type, size });
+  }
 
   private async newHandle(
     type: StoreType,
-    path: StorePath,
+    storePath: StorePath,
     options: StoreOptions,
     credential: Credential,
   ): Promise<StoreResult<StoreFd>> {
     const handle = await StoreHandle.create(
       this.registry,
       type,
-      path,
+      storePath,
       options,
       credential,
     );
     return handle.ok ? StoreResult.ok(handle.value.fd) : handle;
   }
 
-  async open(
-    cred: Credential,
-    path: StorePath,
-    options: StoreOptions,
-  ): Promise<StoreResult<StoreFd>> {
-    const relative = path.relative;
-    const key = relative.key();
+  private async withHandle<T>(
+    fd: StoreFd,
+    fn: (handle: StoreHandle) => StoreResult<T> | Promise<StoreResult<T>>,
+  ): Promise<StoreResult<T>> {
+    const handle = this.registry.getHandle(fd);
+    if (handle === undefined) return StoreResult.error('fd not exists');
+    return fn(handle);
+  }
 
-    if (key === 'token') {
+  private registerRoutes(): void {
+    const r = this.router;
+
+    r.addRoute('open', 'token', async (cred, storePath, options) => {
       if (options.write || !options.read)
         return StoreResult.error('permission denied');
-      return this.newHandle('f', path, options, cred);
-    }
-
-    if (key.startsWith('uidof/')) {
+      return this.newHandle('f', storePath, options, cred);
+    });
+    r.addRoute('open', 'uidof/<uxid>', async (cred, storePath, options, uxid) => {
       if (options.write || !options.read)
         return StoreResult.error('permission denied');
-      if (relative.length !== 2) return StoreResult.error('not found');
-      const uxid = relative.rest(1).key();
-      if (this.uidOf(uxid) === undefined) return StoreResult.error('not found');
-      return this.newHandle('f', path, options, cred);
-    }
-
-    if (key === 'verify') {
-      // 只给 gateway 内部使用；gateway 会禁止客户端拿 uid=0 连接。
+      if (this.uidOf(uxid) === undefined)
+        return StoreResult.error('not found');
+      return this.newHandle('f', storePath, options, cred);
+    });
+    r.addRoute('open', 'verify', async (cred, storePath, options) => {
       if (cred.uid !== '0' || options.read || !options.write)
         return StoreResult.error('permission denied');
-      return this.newHandle('f', path, options, cred);
-    }
-
-    if (key === 'register') {
+      return this.newHandle('f', storePath, options, cred);
+    });
+    r.addRoute('open', 'register', async (cred, storePath, options) => {
       if (options.read || !options.write || cred.uid !== '')
         return StoreResult.error('permission denied');
       const guest = this.guestSession(cred);
       if (guest === undefined || expired(guest))
         return StoreResult.error('permission denied');
-      return this.newHandle('f', path, options, cred);
-    }
-
-    if (key === 'login') {
+      return this.newHandle('f', storePath, options, cred);
+    });
+    r.addRoute('open', 'login', async (cred, storePath, options) => {
       if (options.read || !options.write || cred.uid === '')
         return StoreResult.error('permission denied');
       const guest = this.guestSession(cred);
       if (guest === undefined || expired(guest))
         return StoreResult.error('permission denied');
-      return this.newHandle('f', path, options, cred);
+      return this.newHandle('f', storePath, options, cred);
+    });
+    r.addRoute('open', 'continue', async (cred, storePath, options) => {
+      if (this.continueEntry(cred) === undefined)
+        return StoreResult.error('permission denied');
+      return this.newHandle('d', storePath, options, cred);
+    });
+    for (const field of ['uid', 'token'] as const) {
+      r.addRoute(
+        'open',
+        `continue/${field}`,
+        async (cred, storePath, options) => {
+          if (options.write || !options.read)
+            return StoreResult.error('permission denied');
+          if (this.continueEntry(cred) === undefined)
+            return StoreResult.error('permission denied');
+          return this.newHandle('f', storePath, options, cred);
+        },
+      );
     }
-
-    if (key === 'continue') {
-      if (options.write || !options.read)
-        return StoreResult.error('permission denied');
-      const entry = this.entryOfToken(cred);
-      if (entry === undefined || entry.uid === '')
-        return StoreResult.error('permission denied');
-      if (cred.uid !== '' && entry.uid !== cred.uid)
-        return StoreResult.error('permission denied');
-      return this.newHandle('f', path, options, cred);
-    }
-
-    if (key === 'logout') {
+    r.addRoute('open', 'logout', async (cred, storePath, options) => {
       if (options.read || !options.write)
         return StoreResult.error('permission denied');
       if (this.entryOfToken(cred) === undefined)
         return StoreResult.error('permission denied');
-      return this.newHandle('f', path, options, cred);
-    }
-
-    if (key === '') {
+      return this.newHandle('f', storePath, options, cred);
+    });
+    r.addRoute('open', '', async (cred, storePath, options) => {
       if (this.identityOf(cred) === undefined)
         return StoreResult.error('permission denied');
       if (options.write) return StoreResult.error('is a directory');
-      return this.newHandle('d', path, options, cred);
-    }
-
-    const uid = relative.at(0);
-    if (uid === undefined) return StoreResult.error('not found');
-    const account = findAccount(this.load(), uid);
-    if (account === undefined) return StoreResult.error('not found');
-
-    const field = relative.rest(1).key();
-    if (field === '') {
+      return this.newHandle('d', storePath, options, cred);
+    });
+    r.addRoute('open', '<uid>', async (cred, storePath, options, uid) => {
+      if (findAccount(this.load(), uid) === undefined)
+        return StoreResult.error('not found');
       if (this.identityOf(cred) === undefined)
         return StoreResult.error('permission denied');
       if (options.write) return StoreResult.error('is a directory');
-      return this.newHandle('d', path, options, cred);
+      return this.newHandle('d', storePath, options, cred);
+    });
+    for (const field of ['nickname'] as const) {
+      r.addRoute(
+        'open',
+        `<uid>/${field}`,
+        async (cred, storePath, options, uid) => {
+          if (this.identityOf(cred) === undefined)
+            return StoreResult.error('permission denied');
+          if (options.write && cred.uid !== uid)
+            return StoreResult.error('permission denied');
+          return this.newHandle('f', storePath, options, cred);
+        },
+      );
     }
-
-    if (field === 'uxid') {
-      if (this.identityOf(cred) === undefined)
-        return StoreResult.error('permission denied');
-      if (options.write && cred.uid !== uid)
-        return StoreResult.error('permission denied');
-      return this.newHandle('f', path, options, cred);
-    }
-
-    if (field === 'nickname') {
-      if (this.identityOf(cred) === undefined)
-        return StoreResult.error('permission denied');
-      if (options.write && cred.uid !== uid)
-        return StoreResult.error('permission denied');
-      return this.newHandle('f', path, options, cred);
-    }
-
-    if (field === 'email') {
+    r.addRoute('open', '<uid>/email', async (cred, storePath, options, uid) => {
       if (this.identityOf(cred) === undefined || cred.uid !== uid)
         return StoreResult.error('permission denied');
-      return this.newHandle('f', path, options, cred);
-    }
-
-    if (field === 'password') {
+      return this.newHandle('f', storePath, options, cred);
+    });
+    r.addRoute('open', '<uid>/uxid', async (cred, storePath, options, uid) => {
+      if (this.identityOf(cred) === undefined)
+        return StoreResult.error('permission denied');
+      if (options.write && cred.uid !== uid)
+        return StoreResult.error('permission denied');
+      return this.newHandle('f', storePath, options, cred);
+    });
+    r.addRoute('open', '<uid>/password', async (cred, storePath, options, uid) => {
       if (this.identityOf(cred) === undefined || cred.uid !== uid)
         return StoreResult.error('permission denied');
       if (options.read || !options.write)
         return StoreResult.error('permission denied');
-      return this.newHandle('f', path, options, cred);
-    }
+      return this.newHandle('f', storePath, options, cred);
+    });
 
-    return StoreResult.error('not found');
+    r.addRoute('read', 'token', async (fd, options) => {
+      let token = this.pendingTokens.get(fd);
+      if (token === undefined) {
+        const issued = this.issueGuestToken();
+        if (!issued.ok) return issued;
+        token = issued.value;
+        this.pendingTokens.set(fd, token);
+      }
+      return StoreResult.ok(Bytes.slice(Bytes.from(token), options));
+    });
+    r.addRoute('read', 'uidof/<uxid>', async (_fd, options, uxid) => {
+      const uid = this.uidOf(uxid);
+      if (uid === undefined) return StoreResult.error('not found');
+      return StoreResult.ok(Bytes.slice(Bytes.from(uid), options));
+    });
+    for (const field of ['uid', 'token'] as const) {
+      r.addRoute('read', `continue/${field}`, async (fd, options) =>
+        this.withHandle(fd, (handle) => {
+          const entry = this.continueEntry(handle.credential);
+          if (entry === undefined) return StoreResult.error('permission denied');
+          const value = field === 'uid' ? entry.uid : handle.credential.token;
+          return StoreResult.ok(Bytes.slice(Bytes.from(value), options));
+        }),
+      );
+    }
+    for (const field of ['nickname', 'email'] as const) {
+      r.addRoute('read', `<uid>/${field}`, async (_fd, options, uid) => {
+        const account = findAccount(this.load(), uid);
+        if (account === undefined) return StoreResult.error('not found');
+        return StoreResult.ok(
+          Bytes.slice(Bytes.from(account.profile[field]), options),
+        );
+      });
+    }
+    r.addRoute('read', '<uid>/uxid', async (_fd, options, uid) => {
+      if (findAccount(this.load(), uid) === undefined)
+        return StoreResult.error('not found');
+      return StoreResult.ok(Bytes.slice(Bytes.from(this.uxidOf(uid)), options));
+    });
+    for (const on of ['', 'continue', '<uid>'] as const) {
+      r.addRoute('read', on, async () =>
+        StoreResult.error('is a directory'),
+      );
+    }
+    r.addRoute('read', '<uid>/password', async () =>
+      StoreResult.error('permission denied'),
+    );
+
+    r.addRoute('write', 'register', async (fd, data) =>
+      this.withHandle(fd, (handle) =>
+        this.registerWith(handle.credential, Bytes.to(data)),
+      ),
+    );
+    r.addRoute('write', 'login', async (fd, data) =>
+      this.withHandle(fd, (handle) =>
+        this.loginWith(handle.credential, Bytes.to(data)),
+      ),
+    );
+    r.addRoute('write', 'verify', async (_fd, data) =>
+      this.verifyPayload(data),
+    );
+    r.addRoute('write', 'logout', async (fd) =>
+      this.withHandle(fd, (handle) => this.doLogout(handle.credential)),
+    );
+    r.addRoute('write', 'continue', async (fd) =>
+      this.withHandle(fd, (handle) => this.continueRefresh(handle.credential)),
+    );
+    for (const field of ['nickname', 'email'] as const) {
+      r.addRoute(
+        'write',
+        `<uid>/${field}`,
+        async (fd, data, options, uid) =>
+          this.withHandle(fd, (handle) => {
+            if (handle.credential.uid !== uid)
+              return StoreResult.error('permission denied');
+            return this.writeProfileField(
+              uid,
+              field,
+              Bytes.to(data),
+              options.append,
+            );
+          }),
+      );
+    }
+    r.addRoute('write', '<uid>/uxid', async (fd, data, _options, uid) =>
+      this.withHandle(fd, (handle) => {
+        if (handle.credential.uid !== uid)
+          return StoreResult.error('permission denied');
+        return this.setUxid(uid, Bytes.to(data));
+      }),
+    );
+    r.addRoute('write', '<uid>/password', async (fd, data, _options, uid) =>
+      this.withHandle(fd, (handle) => {
+        if (handle.credential.uid !== uid)
+          return StoreResult.error('permission denied');
+        return this.setPassword(uid, Bytes.to(data));
+      }),
+    );
+
+    r.addRoute('readdir', '', async (_fd, options) =>
+      StoreResult.ok(
+        readdirPage(
+          this.load()
+            .accounts.map((account) => account.uid)
+            .filter((uid) => !RESERVED.has(uid)),
+          options,
+        ),
+      ),
+    );
+    r.addRoute('readdir', 'continue', async () =>
+      StoreResult.ok(['uid', 'token']),
+    );
+    r.addRoute('readdir', '<uid>', async (_fd, options, uid) => {
+      if (findAccount(this.load(), uid) === undefined)
+        return StoreResult.error('not found');
+      return StoreResult.ok(readdirPage(['nickname', 'email'], options));
+    });
+
+    r.addRoute('rmdir', '<uid>', async (cred, _path, uid) => {
+      if (cred.uid === '' || cred.uid !== uid)
+        return StoreResult.error('permission denied');
+      if (this.identityOf(cred) === undefined)
+        return StoreResult.error('permission denied');
+      return this.deleteAccount(uid);
+    });
+
+    r.addRoute('getattr', 'token', async () => this.stat('f'));
+    r.addRoute('getattr', 'uidof/<uxid>', async (_cred, _path, uxid) => {
+      const uid = this.uidOf(uxid);
+      if (uid === undefined) return StoreResult.error('not found');
+      return this.stat('f', Bytes.from(uid).length);
+    });
+    r.addRoute('getattr', 'continue', async () => this.stat('d'));
+    for (const field of ['uid', 'token', 'password'] as const) {
+      r.addRoute('getattr', `continue/${field}`, async () => this.stat('f'));
+    }
+    for (const on of ['register', 'login', 'logout', 'verify'] as const) {
+      r.addRoute('getattr', on, async () => this.stat('f'));
+    }
+    r.addRoute('getattr', '', async (cred) => {
+      if (this.identityOf(cred) === undefined)
+        return StoreResult.error('permission denied');
+      return this.stat('d');
+    });
+    r.addRoute('getattr', '<uid>', async (cred, _path, uid) => {
+      if (findAccount(this.load(), uid) === undefined)
+        return StoreResult.error('not found');
+      if (this.identityOf(cred) === undefined)
+        return StoreResult.error('permission denied');
+      return this.stat('d');
+    });
+    for (const field of ['nickname', 'email'] as const) {
+      r.addRoute('getattr', `<uid>/${field}`, async (cred, _path, uid) => {
+        const account = findAccount(this.load(), uid);
+        if (account === undefined) return StoreResult.error('not found');
+        if (this.identityOf(cred) === undefined)
+          return StoreResult.error('permission denied');
+        return this.stat('f', Bytes.from(account.profile[field]).length);
+      });
+    }
+    r.addRoute('getattr', '<uid>/uxid', async (cred, _path, uid) => {
+      if (findAccount(this.load(), uid) === undefined)
+        return StoreResult.error('not found');
+      if (this.identityOf(cred) === undefined)
+        return StoreResult.error('permission denied');
+      return this.stat('f', Bytes.from(this.uxidOf(uid)).length);
+    });
+  }
+
+  // ----- Store interface
+
+  async open(
+    cred: Credential,
+    path: StorePath,
+    options: StoreOptions,
+  ): Promise<StoreResult<StoreFd>> {
+    return this.router.invoke('open', path.relative, [
+      cred,
+      path,
+      options,
+    ]) as Promise<StoreResult<StoreFd>>;
   }
 
   async read(fd: StoreFd, options: ReadOptions): Promise<StoreResult<Bytes>> {
     const handle = this.registry.getHandle(fd);
     if (handle === undefined) return StoreResult.error('fd not exists');
     if (!handle.options.read) return StoreResult.error('permission denied');
-
-    const relative = handle.path.relative;
-    const key = relative.key();
-
-    if (key.startsWith('uidof/')) {
-      if (relative.length !== 2) return StoreResult.error('not found');
-      const uxid = relative.rest(1).key();
-      const uid = this.uidOf(uxid);
-      if (uid === undefined) return StoreResult.error('not found');
-      return StoreResult.ok(Bytes.slice(Bytes.from(uid), options));
-    }
-
-    if (key === 'token') {
-      let pending = this.pendingTokens.get(fd);
-      if (pending === undefined) {
-        const issued = this.issueGuestToken();
-        if (!issued.ok) return issued;
-        pending = issued.value;
-        this.pendingTokens.set(fd, pending);
-      }
-      return StoreResult.ok(Bytes.slice(JSON2Bytes(pending), options));
-    }
-
-    if (key === 'continue') {
-      const session = this.continueRead(handle.credential);
-      if (!session.ok) return session;
-      return StoreResult.ok(Bytes.slice(session.value, options));
-    }
-
-    if (
-      key === 'token' ||
-      key === 'register' ||
-      key === 'login' ||
-      key === 'logout' ||
-      key === 'verify'
-    )
-      return StoreResult.error('permission denied');
-
-    if (key === '') return StoreResult.error('is a directory');
-
-    const uid = relative.at(0);
-    if (uid === undefined) return StoreResult.error('not found');
-    const account = findAccount(this.load(), uid);
-    if (account === undefined) return StoreResult.error('not found');
-
-    const field = relative.rest(1).key();
-    if (field === '') return StoreResult.error('is a directory');
-    if (field === 'uxid')
-      return StoreResult.ok(
-        Bytes.slice(Bytes.from(account.profile.uxid), options),
-      );
-    if (field === 'nickname')
-      return StoreResult.ok(
-        Bytes.slice(Bytes.from(account.profile.nickname), options),
-      );
-    if (field === 'email')
-      return StoreResult.ok(
-        Bytes.slice(Bytes.from(account.profile.email), options),
-      );
-    if (field === 'password') return StoreResult.error('permission denied');
-    return StoreResult.error('not found');
+    return this.router.invoke('read', handle.path.relative, [
+      fd,
+      options,
+    ]) as Promise<StoreResult<Bytes>>;
   }
 
   async write(
@@ -793,65 +865,11 @@ export class AccountStore implements Store {
     const handle = this.registry.getHandle(fd);
     if (handle === undefined) return StoreResult.error('fd not exists');
     if (!handle.options.write) return StoreResult.error('permission denied');
-
-    const relative = handle.path.relative;
-    const key = relative.key();
-
-    if (key === 'register' || key === 'login') {
-      const payload = Bytes2JSON<Record<string, unknown>>(data);
-      if (payload === undefined || typeof payload !== 'object')
-        return StoreResult.error('invalid argument');
-      const password = payload['password'];
-      const uxid = payload['uxid'];
-      if (typeof password !== 'string')
-        return StoreResult.error('invalid argument');
-      if (uxid !== undefined && typeof uxid !== 'string')
-        return StoreResult.error('invalid argument');
-
-      return key === 'register'
-        ? this.registerWith(handle.credential, password, uxid ?? '')
-        : this.loginWith(handle.credential, password);
-    }
-
-    if (key === 'verify') return this.verifyPayload(data);
-
-    if (key === 'logout') return this.doLogout(handle.credential);
-
-    if (key === 'token' || key === 'continue')
-      return StoreResult.error('permission denied');
-
-    if (key === '') return StoreResult.error('is a directory');
-
-    const uid = relative.at(0);
-    if (uid === undefined) return StoreResult.error('not found');
-    const field = relative.rest(1).key();
-    if (field === '') return StoreResult.error('is a directory');
-
-    if (field === 'uxid') {
-      if (handle.credential.uid !== uid)
-        return StoreResult.error('permission denied');
-      return this.setUxid(handle.credential, uid, Bytes.to(data));
-    }
-
-    if (field === 'nickname' || field === 'email') {
-      if (handle.credential.uid !== uid)
-        return StoreResult.error('permission denied');
-
-      const text = Bytes.to(data);
-      return this.mutate((db) => {
-        const account = findAccount(db, uid);
-        if (account === undefined) return StoreResult.error('not found');
-        account.profile[field] = options.append
-          ? account.profile[field] + text
-          : text;
-        return StoreResult.ok();
-      });
-    }
-
-    if (field === 'password')
-      return this.setPassword(handle.credential, Bytes.to(data));
-
-    return StoreResult.error('not found');
+    return this.router.invoke('write', handle.path.relative, [
+      fd,
+      data,
+      options,
+    ]) as Promise<StoreResult<void>>;
   }
 
   async readdir(
@@ -861,28 +879,10 @@ export class AccountStore implements Store {
     const handle = this.registry.getHandle(fd);
     if (handle === undefined) return StoreResult.error('fd not exists');
     if (!handle.options.read) return StoreResult.error('permission denied');
-
-    const relative = handle.path.relative;
-    const key = relative.key();
-
-    if (key === '')
-      return StoreResult.ok(
-        readdirPage(
-          this.load()
-            .accounts.map((account) => account.uid)
-            .filter((uid) => !RESERVED.has(uid)),
-          options,
-        ),
-      );
-
-    const uid = relative.at(0);
-    if (uid === undefined) return StoreResult.error('not found');
-    const account = findAccount(this.load(), uid);
-    if (account === undefined) return StoreResult.error('not found');
-
-    if (relative.rest(1).key() !== '')
-      return StoreResult.error('not a directory');
-    return StoreResult.ok(readdirPage(['uxid', 'nickname', 'email'], options));
+    return this.router.invoke('readdir', handle.path.relative, [
+      fd,
+      options,
+    ]) as Promise<StoreResult<string[]>>;
   }
 
   async close(fd: StoreFd): Promise<StoreResult<void>> {
@@ -890,32 +890,16 @@ export class AccountStore implements Store {
     return this.registry.unregisterHandle(fd);
   }
 
-  // ----- 目录
-
   async mkdir(_cred: Credential, _path: StorePath): Promise<StoreResult<void>> {
     return StoreResult.error('permission denied');
   }
 
   async rmdir(cred: Credential, path: StorePath): Promise<StoreResult<void>> {
-    if (cred.uid === '') return StoreResult.error('permission denied');
-    if (this.identityOf(cred) === undefined)
-      return StoreResult.error('permission denied');
-
-    const relative = path.relative;
-    if (relative.length !== 1 || relative.at(0) !== cred.uid)
-      return StoreResult.error('permission denied');
-
-    const result = this.mutate((db) => {
-      const account = findAccount(db, cred.uid);
-      if (account === undefined) return StoreResult.error('not found');
-      db.accounts = db.accounts.filter((item) => item.uid !== cred.uid);
-      return StoreResult.ok();
-    });
-
-    return result;
+    return this.router.invoke('rmdir', path.relative, [cred, path]) as Promise<
+      StoreResult<void>
+    >;
   }
 
-  /** uid 是系统生成的，不支持 rename。 */
   async rename(
     _cred: Credential,
     _from: StorePath,
@@ -935,44 +919,9 @@ export class AccountStore implements Store {
     cred: Credential,
     path: StorePath,
   ): Promise<StoreResult<StoreStat>> {
-    const relative = path.relative;
-    const key = relative.key();
-
-    if (key.startsWith('uidof/')) {
-      if (relative.length !== 2) return StoreResult.error('not found');
-      const uid = this.uidOf(relative.rest(1).key());
-      if (uid === undefined) return StoreResult.error('not found');
-      return StoreResult.ok({ type: 'f', size: Bytes.from(uid).length });
-    }
-
-    if (RESERVED.has(key)) return StoreResult.ok({ type: 'f', size: 0 });
-
-    if (key === '') {
-      if (this.identityOf(cred) === undefined)
-        return StoreResult.error('permission denied');
-      return StoreResult.ok({ type: 'd', size: 0 });
-    }
-
-    const uid = relative.at(0);
-    if (uid === undefined) return StoreResult.error('not found');
-    const account = findAccount(this.load(), uid);
-    if (account === undefined) return StoreResult.error('not found');
-
-    const field = relative.rest(1).key();
-    if (field === '') {
-      if (this.identityOf(cred) === undefined)
-        return StoreResult.error('permission denied');
-      return StoreResult.ok({ type: 'd', size: 0 });
-    }
-    if (field === 'password') return StoreResult.ok({ type: 'f', size: 0 });
-    if (field === 'nickname' || field === 'email' || field === 'uxid') {
-      if (this.identityOf(cred) === undefined)
-        return StoreResult.error('permission denied');
-      return StoreResult.ok({
-        type: 'f',
-        size: Bytes.from(account.profile[field]).length,
-      });
-    }
-    return StoreResult.error('not found');
+    return this.router.invoke('getattr', path.relative, [
+      cred,
+      path,
+    ]) as Promise<StoreResult<StoreStat>>;
   }
 }

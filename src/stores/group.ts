@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { Buffer } from 'node:buffer';
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from '@kernel/sqlite';
@@ -6,9 +7,7 @@ import { monotonicFactory } from 'ulid';
 import { groupsDir } from './paths';
 import {
   Bytes,
-  Bytes2JSON,
   Credential,
-  JSON2Bytes,
   Kernel,
   Path,
   ReadDirOptions,
@@ -21,6 +20,7 @@ import {
   StoreOptions,
   StorePath,
   StoreResult,
+  StoreRouter,
   StoreStat,
   StoreType,
   WriteOptions,
@@ -34,7 +34,10 @@ import {
  * - 角色权限表存在 settings 里，owner 行锁定；
  * - 未加入者使用 nonMemberRole；
  * - members 不能直接创建，只能邀请兑换或申请通过；
- * - write 没有业务返回值，code/mid 通过同一 fd read。
+ * - 节点读写全部走数据驱动路由表，读模型不返回 JSON；
+ * - write 没有业务返回值，gid/code/mid 通过同一 fd read。
+ *
+ * 这是当前 GroupStore 实现；src/stores/group.ts 只是兼容出口。
  */
 
 type Permission =
@@ -78,10 +81,6 @@ type GroupRow = {
   owner: string;
   visibility: Visibility;
   gxid: string;
-};
-
-type SettingsView = GroupSettings & {
-  visibility: Visibility;
 };
 
 const nextId = monotonicFactory();
@@ -170,149 +169,10 @@ const MESSAGE_SCHEMA = `
 CREATE TABLE IF NOT EXISTS messages (
   mid TEXT PRIMARY KEY,
   sender TEXT NOT NULL,
-  body TEXT NOT NULL
+  body BLOB NOT NULL,
+  created_at INTEGER NOT NULL
 );
 `;
-
-function role(rank: number, permissions: readonly Permission[]): Role {
-  return { rank, permissions: [...permissions] };
-}
-
-function presetRoles(): Record<string, Role> {
-  return {
-    owner: role(1000, ALL_PERMISSIONS),
-    admin: role(100, [
-      'group.read',
-      'group.editName',
-      'group.editGxid',
-      'group.readSettings',
-      'group.editSettings',
-      'members.read',
-      'members.manage',
-      'members.write',
-      'members.leave',
-      'messages.read',
-      'messages.write',
-      'invites.manage',
-      'applications.read',
-      'applications.manage',
-    ]),
-    member: role(10, [
-      'group.read',
-      'group.readSettings',
-      'members.read',
-      'members.leave',
-      'messages.read',
-      'messages.write',
-    ]),
-    visitor: role(0, ['group.read', 'members.read']),
-  };
-}
-
-function defaultSettings(): GroupSettings {
-  return {
-    roles: presetRoles(),
-    memberRole: MEMBER,
-    nonMemberRole: VISITOR,
-    formerOwnerRole: ADMIN,
-  };
-}
-
-function isVisibility(value: unknown): value is Visibility {
-  return value === 'private' || value === 'public';
-}
-
-function isPermission(value: unknown): value is Permission {
-  return typeof value === 'string' && PERMISSIONS.has(value);
-}
-
-function parseRole(value: unknown): Role | undefined {
-  if (value === undefined || typeof value !== 'object') return undefined;
-  const record = value as Record<string, unknown>;
-  const rank = record['rank'];
-  const permissions = record['permissions'];
-  if (typeof rank !== 'number' || !Number.isInteger(rank)) return undefined;
-  if (rank < 0 || rank > 1000) return undefined;
-  if (!Array.isArray(permissions)) return undefined;
-  if (!permissions.every(isPermission)) return undefined;
-  return {
-    rank,
-    permissions: [...new Set(permissions)],
-  };
-}
-
-function validRoleName(name: string): boolean {
-  if (name === '' || name === OWNER) return false;
-  const parsed = Path.of(name);
-  return parsed !== undefined && parsed.length === 1;
-}
-
-function cloneSettings(settings: GroupSettings): GroupSettings {
-  return {
-    roles: Object.fromEntries(
-      Object.entries(settings.roles).map(([name, value]) => [
-        name,
-        { rank: value.rank, permissions: [...value.permissions] },
-      ]),
-    ),
-    memberRole: settings.memberRole,
-    nonMemberRole: settings.nonMemberRole,
-    formerOwnerRole: settings.formerOwnerRole,
-  };
-}
-
-function normalizeSettings(value: unknown): GroupSettings {
-  const defaults = defaultSettings();
-  if (value === undefined || typeof value !== 'object') return defaults;
-  const record = value as Record<string, unknown>;
-  const rawRoles = record['roles'];
-  const roles =
-    rawRoles !== undefined && typeof rawRoles === 'object'
-      ? { ...defaults.roles }
-      : defaults.roles;
-
-  if (rawRoles !== undefined && typeof rawRoles === 'object') {
-    for (const [name, rawRole] of Object.entries(
-      rawRoles as Record<string, unknown>,
-    )) {
-      const parsed = parseRole(rawRole);
-      if (parsed !== undefined && validRoleName(name)) roles[name] = parsed;
-    }
-  }
-
-  // owner 行永远来自预设；预设名字不允许被删除。
-  roles[OWNER] = role(1000, ALL_PERMISSIONS);
-  for (const name of [ADMIN, MEMBER, VISITOR]) {
-    const preset = defaults.roles[name];
-    if (preset !== undefined && roles[name] === undefined) roles[name] = preset;
-  }
-
-  const memberRole =
-    typeof record['memberRole'] === 'string' &&
-    record['memberRole'] !== OWNER &&
-    roles[record['memberRole']] !== undefined &&
-    record['memberRole'] !== VISITOR
-      ? record['memberRole']
-      : MEMBER;
-
-  const nonMemberRole =
-    typeof record['nonMemberRole'] === 'string' &&
-    record['nonMemberRole'] !== OWNER &&
-    roles[record['nonMemberRole']] !== undefined &&
-    record['nonMemberRole'] !== memberRole
-      ? record['nonMemberRole']
-      : VISITOR;
-
-  const formerOwnerRole =
-    typeof record['formerOwnerRole'] === 'string' &&
-    record['formerOwnerRole'] !== OWNER &&
-    roles[record['formerOwnerRole']] !== undefined &&
-    record['formerOwnerRole'] !== nonMemberRole
-      ? record['formerOwnerRole']
-      : ADMIN;
-
-  return { roles, memberRole, nonMemberRole, formerOwnerRole };
-}
 
 export class GroupStore implements Store {
   readonly registry: Registry;
@@ -323,6 +183,7 @@ export class GroupStore implements Store {
   private readonly pendingCreates = new Map<StoreFd, string>();
   private readonly pendingInvites = new Map<StoreFd, string>();
   private readonly pendingMessages = new Map<StoreFd, string>();
+  private readonly router = new StoreRouter();
 
   constructor(registry: Registry, kernel: Kernel, rootDir?: string) {
     this.registry = registry;
@@ -333,7 +194,7 @@ export class GroupStore implements Store {
     this.index = new DatabaseSync(path.join(this.root, 'index.db'));
     this.index.exec('PRAGMA journal_mode = WAL');
     this.index.exec(SCHEMA);
-    this.migrate();
+    this.registerRoutes();
   }
 
   dispose(): void {
@@ -344,70 +205,139 @@ export class GroupStore implements Store {
     }
   }
 
-  private migrate(): void {
-    try {
-      this.index.exec(
-        "UPDATE groups SET visibility = 'public' WHERE visibility = 'meta'",
-      );
-    } catch {
-      /* ignore */
-    }
+  // ----- settings / roles
 
-    try {
-      const columns = this.index
-        .prepare("PRAGMA table_info('invites')")
-        .all() as Record<string, unknown>[];
-      if (columns.some((column) => String(column['name']) === 'role')) {
-        try {
-          this.index.exec('ALTER TABLE invites DROP COLUMN role');
-        } catch {
-          // 老 SQLite 不支持 DROP COLUMN：重建表，丢掉 role 列。
-          try {
-            this.index.exec('BEGIN IMMEDIATE');
-            this.index.exec('ALTER TABLE invites RENAME TO invites_old');
-            this.index.exec(`
-              CREATE TABLE invites (
-                gid TEXT NOT NULL,
-                code TEXT PRIMARY KEY,
-                created_by TEXT NOT NULL,
-                expires_at INTEGER NOT NULL DEFAULT 0
-              )
-            `);
-            this.index.exec(`
-              INSERT INTO invites (gid, code, created_by, expires_at)
-              SELECT gid, code, created_by, 0 FROM invites_old
-            `);
-            this.index.exec('DROP TABLE invites_old');
-            this.index.exec('COMMIT');
-          } catch {
-            try {
-              this.index.exec('ROLLBACK');
-            } catch {
-              /* ignore */
-            }
-          }
+  private role(rank: number, permissions: readonly Permission[]): Role {
+    return { rank, permissions: [...permissions] };
+  }
+
+  private presetRoles(): Record<string, Role> {
+    return {
+      owner: this.role(1000, ALL_PERMISSIONS),
+      admin: this.role(100, [
+        'group.read',
+        'group.editName',
+        'group.editGxid',
+        'group.readSettings',
+        'group.editSettings',
+        'members.read',
+        'members.manage',
+        'members.write',
+        'members.leave',
+        'messages.read',
+        'messages.write',
+        'invites.manage',
+        'applications.read',
+        'applications.manage',
+      ]),
+      member: this.role(10, [
+        'group.read',
+        'group.readSettings',
+        'members.read',
+        'members.leave',
+        'messages.read',
+        'messages.write',
+      ]),
+      visitor: this.role(0, ['group.read', 'members.read']),
+    };
+  }
+
+  private defaultSettings(): GroupSettings {
+    return {
+      roles: this.presetRoles(),
+      memberRole: MEMBER,
+      nonMemberRole: VISITOR,
+      formerOwnerRole: ADMIN,
+    };
+  }
+
+  private isVisibility(value: unknown): value is Visibility {
+    return value === 'private' || value === 'public';
+  }
+
+  private isPermission(value: unknown): value is Permission {
+    return typeof value === 'string' && PERMISSIONS.has(value);
+  }
+
+  private parseRole(value: unknown): Role | undefined {
+    if (value === undefined || typeof value !== 'object') return undefined;
+    const record = value as Record<string, unknown>;
+    const rank = record['rank'];
+    const permissions = record['permissions'];
+    if (typeof rank !== 'number' || !Number.isInteger(rank)) return undefined;
+    if (rank < 0 || rank > 1000) return undefined;
+    if (!Array.isArray(permissions)) return undefined;
+    if (!permissions.every((permission) => this.isPermission(permission)))
+      return undefined;
+    return {
+      rank,
+      permissions: [...new Set(permissions)],
+    };
+  }
+
+  private validRoleName(name: string): boolean {
+    if (name === '' || name === OWNER) return false;
+    const parsed = Path.of(name);
+    return parsed !== undefined && parsed.length === 1;
+  }
+
+  private normalizeSettings(value: unknown): GroupSettings {
+    const defaults = this.defaultSettings();
+    if (value === undefined || typeof value !== 'object') return defaults;
+    const record = value as Record<string, unknown>;
+    const rawRoles = record['roles'];
+    const roles =
+      rawRoles !== undefined && typeof rawRoles === 'object'
+        ? { ...defaults.roles }
+        : defaults.roles;
+
+    if (rawRoles !== undefined && typeof rawRoles === 'object') {
+      for (const [name, rawRole] of Object.entries(
+        rawRoles as Record<string, unknown>,
+      )) {
+        const parsed = this.parseRole(rawRole);
+        if (parsed !== undefined && this.validRoleName(name)) {
+          roles[name] = parsed;
         }
       }
-    } catch {
-      /* ignore */
     }
 
-    try {
-      const columns = this.index
-        .prepare("PRAGMA table_info('invites')")
-        .all() as Record<string, unknown>[];
-      if (!columns.some((column) => String(column['name']) === 'expires_at')) {
-        this.index.exec(
-          'ALTER TABLE invites ADD COLUMN expires_at INTEGER NOT NULL DEFAULT 0',
-        );
-      }
-      this.index
-        .prepare('UPDATE invites SET expires_at = ? WHERE expires_at = 0')
-        .run(Date.now() + INVITE_TTL);
-    } catch {
-      /* ignore */
+    // owner 行永远来自预设；预设名字不允许被删除。
+    roles[OWNER] = this.role(1000, ALL_PERMISSIONS);
+    for (const name of [ADMIN, MEMBER, VISITOR]) {
+      const preset = defaults.roles[name];
+      if (preset !== undefined && roles[name] === undefined)
+        roles[name] = preset;
     }
+
+    const memberRole =
+      typeof record['memberRole'] === 'string' &&
+      record['memberRole'] !== OWNER &&
+      roles[record['memberRole']] !== undefined &&
+      record['memberRole'] !== VISITOR
+        ? record['memberRole']
+        : MEMBER;
+
+    const nonMemberRole =
+      typeof record['nonMemberRole'] === 'string' &&
+      record['nonMemberRole'] !== OWNER &&
+      roles[record['nonMemberRole']] !== undefined &&
+      record['nonMemberRole'] !== memberRole
+        ? record['nonMemberRole']
+        : VISITOR;
+
+    const formerOwnerRole =
+      typeof record['formerOwnerRole'] === 'string' &&
+      record['formerOwnerRole'] !== OWNER &&
+      roles[record['formerOwnerRole']] !== undefined &&
+      record['formerOwnerRole'] !== nonMemberRole
+        ? record['formerOwnerRole']
+        : ADMIN;
+
+    return { roles, memberRole, nonMemberRole, formerOwnerRole };
   }
+
+  // ----- storage
 
   private shard(gid: string): string {
     return createHash('sha256').update(gid).digest('hex').slice(0, 2);
@@ -442,7 +372,7 @@ export class GroupStore implements Store {
       .get(gid) as Record<string, unknown> | undefined;
     if (row === undefined) return undefined;
     const visibility = String(row['visibility']);
-    if (!isVisibility(visibility)) return undefined;
+    if (!this.isVisibility(visibility)) return undefined;
     return {
       gid: String(row['gid']),
       path: String(row['path']),
@@ -464,15 +394,12 @@ export class GroupStore implements Store {
     const row = this.index
       .prepare('SELECT data FROM settings WHERE gid = ?')
       .get(gid) as Record<string, unknown> | undefined;
-    if (row === undefined) return defaultSettings();
-    const parsed = Bytes2JSON<Record<string, unknown>>(
-      Bytes.from(String(row['data'] ?? '')),
-    );
-    return normalizeSettings(parsed);
-  }
-
-  private settingsView(group: GroupRow): SettingsView {
-    return { ...this.settings(group.gid), visibility: group.visibility };
+    if (row === undefined) return this.defaultSettings();
+    try {
+      return this.normalizeSettings(JSON.parse(String(row['data'] ?? '')));
+    } catch {
+      return this.defaultSettings();
+    }
   }
 
   private saveSettings(gid: string, settings: GroupSettings): void {
@@ -541,7 +468,6 @@ export class GroupStore implements Store {
     const targetRole = this.roleOf(gid, target);
     if (targetRole === undefined) return false;
     if (actor === group.owner) return this.canAssignRole(gid, actor, nextRole);
-    if (!this.can(gid, actor, 'members.write')) return false;
     if (!this.canAssignRole(gid, actor, nextRole)) return false;
     const settings = this.settings(gid);
     return (settings.roles[targetRole]?.rank ?? 0) < this.actorRank(gid, actor);
@@ -586,7 +512,7 @@ export class GroupStore implements Store {
           .run(gid, owner);
         this.index
           .prepare('INSERT INTO settings (gid, data) VALUES (?, ?)')
-          .run(gid, JSON.stringify(defaultSettings()));
+          .run(gid, JSON.stringify(this.defaultSettings()));
         this.index.exec('COMMIT');
         return StoreResult.ok(gid);
       } catch {
@@ -622,18 +548,20 @@ export class GroupStore implements Store {
   }
 
   private setGxid(gid: string, gxid: string): StoreResult<void> {
-    if (!this.validGxid(gid, gxid))
+    if (!this.validGxid(gid, gxid)) {
       return StoreResult.error('invalid argument');
+    }
     return this.runTransaction(() => {
       try {
         this.index
           .prepare('UPDATE groups SET gxid = ? WHERE gid = ?')
           .run(gxid, gid);
         this.index.prepare('DELETE FROM gid_index WHERE gid = ?').run(gid);
-        if (gxid !== '')
+        if (gxid !== '') {
           this.index
             .prepare('INSERT INTO gid_index (gxid, gid) VALUES (?, ?)')
             .run(gxid, gid);
+        }
         return StoreResult.ok();
       } catch {
         return StoreResult.error('already exists');
@@ -643,18 +571,58 @@ export class GroupStore implements Store {
 
   private async newHandle(
     type: StoreType,
-    path: StorePath,
+    storePath: StorePath,
     options: StoreOptions,
     credential: Credential,
   ): Promise<StoreResult<StoreFd>> {
     const handle = await StoreHandle.create(
       this.registry,
       type,
-      path,
+      storePath,
       options,
       credential,
     );
     return handle.ok ? StoreResult.ok(handle.value.fd) : handle;
+  }
+
+  /** 群内普通字段：读/写分别检查一个权限。 */
+  private async openGroupField(
+    cred: Credential,
+    storePath: StorePath,
+    options: StoreOptions,
+    gid: string,
+    readPermission: Permission,
+    writePermission: Permission,
+    type: StoreType = 'f',
+  ): Promise<StoreResult<StoreFd>> {
+    if (this.group(gid) === undefined) return StoreResult.error('not found');
+    if (options.write && !this.can(gid, cred.uid, writePermission)) {
+      return StoreResult.error('permission denied');
+    }
+    if (options.read && !this.can(gid, cred.uid, readPermission)) {
+      return StoreResult.error('permission denied');
+    }
+    if (!options.read && !options.write) {
+      return StoreResult.error('permission denied');
+    }
+    return this.newHandle(type, storePath, options, cred);
+  }
+
+  private stat(type: StoreType, size = 0): StoreResult<StoreStat> {
+    return StoreResult.ok({ type, size });
+  }
+
+  private statText(value: string): StoreResult<StoreStat> {
+    return this.stat('f', Bytes.from(value).length);
+  }
+
+  private async withHandle<T>(
+    fd: StoreFd,
+    fn: (handle: StoreHandle) => StoreResult<T> | Promise<StoreResult<T>>,
+  ): Promise<StoreResult<T>> {
+    const handle = this.registry.getHandle(fd);
+    if (handle === undefined) return StoreResult.error('fd not exists');
+    return fn(handle);
   }
 
   private pruneInvites(gid: string): void {
@@ -691,419 +659,106 @@ export class GroupStore implements Store {
       .get(gid, uid) as Record<string, unknown> | undefined;
   }
 
-  // ----- open
+  private message(
+    gid: string,
+    mid: string,
+  ): Record<string, unknown> | undefined {
+    const db = this.openMessageDb(gid, false);
+    if (db === undefined) return undefined;
+    try {
+      return db
+        .prepare(
+          'SELECT mid, sender, body, created_at FROM messages WHERE mid = ?',
+        )
+        .get(mid) as Record<string, unknown> | undefined;
+    } finally {
+      db.close();
+    }
+  }
 
-  async open(
+  private bodyOf(row: Record<string, unknown>): Bytes {
+    const body = row['body'];
+    if (body instanceof Uint8Array) return body;
+    if (typeof body === 'string') return Bytes.from(body);
+    return Bytes.empty;
+  }
+
+  private readSettingsField(
+    gid: string,
+    field: 'memberRole' | 'nonMemberRole' | 'formerOwnerRole',
+    options: ReadOptions,
+  ): StoreResult<Bytes> {
+    if (this.group(gid) === undefined) return StoreResult.error('not found');
+    return StoreResult.ok(
+      Bytes.slice(Bytes.from(this.settings(gid)[field]), options),
+    );
+  }
+
+  private readMessageField(
+    gid: string,
+    mid: string,
+    field: 'sender' | 'createdAt',
+    options: ReadOptions,
+  ): StoreResult<Bytes> {
+    const row = this.message(gid, mid);
+    if (row === undefined) return StoreResult.error('not found');
+    const value =
+      field === 'sender' ? String(row['sender']) : String(row['created_at']);
+    return StoreResult.ok(Bytes.slice(Bytes.from(value), options));
+  }
+
+  private readInviteField(
+    gid: string,
+    code: string,
+    field: 'createdBy' | 'expiresAt',
+    options: ReadOptions,
+  ): StoreResult<Bytes> {
+    const row = this.invite(gid, code);
+    if (row === undefined) return StoreResult.error('not found');
+    const value =
+      field === 'createdBy'
+        ? String(row['created_by'])
+        : String(row['expires_at']);
+    return StoreResult.ok(Bytes.slice(Bytes.from(value), options));
+  }
+
+  private statMessageField(
     cred: Credential,
-    storePath: StorePath,
-    options: StoreOptions,
-  ): Promise<StoreResult<StoreFd>> {
-    const relative = storePath.relative;
-    const key = relative.key();
-
-    if (key === 'create') {
-      if (options.write || !options.read || cred.uid === '')
-        return StoreResult.error('permission denied');
-      return this.newHandle('f', storePath, options, cred);
-    }
-
-    if (key === 'discover') {
-      if (options.write || !options.read)
-        return StoreResult.error('permission denied');
-      return this.newHandle('d', storePath, options, cred);
-    }
-
-    if (key.startsWith('gidof/')) {
-      if (options.write || !options.read)
-        return StoreResult.error('permission denied');
-      if (relative.length !== 2) return StoreResult.error('not found');
-      const gxid = relative.rest(1).key();
-      if (this.gidOf(gxid) === undefined) return StoreResult.error('not found');
-      return this.newHandle('f', storePath, options, cred);
-    }
-
-    if (key === '') {
-      if (options.write || !options.read)
-        return StoreResult.error('permission denied');
-      return this.newHandle('d', storePath, options, cred);
-    }
-
-    const gid = relative.at(0);
-    if (gid === undefined) return StoreResult.error('not found');
-    const group = this.group(gid);
-    if (group === undefined) return StoreResult.error('not found');
-    const rest = relative.rest(1);
-    const field = rest.key();
-
-    if (field === '') {
-      if (!this.can(gid, cred.uid, 'group.read'))
-        return StoreResult.error('permission denied');
-      if (options.write) return StoreResult.error('is a directory');
-      if (!options.read) return StoreResult.error('permission denied');
-      return this.newHandle('d', storePath, options, cred);
-    }
-
-    if (field === 'name' || field === 'gxid' || field === 'owner') {
-      if (options.write) {
-        const permission =
-          field === 'name'
-            ? 'group.editName'
-            : field === 'gxid'
-              ? 'group.editGxid'
-              : 'owner.transfer';
-        if (!this.can(gid, cred.uid, permission))
-          return StoreResult.error('permission denied');
-      } else if (!this.can(gid, cred.uid, 'group.read')) {
-        return StoreResult.error('permission denied');
-      }
-      return this.newHandle('f', storePath, options, cred);
-    }
-
-    if (field === 'settings') {
-      if (options.read && !this.can(gid, cred.uid, 'group.readSettings'))
-        return StoreResult.error('permission denied');
-      if (
-        options.write &&
-        !this.can(gid, cred.uid, 'group.editSettings') &&
-        !this.can(gid, cred.uid, 'roles.manage')
-      )
-        return StoreResult.error('permission denied');
-      return this.newHandle('f', storePath, options, cred);
-    }
-
-    if (field === 'members') {
-      if (options.write || !options.read)
-        return StoreResult.error('permission denied');
-      if (!this.can(gid, cred.uid, 'members.read'))
-        return StoreResult.error('permission denied');
-      return this.newHandle('d', storePath, options, cred);
-    }
-
-    if (field.startsWith('members/')) {
-      if (rest.rest(1).at(0) === undefined || rest.rest(1).length !== 1)
-        return StoreResult.error('not found');
-      const target = rest.rest(1).at(0);
-      if (target === undefined) return StoreResult.error('not found');
-      if (!this.can(gid, cred.uid, 'members.read'))
-        return StoreResult.error('permission denied');
-      if (this.roleOf(gid, target) === undefined)
-        return StoreResult.error('not found');
-      if (options.write && target === group.owner)
-        return StoreResult.error('permission denied');
-      if (options.write && !this.can(gid, cred.uid, 'members.write'))
-        return StoreResult.error('permission denied');
-      return this.newHandle('f', storePath, options, cred);
-    }
-
-    if (field === 'messages') {
-      if (options.read && !this.can(gid, cred.uid, 'messages.read'))
-        return StoreResult.error('permission denied');
-      if (options.write && !this.can(gid, cred.uid, 'messages.write'))
-        return StoreResult.error('permission denied');
-      if (!options.read && !options.write)
-        return StoreResult.error('permission denied');
-      return this.newHandle('d', storePath, options, cred);
-    }
-
-    if (field.startsWith('messages/')) {
-      if (options.write || !options.read)
-        return StoreResult.error('permission denied');
-      if (!this.can(gid, cred.uid, 'messages.read'))
-        return StoreResult.error('permission denied');
-      return this.newHandle('f', storePath, options, cred);
-    }
-
-    if (field === 'invites') {
-      if (cred.uid === '') return StoreResult.error('permission denied');
-      if (!this.can(gid, cred.uid, 'invites.manage'))
-        return StoreResult.error('permission denied');
-      return this.newHandle('d', storePath, options, cred);
-    }
-
-    if (field.startsWith('invites/')) {
-      if (rest.rest(1).at(0) === undefined || rest.rest(1).length !== 1)
-        return StoreResult.error('not found');
-      const code = rest.rest(1).at(0);
-      if (code === undefined) return StoreResult.error('not found');
-      if (options.read && !this.can(gid, cred.uid, 'invites.manage'))
-        return StoreResult.error('permission denied');
-      if (options.write) {
-        if (cred.uid === '') return StoreResult.error('permission denied');
-        if (this.roleOf(gid, cred.uid) !== undefined)
-          return StoreResult.error('already exists');
-        if (this.invite(gid, code) === undefined)
-          return StoreResult.error('not found');
-      }
-      return this.newHandle('f', storePath, options, cred);
-    }
-
-    if (field === 'applications') {
-      if (options.write || !options.read)
-        return StoreResult.error('permission denied');
-      if (!this.can(gid, cred.uid, 'applications.read'))
-        return StoreResult.error('permission denied');
-      return this.newHandle('d', storePath, options, cred);
-    }
-
-    if (field.startsWith('applications/')) {
-      if (rest.rest(1).length !== 1) return StoreResult.error('not found');
-      const target = rest.rest(1).at(0);
-      if (target === undefined) return StoreResult.error('not found');
-      const self = target === cred.uid;
-      if (
-        options.read &&
-        !self &&
-        !this.can(gid, cred.uid, 'applications.read')
-      )
-        return StoreResult.error('permission denied');
-      if (
-        options.write &&
-        !self &&
-        !this.can(gid, cred.uid, 'applications.manage')
-      )
-        return StoreResult.error('permission denied');
-      if (options.write && self && cred.uid === '')
-        return StoreResult.error('permission denied');
-      if (
-        options.write &&
-        self &&
-        !this.can(gid, cred.uid, 'applications.apply')
-      )
-        return StoreResult.error('permission denied');
-      return this.newHandle('f', storePath, options, cred);
-    }
-
-    return StoreResult.error('not found');
-  }
-
-  // ----- read
-
-  async read(fd: StoreFd, options: ReadOptions): Promise<StoreResult<Bytes>> {
-    const handle = this.registry.getHandle(fd);
-    if (handle === undefined) return StoreResult.error('fd not exists');
-    if (!handle.options.read) return StoreResult.error('permission denied');
-
-    const relative = handle.path.relative;
-    const key = relative.key();
-    const credential = handle.credential;
-
-    if (key === 'create') {
-      let gid = this.pendingCreates.get(fd);
-      if (gid === undefined) {
-        const created = this.createGroup(credential.uid);
-        if (!created.ok) return created;
-        gid = created.value;
-        this.pendingCreates.set(fd, gid);
-      }
-      return StoreResult.ok(Bytes.slice(JSON2Bytes({ gid }), options));
-    }
-
-    if (key.startsWith('gidof/')) {
-      if (relative.length !== 2) return StoreResult.error('not found');
-      const gid = this.gidOf(relative.rest(1).key());
-      if (gid === undefined) return StoreResult.error('not found');
-      return StoreResult.ok(Bytes.slice(Bytes.from(gid), options));
-    }
-
-    if (key === 'discover') return StoreResult.error('is a directory');
-    if (key === '') return StoreResult.error('is a directory');
-
-    const gid = relative.at(0);
-    if (gid === undefined) return StoreResult.error('not found');
-    const group = this.group(gid);
-    if (group === undefined) return StoreResult.error('not found');
-    const rest = relative.rest(1);
-    const field = rest.key();
-
-    if (field === '') return StoreResult.error('is a directory');
-    if (field === 'name')
-      return StoreResult.ok(Bytes.slice(Bytes.from(group.name), options));
-    if (field === 'gxid')
-      return StoreResult.ok(Bytes.slice(Bytes.from(group.gxid), options));
-    if (field === 'owner')
-      return StoreResult.ok(Bytes.slice(Bytes.from(group.owner), options));
-    if (field === 'settings')
-      return StoreResult.ok(
-        Bytes.slice(JSON2Bytes(this.settingsView(group)), options),
-      );
-
-    if (field === 'members') return StoreResult.error('is a directory');
-    if (field.startsWith('members/')) {
-      const target = rest.rest(1).at(0);
-      if (target === undefined) return StoreResult.error('not found');
-      const targetRole = this.roleOf(gid, target);
-      if (targetRole === undefined) return StoreResult.error('not found');
-      return StoreResult.ok(Bytes.slice(Bytes.from(targetRole), options));
-    }
-
-    if (field === 'messages') {
-      const pending = this.pendingMessages.get(fd);
-      if (pending !== undefined)
-        return StoreResult.ok(
-          Bytes.slice(JSON2Bytes({ mid: pending }), options),
-        );
-      return StoreResult.error('is a directory');
-    }
-
-    if (field.startsWith('messages/')) {
-      const mid = rest.rest(1).at(0);
-      if (mid === undefined) return StoreResult.error('not found');
-      const db = this.openMessageDb(gid, false);
-      if (db === undefined) return StoreResult.error('not found');
-      try {
-        const row = db
-          .prepare('SELECT body FROM messages WHERE mid = ?')
-          .get(mid) as Record<string, unknown> | undefined;
-        if (row === undefined) return StoreResult.error('not found');
-        return StoreResult.ok(
-          Bytes.slice(Bytes.from(String(row['body'] ?? '')), options),
-        );
-      } finally {
-        db.close();
-      }
-    }
-
-    if (field === 'invites') {
-      const pending = this.pendingInvites.get(fd);
-      if (pending !== undefined)
-        return StoreResult.ok(
-          Bytes.slice(JSON2Bytes({ code: pending }), options),
-        );
-      return StoreResult.error('is a directory');
-    }
-
-    if (field.startsWith('invites/')) {
-      const code = rest.rest(1).at(0);
-      if (code === undefined) return StoreResult.error('not found');
-      const row = this.invite(gid, code);
-      if (row === undefined) return StoreResult.error('not found');
-      return StoreResult.ok(
-        Bytes.slice(
-          JSON2Bytes({
-            code,
-            createdBy: String(row['created_by']),
-            expiresAt: Number(row['expires_at']),
-          }),
-          options,
-        ),
-      );
-    }
-
-    if (field === 'applications') return StoreResult.error('is a directory');
-    if (field.startsWith('applications/')) {
-      const target = rest.rest(1).at(0);
-      if (target === undefined) return StoreResult.error('not found');
-      const row = this.application(gid, target);
-      if (row === undefined) return StoreResult.error('not found');
-      return StoreResult.ok(
-        Bytes.slice(Bytes.from(String(row['status'])), options),
-      );
-    }
-
-    return StoreResult.error('not found');
-  }
-
-  // ----- write
-
-  async write(
-    fd: StoreFd,
-    data: Bytes,
-    options: WriteOptions,
-  ): Promise<StoreResult<void>> {
-    const handle = this.registry.getHandle(fd);
-    if (handle === undefined) return StoreResult.error('fd not exists');
-    if (!handle.options.write) return StoreResult.error('permission denied');
-
-    const relative = handle.path.relative;
-    const key = relative.key();
-    const credential = handle.credential;
-
-    if (key === 'create' || key === 'discover' || key === '')
+    gid: string,
+    mid: string,
+    field: 'sender' | 'createdAt',
+  ): StoreResult<StoreStat> {
+    if (this.group(gid) === undefined) return StoreResult.error('not found');
+    if (!this.can(gid, cred.uid, 'messages.read')) {
       return StoreResult.error('permission denied');
-
-    const gid = relative.at(0);
-    if (gid === undefined) return StoreResult.error('not found');
-    const group = this.group(gid);
-    if (group === undefined) return StoreResult.error('not found');
-    const rest = relative.rest(1);
-    const field = rest.key();
-
-    if (field === 'name') {
-      if (!this.can(gid, credential.uid, 'group.editName'))
-        return StoreResult.error('permission denied');
-      return this.updateText(gid, data, options);
     }
-
-    if (field === 'gxid') {
-      if (!this.can(gid, credential.uid, 'group.editGxid'))
-        return StoreResult.error('permission denied');
-      return this.setGxid(gid, Bytes.to(data));
-    }
-
-    if (field === 'settings') {
-      return this.writeSettings(gid, credential.uid, data);
-    }
-
-    if (field === 'owner') {
-      return this.transferOwner(gid, credential.uid, data);
-    }
-
-    if (field.startsWith('members/')) {
-      return this.writeMember(gid, credential.uid, rest.rest(1), data);
-    }
-
-    if (field === 'messages') {
-      if (!this.can(gid, credential.uid, 'messages.write'))
-        return StoreResult.error('permission denied');
-      const payload = Bytes2JSON<Record<string, unknown>>(data);
-      const body = payload?.['body'];
-      if (typeof body !== 'string')
-        return StoreResult.error('invalid argument');
-      const mid = nextId();
-      const db = this.openMessageDb(gid, true);
-      if (db === undefined) return StoreResult.error('invalid argument');
-      try {
-        db.prepare(
-          'INSERT INTO messages (mid, sender, body) VALUES (?, ?, ?)',
-        ).run(mid, credential.uid, body);
-        this.pendingMessages.set(fd, mid);
-        return StoreResult.ok();
-      } catch {
-        return StoreResult.error('invalid argument');
-      } finally {
-        db.close();
-      }
-    }
-
-    if (field === 'invites') {
-      if (!this.can(gid, credential.uid, 'invites.manage'))
-        return StoreResult.error('permission denied');
-      const code = nextId();
-      return this.runTransaction(() => {
-        try {
-          this.index
-            .prepare(
-              'INSERT INTO invites (gid, code, created_by, expires_at) VALUES (?, ?, ?, ?)',
-            )
-            .run(gid, code, credential.uid, Date.now() + INVITE_TTL);
-          this.pendingInvites.set(fd, code);
-          return StoreResult.ok();
-        } catch {
-          return StoreResult.error('already exists');
-        }
-      });
-    }
-
-    if (field.startsWith('invites/')) {
-      return this.redeemInvite(gid, credential.uid, rest.rest(1));
-    }
-
-    if (field.startsWith('applications/')) {
-      return this.writeApplication(gid, credential.uid, rest.rest(1), data);
-    }
-
-    return StoreResult.error('permission denied');
+    const row = this.message(gid, mid);
+    if (row === undefined) return StoreResult.error('not found');
+    return this.statText(
+      field === 'sender' ? String(row['sender']) : String(row['created_at']),
+    );
   }
+
+  private statInviteField(
+    cred: Credential,
+    gid: string,
+    code: string,
+    field: 'createdBy' | 'expiresAt',
+  ): StoreResult<StoreStat> {
+    if (this.group(gid) === undefined) return StoreResult.error('not found');
+    if (!this.can(gid, cred.uid, 'invites.manage')) {
+      return StoreResult.error('permission denied');
+    }
+    const row = this.invite(gid, code);
+    if (row === undefined) return StoreResult.error('not found');
+    return this.statText(
+      field === 'createdBy'
+        ? String(row['created_by'])
+        : String(row['expires_at']),
+    );
+  }
+
+  // ----- domain helpers
 
   private updateText(
     gid: string,
@@ -1125,72 +780,290 @@ export class GroupStore implements Store {
     });
   }
 
-  private writeMember(
-    gid: string,
-    actor: string,
-    rest: Path,
-    data: Bytes,
-  ): StoreResult<void> {
-    if (rest.length !== 1) return StoreResult.error('not found');
-    const target = rest.at(0);
-    if (target === undefined) return StoreResult.error('not found');
+  private writeVisibility(gid: string, data: Bytes): StoreResult<void> {
     const group = this.group(gid);
     if (group === undefined) return StoreResult.error('not found');
-    if (target === group.owner) return StoreResult.error('permission denied');
-    if (this.roleOf(gid, target) === undefined)
-      return StoreResult.error('not found');
-    if (target === actor) return StoreResult.error('permission denied');
-
-    const payload = Bytes2JSON<Record<string, unknown>>(data);
-    const roleName = payload?.['role'];
-    if (typeof roleName !== 'string')
-      return StoreResult.error('invalid argument');
-    const settings = this.settings(gid);
-    if (settings.roles[roleName] === undefined)
-      return StoreResult.error('invalid argument');
-    if (roleName === OWNER || roleName === settings.nonMemberRole)
-      return StoreResult.error('permission denied');
-    if (!this.canWriteMemberRole(gid, actor, target, roleName))
-      return StoreResult.error('permission denied');
-
+    const next = Bytes.to(data);
+    if (!this.isVisibility(next)) return StoreResult.error('invalid argument');
     return this.runTransaction(() => {
       this.index
-        .prepare('UPDATE members SET role = ? WHERE gid = ? AND uid = ?')
-        .run(roleName, gid, target);
+        .prepare('UPDATE groups SET visibility = ? WHERE gid = ?')
+        .run(next, gid);
       return StoreResult.ok();
     });
   }
 
-  private redeemInvite(
+  private writeMemberRoleSetting(
     gid: string,
     actor: string,
-    rest: Path,
+    data: Bytes,
   ): StoreResult<void> {
-    if (rest.length !== 1) return StoreResult.error('not found');
-    const code = rest.at(0);
-    if (code === undefined) return StoreResult.error('not found');
-    if (this.roleOf(gid, actor) !== undefined)
-      return StoreResult.error('already exists');
-    const invite = this.invite(gid, code);
-    if (invite === undefined) return StoreResult.error('not found');
+    const group = this.group(gid);
+    if (group === undefined) return StoreResult.error('not found');
+    const next = Bytes.to(data);
     const settings = this.settings(gid);
-    const roleName = settings.memberRole;
-    if (settings.roles[roleName] === undefined)
+    if (
+      next === OWNER ||
+      next === settings.nonMemberRole ||
+      settings.roles[next] === undefined
+    ) {
       return StoreResult.error('invalid argument');
-
+    }
+    if (!this.canAssignRole(gid, actor, next)) {
+      return StoreResult.error('permission denied');
+    }
+    settings.memberRole = next;
     return this.runTransaction(() => {
-      // 事务内重新检查，保证一个 invite 只能兑换一次。
-      if (this.roleOf(gid, actor) !== undefined)
+      this.saveSettings(gid, settings);
+      return StoreResult.ok();
+    });
+  }
+
+  private writeNonMemberRole(
+    gid: string,
+    actor: string,
+    data: Bytes,
+  ): StoreResult<void> {
+    const group = this.group(gid);
+    if (group === undefined) return StoreResult.error('not found');
+    if (actor !== group.owner) return StoreResult.error('permission denied');
+
+    const next = Bytes.to(data);
+    const settings = this.settings(gid);
+    if (
+      next === OWNER ||
+      next === settings.memberRole ||
+      settings.roles[next] === undefined
+    ) {
+      return StoreResult.error('invalid argument');
+    }
+    const used = this.index
+      .prepare('SELECT 1 FROM members WHERE gid = ? AND role = ? LIMIT 1')
+      .get(gid, next);
+    if (used !== undefined) return StoreResult.error('already exists');
+
+    settings.nonMemberRole = next;
+    return this.runTransaction(() => {
+      this.saveSettings(gid, settings);
+      return StoreResult.ok();
+    });
+  }
+
+  private writeFormerOwnerRole(
+    gid: string,
+    actor: string,
+    data: Bytes,
+  ): StoreResult<void> {
+    const group = this.group(gid);
+    if (group === undefined) return StoreResult.error('not found');
+    if (actor !== group.owner) return StoreResult.error('permission denied');
+
+    const next = Bytes.to(data);
+    const settings = this.settings(gid);
+    if (
+      next === OWNER ||
+      next === settings.nonMemberRole ||
+      settings.roles[next] === undefined
+    ) {
+      return StoreResult.error('invalid argument');
+    }
+    settings.formerOwnerRole = next;
+    return this.runTransaction(() => {
+      this.saveSettings(gid, settings);
+      return StoreResult.ok();
+    });
+  }
+
+  private rankTaken(
+    settings: GroupSettings,
+    name: string,
+    rank: number,
+  ): boolean {
+    for (const [roleName, def] of Object.entries(settings.roles)) {
+      if (roleName === name || roleName === OWNER) continue;
+      if (def.rank === rank) return true;
+    }
+    return false;
+  }
+
+  private writeRoleRank(
+    gid: string,
+    actor: string,
+    name: string,
+    data: Bytes,
+  ): StoreResult<void> {
+    const group = this.group(gid);
+    if (group === undefined) return StoreResult.error('not found');
+    if (name === OWNER) return StoreResult.error('permission denied');
+    if (!this.validRoleName(name)) {
+      return StoreResult.error('invalid argument');
+    }
+
+    const text = Bytes.to(data);
+    const rank = Number(text);
+    if (text === '' || !Number.isInteger(rank)) {
+      return StoreResult.error('invalid argument');
+    }
+    if (rank < 0 || rank >= 1000) {
+      return StoreResult.error('invalid argument');
+    }
+
+    const settings = this.settings(gid);
+    const existing = settings.roles[name];
+    if (actor !== group.owner) {
+      if (existing !== undefined) {
+        if (existing.rank >= this.actorRank(gid, actor)) {
+          return StoreResult.error('permission denied');
+        }
+        if (
+          !existing.permissions.every((permission) =>
+            this.can(gid, actor, permission),
+          )
+        ) {
+          return StoreResult.error('permission denied');
+        }
+      }
+      if (rank >= this.actorRank(gid, actor)) {
+        return StoreResult.error('permission denied');
+      }
+    }
+    if (this.rankTaken(settings, name, rank)) {
+      return StoreResult.error('invalid argument');
+    }
+
+    if (existing === undefined) {
+      settings.roles[name] = { rank, permissions: [] };
+    } else {
+      existing.rank = rank;
+    }
+    return this.runTransaction(() => {
+      this.saveSettings(gid, settings);
+      return StoreResult.ok();
+    });
+  }
+
+  private addRolePermission(
+    gid: string,
+    actor: string,
+    name: string,
+    permission: string,
+  ): StoreResult<void> {
+    const group = this.group(gid);
+    if (group === undefined) return StoreResult.error('not found');
+    if (name === OWNER) return StoreResult.error('permission denied');
+    if (!this.validRoleName(name)) {
+      return StoreResult.error('invalid argument');
+    }
+    if (!this.isPermission(permission)) {
+      return StoreResult.error('invalid argument');
+    }
+
+    const settings = this.settings(gid);
+    const existing = settings.roles[name];
+    if (existing === undefined) return StoreResult.error('not found');
+    if (actor !== group.owner) {
+      if (existing.rank >= this.actorRank(gid, actor)) {
+        return StoreResult.error('permission denied');
+      }
+      if (!existing.permissions.every((item) => this.can(gid, actor, item))) {
+        return StoreResult.error('permission denied');
+      }
+      if (!this.can(gid, actor, permission)) {
+        return StoreResult.error('permission denied');
+      }
+    }
+
+    if (!existing.permissions.includes(permission)) {
+      existing.permissions.push(permission);
+    }
+    return this.runTransaction(() => {
+      this.saveSettings(gid, settings);
+      return StoreResult.ok();
+    });
+  }
+
+  private removeRolePermission(
+    gid: string,
+    actor: string,
+    name: string,
+    permission: string,
+  ): StoreResult<void> {
+    const group = this.group(gid);
+    if (group === undefined) return StoreResult.error('not found');
+    if (name === OWNER) return StoreResult.error('permission denied');
+    if (!this.validRoleName(name)) {
+      return StoreResult.error('invalid argument');
+    }
+    if (!this.isPermission(permission)) {
+      return StoreResult.error('invalid argument');
+    }
+
+    const settings = this.settings(gid);
+    const existing = settings.roles[name];
+    if (existing === undefined) return StoreResult.error('not found');
+    const remaining = existing.permissions.filter(
+      (item) => item !== permission,
+    );
+    if (actor !== group.owner) {
+      if (existing.rank >= this.actorRank(gid, actor)) {
+        return StoreResult.error('permission denied');
+      }
+      if (!remaining.every((item) => this.can(gid, actor, item))) {
+        return StoreResult.error('permission denied');
+      }
+    }
+
+    existing.permissions = remaining;
+    return this.runTransaction(() => {
+      this.saveSettings(gid, settings);
+      return StoreResult.ok();
+    });
+  }
+
+  private createMessage(gid: string, sender: string, data: Bytes): StoreResult<string> {
+    const mid = nextId();
+    const db = this.openMessageDb(gid, true);
+    if (db === undefined) return StoreResult.error('invalid argument');
+    try {
+      db.prepare(
+        'INSERT INTO messages (mid, sender, body, created_at) VALUES (?, ?, ?, ?)',
+      ).run(mid, sender, Buffer.from(data), Date.now());
+      return StoreResult.ok(mid);
+    } catch {
+      return StoreResult.error('invalid argument');
+    } finally {
+      db.close();
+    }
+  }
+
+  private createInvite(gid: string, creator: string): StoreResult<string> {
+    const code = nextId();
+    const result = this.runTransaction(() => {
+      try {
+        this.index
+          .prepare(
+            'INSERT INTO invites (gid, code, created_by, expires_at) VALUES (?, ?, ?, ?)',
+          )
+          .run(gid, code, creator, Date.now() + INVITE_TTL);
+        return StoreResult.ok();
+      } catch {
         return StoreResult.error('already exists');
-      if (this.invite(gid, code) === undefined)
-        return StoreResult.error('not found');
-      const currentSettings = this.settings(gid);
-      const currentRole = currentSettings.memberRole;
-      if (currentSettings.roles[currentRole] === undefined)
-        return StoreResult.error('invalid argument');
+      }
+    });
+    return result.ok ? StoreResult.ok(code) : result;
+  }
+
+  private removeMember(gid: string, uid: string): StoreResult<void> {
+    return this.runTransaction(() => {
       this.index
-        .prepare('INSERT INTO members (gid, uid, role) VALUES (?, ?, ?)')
-        .run(gid, actor, currentRole);
+        .prepare('DELETE FROM members WHERE gid = ? AND uid = ?')
+        .run(gid, uid);
+      return StoreResult.ok();
+    });
+  }
+
+  private revokeInvite(gid: string, code: string): StoreResult<void> {
+    return this.runTransaction(() => {
       this.index
         .prepare('DELETE FROM invites WHERE gid = ? AND code = ?')
         .run(gid, code);
@@ -1198,569 +1071,16 @@ export class GroupStore implements Store {
     });
   }
 
-  private writeApplication(
-    gid: string,
-    actor: string,
-    rest: Path,
-    data: Bytes,
-  ): StoreResult<void> {
-    if (rest.length !== 1) return StoreResult.error('not found');
-    const target = rest.at(0);
-    if (target === undefined) return StoreResult.error('not found');
-    const payload = Bytes2JSON<Record<string, unknown>>(data);
-    if (payload === undefined) return StoreResult.error('invalid argument');
-
-    if (target === actor) {
-      if (this.roleOf(gid, actor) !== undefined)
-        return StoreResult.error('already exists');
-      if (!this.can(gid, actor, 'applications.apply'))
-        return StoreResult.error('permission denied');
-      const status = payload['status'];
-      if (status !== undefined && status !== 'pending')
-        return StoreResult.error('invalid argument');
-      return this.runTransaction(() => {
-        this.index
-          .prepare(
-            'INSERT INTO applications (gid, uid, status) VALUES (?, ?, ?) ON CONFLICT(gid, uid) DO UPDATE SET status = excluded.status',
-          )
-          .run(gid, target, 'pending');
-        return StoreResult.ok();
-      });
-    }
-
-    if (!this.can(gid, actor, 'applications.manage'))
-      return StoreResult.error('permission denied');
-    const status = payload['status'];
-    if (status !== 'approved' && status !== 'rejected')
-      return StoreResult.error('invalid argument');
-    if (this.application(gid, target) === undefined)
-      return StoreResult.error('not found');
-
+  private removeApplication(gid: string, uid: string): StoreResult<void> {
     return this.runTransaction(() => {
-      if (status === 'approved') {
-        if (this.roleOf(gid, target) !== undefined)
-          return StoreResult.error('already exists');
-        const settings = this.settings(gid);
-        if (!this.canAssignRole(gid, actor, settings.memberRole))
-          return StoreResult.error('permission denied');
-        this.index
-          .prepare('INSERT INTO members (gid, uid, role) VALUES (?, ?, ?)')
-          .run(gid, target, settings.memberRole);
-      }
-      // 拒绝直接删除；通过后成员建立，申请也删除。
       this.index
         .prepare('DELETE FROM applications WHERE gid = ? AND uid = ?')
-        .run(gid, target);
+        .run(gid, uid);
       return StoreResult.ok();
     });
   }
 
-  // ----- settings / owner
-
-  private writeSettings(
-    gid: string,
-    actor: string,
-    data: Bytes,
-  ): StoreResult<void> {
-    const group = this.group(gid);
-    if (group === undefined) return StoreResult.error('not found');
-    const current = this.settings(gid);
-    const payload = Bytes2JSON<Record<string, unknown>>(data);
-    if (payload === undefined || typeof payload !== 'object')
-      return StoreResult.error('invalid argument');
-
-    const next = cloneSettings(current);
-    let visibility = group.visibility;
-    const visibilityPayload = payload['visibility'];
-    if (visibilityPayload !== undefined) {
-      if (visibilityPayload !== 'private' && visibilityPayload !== 'public')
-        return StoreResult.error('invalid argument');
-      if (!this.can(gid, actor, 'group.editSettings'))
-        return StoreResult.error('permission denied');
-      visibility = visibilityPayload;
-    }
-
-    if (
-      payload['roles'] !== undefined ||
-      payload['memberRole'] !== undefined ||
-      payload['nonMemberRole'] !== undefined ||
-      payload['formerOwnerRole'] !== undefined
-    ) {
-      if (!this.can(gid, actor, 'roles.manage'))
-        return StoreResult.error('permission denied');
-      const result = this.validateRoleTable(gid, group, actor, next, payload);
-      if (!result.ok) return result;
-    }
-
-    return this.runTransaction(() => {
-      this.index
-        .prepare('UPDATE groups SET visibility = ? WHERE gid = ?')
-        .run(visibility, gid);
-      this.saveSettings(gid, next);
-      return StoreResult.ok();
-    });
-  }
-
-  private validateRoleTable(
-    gid: string,
-    group: GroupRow,
-    actor: string,
-    next: GroupSettings,
-    payload: Record<string, unknown>,
-  ): StoreResult<void> {
-    const rawRoles = payload['roles'];
-    if (rawRoles !== undefined) {
-      if (rawRoles === undefined || typeof rawRoles !== 'object')
-        return StoreResult.error('invalid argument');
-      for (const [name, rawRole] of Object.entries(
-        rawRoles as Record<string, unknown>,
-      )) {
-        if (name === OWNER) {
-          const current = JSON.stringify(next.roles[OWNER]);
-          if (JSON.stringify(rawRole) !== current)
-            return StoreResult.error('permission denied');
-          continue;
-        }
-        const parsed = parseRole(rawRole);
-        if (parsed === undefined || !validRoleName(name))
-          return StoreResult.error('invalid argument');
-        if (parsed.rank >= 1000) return StoreResult.error('invalid argument');
-
-        const existing = next.roles[name];
-        if (existing === undefined) {
-          if (actor !== group.owner) {
-            if (parsed.rank >= this.actorRank(gid, actor))
-              return StoreResult.error('permission denied');
-            if (
-              !parsed.permissions.every((permission) =>
-                this.can(gid, actor, permission),
-              )
-            )
-              return StoreResult.error('permission denied');
-          }
-        } else {
-          if (actor !== group.owner) {
-            if (existing.rank >= this.actorRank(gid, actor))
-              return StoreResult.error('permission denied');
-            if (parsed.rank >= this.actorRank(gid, actor))
-              return StoreResult.error('permission denied');
-            if (
-              !parsed.permissions.every((permission) =>
-                this.can(gid, actor, permission),
-              )
-            )
-              return StoreResult.error('permission denied');
-          }
-        }
-        next.roles[name] = parsed;
-      }
-    }
-
-    const ranks = new Set<number>();
-    for (const [name, def] of Object.entries(next.roles)) {
-      if (name === OWNER) continue;
-      if (ranks.has(def.rank)) return StoreResult.error('invalid argument');
-      ranks.add(def.rank);
-    }
-
-    const memberRole = payload['memberRole'];
-    if (memberRole !== undefined) {
-      if (typeof memberRole !== 'string')
-        return StoreResult.error('invalid argument');
-      if (
-        memberRole === OWNER ||
-        memberRole === next.nonMemberRole ||
-        next.roles[memberRole] === undefined
-      )
-        return StoreResult.error('invalid argument');
-      if (!this.canAssignRole(gid, actor, memberRole))
-        return StoreResult.error('permission denied');
-      next.memberRole = memberRole;
-    }
-
-    const nonMemberRole = payload['nonMemberRole'];
-    if (nonMemberRole !== undefined) {
-      if (actor !== group.owner) return StoreResult.error('permission denied');
-      if (typeof nonMemberRole !== 'string')
-        return StoreResult.error('invalid argument');
-      if (
-        nonMemberRole === OWNER ||
-        nonMemberRole === next.memberRole ||
-        next.roles[nonMemberRole] === undefined
-      )
-        return StoreResult.error('invalid argument');
-      const used = this.index
-        .prepare('SELECT 1 FROM members WHERE gid = ? AND role = ? LIMIT 1')
-        .get(gid, nonMemberRole);
-      if (used !== undefined) return StoreResult.error('already exists');
-      next.nonMemberRole = nonMemberRole;
-    }
-
-    const formerOwnerRole = payload['formerOwnerRole'];
-    if (formerOwnerRole !== undefined) {
-      if (actor !== group.owner) return StoreResult.error('permission denied');
-      if (typeof formerOwnerRole !== 'string')
-        return StoreResult.error('invalid argument');
-      if (
-        formerOwnerRole === OWNER ||
-        formerOwnerRole === next.nonMemberRole ||
-        next.roles[formerOwnerRole] === undefined
-      )
-        return StoreResult.error('invalid argument');
-      next.formerOwnerRole = formerOwnerRole;
-    }
-
-    return StoreResult.ok();
-  }
-
-  private transferOwner(
-    gid: string,
-    actor: string,
-    data: Bytes,
-  ): StoreResult<void> {
-    const group = this.group(gid);
-    if (group === undefined) return StoreResult.error('not found');
-    if (!this.can(gid, actor, 'owner.transfer'))
-      return StoreResult.error('permission denied');
-    const payload = Bytes2JSON<Record<string, unknown>>(data);
-    const target = payload?.['uid'];
-    if (typeof target !== 'string')
-      return StoreResult.error('invalid argument');
-    if (target === actor) return StoreResult.error('invalid argument');
-    if (this.roleOf(gid, target) === undefined)
-      return StoreResult.error('not found');
-    const settings = this.settings(gid);
-    if (
-      settings.formerOwnerRole === OWNER ||
-      settings.formerOwnerRole === settings.nonMemberRole ||
-      settings.roles[settings.formerOwnerRole] === undefined
-    )
-      return StoreResult.error('invalid argument');
-
-    return this.runTransaction(() => {
-      this.index
-        .prepare('UPDATE members SET role = ? WHERE gid = ? AND uid = ?')
-        .run(OWNER, gid, target);
-      this.index
-        .prepare('UPDATE members SET role = ? WHERE gid = ? AND uid = ?')
-        .run(settings.formerOwnerRole, gid, actor);
-      this.index
-        .prepare('UPDATE groups SET owner = ? WHERE gid = ?')
-        .run(target, gid);
-      return StoreResult.ok();
-    });
-  }
-
-  // ----- readdir
-
-  async readdir(
-    fd: StoreFd,
-    options: ReadDirOptions,
-  ): Promise<StoreResult<string[]>> {
-    const handle = this.registry.getHandle(fd);
-    if (handle === undefined) return StoreResult.error('fd not exists');
-    if (!handle.options.read) return StoreResult.error('permission denied');
-
-    const relative = handle.path.relative;
-    const key = relative.key();
-
-    if (key === '') {
-      const rows = this.index
-        .prepare('SELECT gid FROM members WHERE uid = ? ORDER BY gid')
-        .all(handle.credential.uid) as Record<string, unknown>[];
-      return StoreResult.ok(
-        readdirPage(
-          rows.map((row) => String(row['gid'])),
-          options,
-        ),
-      );
-    }
-
-    if (key === 'discover') {
-      const rows = this.index
-        .prepare(
-          "SELECT gid FROM groups WHERE visibility = 'public' ORDER BY gid",
-        )
-        .all() as Record<string, unknown>[];
-      return StoreResult.ok(
-        readdirPage(
-          rows.map((row) => String(row['gid'])),
-          options,
-        ),
-      );
-    }
-
-    const gid = relative.at(0);
-    if (gid === undefined) return StoreResult.error('not found');
-    const group = this.group(gid);
-    if (group === undefined) return StoreResult.error('not found');
-    const rest = relative.rest(1);
-    const field = rest.key();
-
-    if (field === '') {
-      if (!this.can(gid, handle.credential.uid, 'group.read'))
-        return StoreResult.error('permission denied');
-      return StoreResult.ok(
-        readdirPage(
-          [
-            'name',
-            'gxid',
-            'owner',
-            'settings',
-            'members',
-            'messages',
-            'invites',
-            'applications',
-          ],
-          options,
-        ),
-      );
-    }
-
-    if (field === 'members') {
-      if (!this.can(gid, handle.credential.uid, 'members.read'))
-        return StoreResult.error('permission denied');
-      const rows = this.index
-        .prepare('SELECT uid FROM members WHERE gid = ? ORDER BY uid')
-        .all(gid) as Record<string, unknown>[];
-      return StoreResult.ok(
-        readdirPage(
-          rows.map((row) => String(row['uid'])),
-          options,
-        ),
-      );
-    }
-
-    if (field === 'messages') {
-      if (!this.can(gid, handle.credential.uid, 'messages.read'))
-        return StoreResult.error('permission denied');
-      const db = this.openMessageDb(gid, false);
-      if (db === undefined) return StoreResult.ok([]);
-      try {
-        const rows = db
-          .prepare('SELECT mid FROM messages ORDER BY mid')
-          .all() as Record<string, unknown>[];
-        return StoreResult.ok(
-          readdirPage(
-            rows.map((row) => String(row['mid'])),
-            options,
-          ),
-        );
-      } finally {
-        db.close();
-      }
-    }
-
-    if (field === 'invites') {
-      if (!this.can(gid, handle.credential.uid, 'invites.manage'))
-        return StoreResult.error('permission denied');
-      this.pruneInvites(gid);
-      const rows = this.index
-        .prepare('SELECT code FROM invites WHERE gid = ? ORDER BY code')
-        .all(gid) as Record<string, unknown>[];
-      return StoreResult.ok(
-        readdirPage(
-          rows.map((row) => String(row['code'])),
-          options,
-        ),
-      );
-    }
-
-    if (field === 'applications') {
-      if (!this.can(gid, handle.credential.uid, 'applications.read'))
-        return StoreResult.error('permission denied');
-      const rows = this.index
-        .prepare('SELECT uid FROM applications WHERE gid = ? ORDER BY uid')
-        .all(gid) as Record<string, unknown>[];
-      return StoreResult.ok(
-        readdirPage(
-          rows.map((row) => String(row['uid'])),
-          options,
-        ),
-      );
-    }
-
-    return StoreResult.error('not a directory');
-  }
-
-  // ----- close / getattr / unlink / rmdir
-
-  async close(fd: StoreFd): Promise<StoreResult<void>> {
-    this.pendingCreates.delete(fd);
-    this.pendingInvites.delete(fd);
-    this.pendingMessages.delete(fd);
-    return this.registry.unregisterHandle(fd);
-  }
-
-  async getattr(
-    cred: Credential,
-    storePath: StorePath,
-  ): Promise<StoreResult<StoreStat>> {
-    const relative = storePath.relative;
-    const key = relative.key();
-
-    if (key === 'create' || key.startsWith('gidof/'))
-      return StoreResult.ok({ type: 'f', size: 0 });
-    if (key === 'discover' || key === '')
-      return StoreResult.ok({ type: 'd', size: 0 });
-
-    const gid = relative.at(0);
-    if (gid === undefined) return StoreResult.error('not found');
-    const group = this.group(gid);
-    if (group === undefined) return StoreResult.error('not found');
-    const rest = relative.rest(1);
-    const field = rest.key();
-
-    if (field === '') {
-      if (!this.can(gid, cred.uid, 'group.read'))
-        return StoreResult.error('permission denied');
-      return StoreResult.ok({ type: 'd', size: 0 });
-    }
-    if (field === 'name' || field === 'gxid' || field === 'owner') {
-      if (!this.can(gid, cred.uid, 'group.read'))
-        return StoreResult.error('permission denied');
-      const value =
-        field === 'name'
-          ? group.name
-          : field === 'gxid'
-            ? group.gxid
-            : group.owner;
-      return StoreResult.ok({ type: 'f', size: Bytes.from(value).length });
-    }
-    if (field === 'settings') {
-      if (!this.can(gid, cred.uid, 'group.readSettings'))
-        return StoreResult.error('permission denied');
-      return StoreResult.ok({ type: 'f', size: 0 });
-    }
-    if (field === 'members') {
-      if (!this.can(gid, cred.uid, 'members.read'))
-        return StoreResult.error('permission denied');
-      return StoreResult.ok({ type: 'd', size: 0 });
-    }
-    if (field.startsWith('members/')) {
-      if (!this.can(gid, cred.uid, 'members.read'))
-        return StoreResult.error('permission denied');
-      const target = rest.rest(1).at(0);
-      if (target === undefined || this.roleOf(gid, target) === undefined)
-        return StoreResult.error('not found');
-      return StoreResult.ok({ type: 'f', size: 0 });
-    }
-    if (field === 'messages') {
-      if (!this.can(gid, cred.uid, 'messages.read'))
-        return StoreResult.error('permission denied');
-      return StoreResult.ok({ type: 'd', size: 0 });
-    }
-    if (field.startsWith('messages/')) {
-      if (!this.can(gid, cred.uid, 'messages.read'))
-        return StoreResult.error('permission denied');
-      return StoreResult.ok({ type: 'f', size: 0 });
-    }
-    if (field === 'invites') {
-      if (!this.can(gid, cred.uid, 'invites.manage'))
-        return StoreResult.error('permission denied');
-      return StoreResult.ok({ type: 'd', size: 0 });
-    }
-    if (field.startsWith('invites/')) {
-      if (!this.can(gid, cred.uid, 'invites.manage'))
-        return StoreResult.error('permission denied');
-      return StoreResult.ok({ type: 'f', size: 0 });
-    }
-    if (field === 'applications') {
-      if (!this.can(gid, cred.uid, 'applications.read'))
-        return StoreResult.error('permission denied');
-      return StoreResult.ok({ type: 'd', size: 0 });
-    }
-    if (field.startsWith('applications/')) {
-      const target = rest.rest(1).at(0);
-      if (target === undefined) return StoreResult.error('not found');
-      if (target !== cred.uid && !this.can(gid, cred.uid, 'applications.read'))
-        return StoreResult.error('permission denied');
-      return StoreResult.ok({ type: 'f', size: 0 });
-    }
-    return StoreResult.error('not found');
-  }
-
-  async unlink(
-    cred: Credential,
-    storePath: StorePath,
-  ): Promise<StoreResult<void>> {
-    const relative = storePath.relative;
-    const gid = relative.at(0);
-    if (gid === undefined) return StoreResult.error('not found');
-    const group = this.group(gid);
-    if (group === undefined) return StoreResult.error('not found');
-    const rest = relative.rest(1);
-    const field = rest.key();
-
-    if (field.startsWith('members/')) {
-      if (rest.length !== 2) return StoreResult.error('not found');
-      const target = rest.rest(1).at(0);
-      if (target === undefined) return StoreResult.error('not found');
-      if (target === group.owner) return StoreResult.error('permission denied');
-      if (this.roleOf(gid, target) === undefined)
-        return StoreResult.error('not found');
-      if (target === cred.uid) {
-        if (!this.can(gid, cred.uid, 'members.leave'))
-          return StoreResult.error('permission denied');
-      } else if (!this.canManageMember(gid, cred.uid, target)) {
-        return StoreResult.error('permission denied');
-      }
-      return this.runTransaction(() => {
-        this.index
-          .prepare('DELETE FROM members WHERE gid = ? AND uid = ?')
-          .run(gid, target);
-        return StoreResult.ok();
-      });
-    }
-
-    if (field.startsWith('invites/')) {
-      if (!this.can(gid, cred.uid, 'invites.manage'))
-        return StoreResult.error('permission denied');
-      const code = rest.rest(1).at(0);
-      if (code === undefined) return StoreResult.error('not found');
-      return this.runTransaction(() => {
-        this.index
-          .prepare('DELETE FROM invites WHERE gid = ? AND code = ?')
-          .run(gid, code);
-        return StoreResult.ok();
-      });
-    }
-
-    if (field.startsWith('applications/')) {
-      if (rest.length !== 2) return StoreResult.error('not found');
-      const target = rest.rest(1).at(0);
-      if (target === undefined) return StoreResult.error('not found');
-      if (
-        target !== cred.uid &&
-        !this.can(gid, cred.uid, 'applications.manage')
-      )
-        return StoreResult.error('permission denied');
-      if (this.application(gid, target) === undefined)
-        return StoreResult.error('not found');
-      return this.runTransaction(() => {
-        this.index
-          .prepare('DELETE FROM applications WHERE gid = ? AND uid = ?')
-          .run(gid, target);
-        return StoreResult.ok();
-      });
-    }
-
-    return StoreResult.error('permission denied');
-  }
-
-  async rmdir(
-    cred: Credential,
-    storePath: StorePath,
-  ): Promise<StoreResult<void>> {
-    const relative = storePath.relative;
-    if (relative.length !== 1) return StoreResult.error('permission denied');
-    const gid = relative.at(0);
-    if (gid === undefined) return StoreResult.error('not found');
-    const group = this.group(gid);
-    if (group === undefined) return StoreResult.error('not found');
-    if (!this.can(gid, cred.uid, 'group.dissolve'))
-      return StoreResult.error('permission denied');
-
+  private dissolveGroup(gid: string): StoreResult<void> {
     const result = this.runTransaction(() => {
       this.index.prepare('DELETE FROM members WHERE gid = ?').run(gid);
       this.index.prepare('DELETE FROM settings WHERE gid = ?').run(gid);
@@ -1778,6 +1098,1667 @@ export class GroupStore implements Store {
       /* ignore */
     }
     return StoreResult.ok();
+  }
+
+  private writeMember(
+    gid: string,
+    actor: string,
+    target: string,
+    data: Bytes,
+  ): StoreResult<void> {
+    const group = this.group(gid);
+    if (group === undefined) return StoreResult.error('not found');
+    if (target === group.owner) return StoreResult.error('permission denied');
+    if (this.roleOf(gid, target) === undefined) {
+      return StoreResult.error('not found');
+    }
+    if (target === actor) return StoreResult.error('permission denied');
+
+    const nextRole = Bytes.to(data);
+    const settings = this.settings(gid);
+    if (settings.roles[nextRole] === undefined) {
+      return StoreResult.error('invalid argument');
+    }
+    if (nextRole === OWNER || nextRole === settings.nonMemberRole) {
+      return StoreResult.error('permission denied');
+    }
+    if (!this.canWriteMemberRole(gid, actor, target, nextRole)) {
+      return StoreResult.error('permission denied');
+    }
+
+    return this.runTransaction(() => {
+      this.index
+        .prepare('UPDATE members SET role = ? WHERE gid = ? AND uid = ?')
+        .run(nextRole, gid, target);
+      return StoreResult.ok();
+    });
+  }
+
+  private redeemInvite(
+    gid: string,
+    actor: string,
+    code: string,
+  ): StoreResult<void> {
+    return this.runTransaction(() => {
+      // 事务内重新检查，保证一个 invite 只能兑换一次。
+      if (this.roleOf(gid, actor) !== undefined) {
+        return StoreResult.error('already exists');
+      }
+      if (this.invite(gid, code) === undefined) {
+        return StoreResult.error('not found');
+      }
+      const currentSettings = this.settings(gid);
+      const roleName = currentSettings.memberRole;
+      if (currentSettings.roles[roleName] === undefined) {
+        return StoreResult.error('invalid argument');
+      }
+      this.index
+        .prepare('INSERT INTO members (gid, uid, role) VALUES (?, ?, ?)')
+        .run(gid, actor, roleName);
+      this.index
+        .prepare('DELETE FROM invites WHERE gid = ? AND code = ?')
+        .run(gid, code);
+      return StoreResult.ok();
+    });
+  }
+
+  private writeApplication(
+    gid: string,
+    actor: string,
+    target: string,
+    data: Bytes,
+  ): StoreResult<void> {
+    const group = this.group(gid);
+    if (group === undefined) return StoreResult.error('not found');
+    const status = Bytes.to(data);
+
+    if (target === actor) {
+      if (this.roleOf(gid, actor) !== undefined) {
+        return StoreResult.error('already exists');
+      }
+      if (status !== 'pending') {
+        return StoreResult.error('invalid argument');
+      }
+      return this.runTransaction(() => {
+        this.index
+          .prepare(
+            'INSERT INTO applications (gid, uid, status) VALUES (?, ?, ?) ON CONFLICT(gid, uid) DO UPDATE SET status = excluded.status',
+          )
+          .run(gid, target, 'pending');
+        return StoreResult.ok();
+      });
+    }
+
+    if (status !== 'approved' && status !== 'rejected') {
+      return StoreResult.error('invalid argument');
+    }
+    if (this.application(gid, target) === undefined) {
+      return StoreResult.error('not found');
+    }
+
+    return this.runTransaction(() => {
+      if (status === 'approved') {
+        if (this.roleOf(gid, target) !== undefined) {
+          return StoreResult.error('already exists');
+        }
+        const settings = this.settings(gid);
+        if (!this.canAssignRole(gid, actor, settings.memberRole)) {
+          return StoreResult.error('permission denied');
+        }
+        this.index
+          .prepare('INSERT INTO members (gid, uid, role) VALUES (?, ?, ?)')
+          .run(gid, target, settings.memberRole);
+      }
+      // 拒绝直接删除；通过后成员建立，申请也删除。
+      this.index
+        .prepare('DELETE FROM applications WHERE gid = ? AND uid = ?')
+        .run(gid, target);
+      return StoreResult.ok();
+    });
+  }
+
+  private transferOwner(
+    gid: string,
+    actor: string,
+    data: Bytes,
+  ): StoreResult<void> {
+    const group = this.group(gid);
+    if (group === undefined) return StoreResult.error('not found');
+    const target = Bytes.to(data);
+    if (target === '' || target === actor) {
+      return StoreResult.error('invalid argument');
+    }
+    if (this.roleOf(gid, target) === undefined) {
+      return StoreResult.error('not found');
+    }
+    const settings = this.settings(gid);
+    if (
+      settings.formerOwnerRole === OWNER ||
+      settings.formerOwnerRole === settings.nonMemberRole ||
+      settings.roles[settings.formerOwnerRole] === undefined
+    ) {
+      return StoreResult.error('invalid argument');
+    }
+
+    return this.runTransaction(() => {
+      this.index
+        .prepare('UPDATE members SET role = ? WHERE gid = ? AND uid = ?')
+        .run(OWNER, gid, target);
+      this.index
+        .prepare('UPDATE members SET role = ? WHERE gid = ? AND uid = ?')
+        .run(settings.formerOwnerRole, gid, actor);
+      this.index
+        .prepare('UPDATE groups SET owner = ? WHERE gid = ?')
+        .run(target, gid);
+      return StoreResult.ok();
+    });
+  }
+
+  // ----- routes
+
+  private registerRoutes(): void {
+    const router = this.router;
+
+    // open
+
+    router.addRoute('open', '', async (cred, storePath, options) => {
+      if (options.write) return StoreResult.error('is a directory');
+      if (!options.read) return StoreResult.error('permission denied');
+      return this.newHandle('d', storePath, options, cred);
+    });
+    router.addRoute('open', 'create', async (cred, storePath, options) => {
+      if (options.write || !options.read || cred.uid === '') {
+        return StoreResult.error('permission denied');
+      }
+      return this.newHandle('f', storePath, options, cred);
+    });
+    router.addRoute('open', 'discover', async (cred, storePath, options) => {
+      if (options.write || !options.read) {
+        return StoreResult.error('permission denied');
+      }
+      return this.newHandle('d', storePath, options, cred);
+    });
+    router.addRoute(
+      'open',
+      'gidof/<gxid>',
+      async (cred, storePath, options, gxid) => {
+        if (options.write || !options.read) {
+          return StoreResult.error('permission denied');
+        }
+        if (this.gidOf(gxid) === undefined) {
+          return StoreResult.error('not found');
+        }
+        return this.newHandle('f', storePath, options, cred);
+      },
+    );
+    router.addRoute('open', '<gid>', async (cred, storePath, options, gid) => {
+      const group = this.group(gid);
+      if (group === undefined) return StoreResult.error('not found');
+      if (!this.can(gid, cred.uid, 'group.read')) {
+        return StoreResult.error('permission denied');
+      }
+      if (options.write) return StoreResult.error('is a directory');
+      if (!options.read) return StoreResult.error('permission denied');
+      return this.newHandle('d', storePath, options, cred);
+    });
+    for (const [field, writePermission] of [
+      ['name', 'group.editName'],
+      ['gxid', 'group.editGxid'],
+      ['owner', 'owner.transfer'],
+    ] as const) {
+      router.addRoute(
+        'open',
+        `<gid>/${field}`,
+        (cred, storePath, options, gid) =>
+          this.openGroupField(
+            cred,
+            storePath,
+            options,
+            gid,
+            'group.read',
+            writePermission,
+          ),
+      );
+    }
+    router.addRoute(
+      'open',
+      '<gid>/settings',
+      async (cred, storePath, options, gid) => {
+        const group = this.group(gid);
+        if (group === undefined) return StoreResult.error('not found');
+        if (options.write) return StoreResult.error('is a directory');
+        if (!options.read) return StoreResult.error('permission denied');
+        if (!this.can(gid, cred.uid, 'group.readSettings')) {
+          return StoreResult.error('permission denied');
+        }
+        return this.newHandle('d', storePath, options, cred);
+      },
+    );
+    router.addRoute(
+      'open',
+      '<gid>/settings/visibility',
+      async (cred, storePath, options, gid) => {
+        const group = this.group(gid);
+        if (group === undefined) return StoreResult.error('not found');
+        if (options.read && !this.can(gid, cred.uid, 'group.readSettings')) {
+          return StoreResult.error('permission denied');
+        }
+        if (options.write && !this.can(gid, cred.uid, 'group.editSettings')) {
+          return StoreResult.error('permission denied');
+        }
+        return this.newHandle('f', storePath, options, cred);
+      },
+    );
+    for (const field of [
+      'memberRole',
+      'nonMemberRole',
+      'formerOwnerRole',
+    ] as const) {
+      router.addRoute(
+        'open',
+        `<gid>/settings/${field}`,
+        (cred, storePath, options, gid) =>
+          this.openGroupField(
+            cred,
+            storePath,
+            options,
+            gid,
+            'group.readSettings',
+            'roles.manage',
+          ),
+      );
+    }
+    router.addRoute(
+      'open',
+      '<gid>/settings/roles',
+      async (cred, storePath, options, gid) => {
+        const group = this.group(gid);
+        if (group === undefined) return StoreResult.error('not found');
+        if (options.write) return StoreResult.error('is a directory');
+        if (!options.read) return StoreResult.error('permission denied');
+        if (!this.can(gid, cred.uid, 'group.readSettings')) {
+          return StoreResult.error('permission denied');
+        }
+        return this.newHandle('d', storePath, options, cred);
+      },
+    );
+    router.addRoute(
+      'open',
+      '<gid>/settings/roles/<name>',
+      async (cred, storePath, options, gid, name) => {
+        const group = this.group(gid);
+        if (group === undefined) return StoreResult.error('not found');
+        if (options.write) return StoreResult.error('is a directory');
+        if (!options.read) return StoreResult.error('permission denied');
+        if (!this.can(gid, cred.uid, 'group.readSettings')) {
+          return StoreResult.error('permission denied');
+        }
+        if (this.settings(gid).roles[name] === undefined) {
+          return StoreResult.error('not found');
+        }
+        return this.newHandle('d', storePath, options, cred);
+      },
+    );
+    router.addRoute(
+      'open',
+      '<gid>/settings/roles/<name>/rank',
+      async (cred, storePath, options, gid, name) => {
+        const group = this.group(gid);
+        if (group === undefined) return StoreResult.error('not found');
+        if (options.read && !this.can(gid, cred.uid, 'group.readSettings')) {
+          return StoreResult.error('permission denied');
+        }
+        if (options.write && !this.can(gid, cred.uid, 'roles.manage')) {
+          return StoreResult.error('permission denied');
+        }
+        if (options.read && this.settings(gid).roles[name] === undefined) {
+          return StoreResult.error('not found');
+        }
+        return this.newHandle('f', storePath, options, cred);
+      },
+    );
+    router.addRoute(
+      'open',
+      '<gid>/settings/roles/<name>/permissions',
+      async (cred, storePath, options, gid, name) => {
+        const group = this.group(gid);
+        if (group === undefined) return StoreResult.error('not found');
+        if (options.write) return StoreResult.error('is a directory');
+        if (!options.read) return StoreResult.error('permission denied');
+        if (!this.can(gid, cred.uid, 'group.readSettings')) {
+          return StoreResult.error('permission denied');
+        }
+        if (this.settings(gid).roles[name] === undefined) {
+          return StoreResult.error('not found');
+        }
+        return this.newHandle('d', storePath, options, cred);
+      },
+    );
+    router.addRoute(
+      'open',
+      '<gid>/settings/roles/<name>/permissions/<permission>',
+      async (cred, storePath, options, gid, name) => {
+        const group = this.group(gid);
+        if (group === undefined) return StoreResult.error('not found');
+        if (options.read && !this.can(gid, cred.uid, 'group.readSettings')) {
+          return StoreResult.error('permission denied');
+        }
+        if (options.write && !this.can(gid, cred.uid, 'roles.manage')) {
+          return StoreResult.error('permission denied');
+        }
+        if (this.settings(gid).roles[name] === undefined) {
+          return StoreResult.error('not found');
+        }
+        return this.newHandle('f', storePath, options, cred);
+      },
+    );
+    router.addRoute(
+      'open',
+      '<gid>/members',
+      async (cred, storePath, options, gid) => {
+        const group = this.group(gid);
+        if (group === undefined) return StoreResult.error('not found');
+        if (options.write || !options.read) {
+          return StoreResult.error('permission denied');
+        }
+        if (!this.can(gid, cred.uid, 'members.read')) {
+          return StoreResult.error('permission denied');
+        }
+        return this.newHandle('d', storePath, options, cred);
+      },
+    );
+    router.addRoute(
+      'open',
+      '<gid>/members/<uid>',
+      async (cred, storePath, options, gid, uid) => {
+        const group = this.group(gid);
+        if (group === undefined) return StoreResult.error('not found');
+        if (!this.can(gid, cred.uid, 'members.read')) {
+          return StoreResult.error('permission denied');
+        }
+        if (this.roleOf(gid, uid) === undefined) {
+          return StoreResult.error('not found');
+        }
+        if (options.write) {
+          if (uid === group.owner) {
+            return StoreResult.error('permission denied');
+          }
+          if (!this.can(gid, cred.uid, 'members.write')) {
+            return StoreResult.error('permission denied');
+          }
+        }
+        return this.newHandle('f', storePath, options, cred);
+      },
+    );
+    router.addRoute(
+      'open',
+      '<gid>/messages',
+      async (cred, storePath, options, gid) => {
+        const group = this.group(gid);
+        if (group === undefined) return StoreResult.error('not found');
+        if (options.read && !this.can(gid, cred.uid, 'messages.read')) {
+          return StoreResult.error('permission denied');
+        }
+        if (options.write && !this.can(gid, cred.uid, 'messages.write')) {
+          return StoreResult.error('permission denied');
+        }
+        if (!options.read && !options.write) {
+          return StoreResult.error('permission denied');
+        }
+        return this.newHandle('d', storePath, options, cred);
+      },
+    );
+    router.addRoute(
+      'open',
+      '<gid>/messages/<mid>',
+      async (cred, storePath, options, gid, mid) => {
+        const group = this.group(gid);
+        if (group === undefined) return StoreResult.error('not found');
+        if (options.write || !options.read) {
+          return StoreResult.error('permission denied');
+        }
+        if (!this.can(gid, cred.uid, 'messages.read')) {
+          return StoreResult.error('permission denied');
+        }
+        if (this.message(gid, mid) === undefined) {
+          return StoreResult.error('not found');
+        }
+        return this.newHandle('d', storePath, options, cred);
+      },
+    );
+    for (const field of ['body', 'sender', 'createdAt'] as const) {
+      router.addRoute(
+        'open',
+        `<gid>/messages/<mid>/${field}`,
+        async (cred, storePath, options, gid, mid) => {
+          const group = this.group(gid);
+          if (group === undefined) return StoreResult.error('not found');
+          if (options.write || !options.read) {
+            return StoreResult.error('permission denied');
+          }
+          if (!this.can(gid, cred.uid, 'messages.read')) {
+            return StoreResult.error('permission denied');
+          }
+          if (this.message(gid, mid) === undefined) {
+            return StoreResult.error('not found');
+          }
+          return this.newHandle('f', storePath, options, cred);
+        },
+      );
+    }
+    router.addRoute(
+      'open',
+      '<gid>/invites',
+      async (cred, storePath, options, gid) => {
+        const group = this.group(gid);
+        if (group === undefined) return StoreResult.error('not found');
+        if (cred.uid === '') return StoreResult.error('permission denied');
+        if (!this.can(gid, cred.uid, 'invites.manage')) {
+          return StoreResult.error('permission denied');
+        }
+        if (!options.read && !options.write) {
+          return StoreResult.error('permission denied');
+        }
+        return this.newHandle('d', storePath, options, cred);
+      },
+    );
+    router.addRoute(
+      'open',
+      '<gid>/invites/<code>',
+      async (cred, storePath, options, gid, code) => {
+        const group = this.group(gid);
+        if (group === undefined) return StoreResult.error('not found');
+        if (options.write) {
+          if (cred.uid === '') return StoreResult.error('permission denied');
+          if (this.roleOf(gid, cred.uid) !== undefined) {
+            return StoreResult.error('already exists');
+          }
+        }
+        if (options.read) {
+          if (!this.can(gid, cred.uid, 'invites.manage')) {
+            return StoreResult.error('permission denied');
+          }
+        }
+        if (!options.read && !options.write) {
+          return StoreResult.error('permission denied');
+        }
+        if (this.invite(gid, code) === undefined) {
+          return StoreResult.error('not found');
+        }
+        return this.newHandle('d', storePath, options, cred);
+      },
+    );
+    for (const field of ['createdBy', 'expiresAt'] as const) {
+      router.addRoute(
+        'open',
+        `<gid>/invites/<code>/${field}`,
+        async (cred, storePath, options, gid, code) => {
+          const group = this.group(gid);
+          if (group === undefined) return StoreResult.error('not found');
+          if (options.write || !options.read) {
+            return StoreResult.error('permission denied');
+          }
+          if (!this.can(gid, cred.uid, 'invites.manage')) {
+            return StoreResult.error('permission denied');
+          }
+          if (this.invite(gid, code) === undefined) {
+            return StoreResult.error('not found');
+          }
+          return this.newHandle('f', storePath, options, cred);
+        },
+      );
+    }
+    router.addRoute(
+      'open',
+      '<gid>/applications',
+      async (cred, storePath, options, gid) => {
+        const group = this.group(gid);
+        if (group === undefined) return StoreResult.error('not found');
+        if (options.write || !options.read) {
+          return StoreResult.error('permission denied');
+        }
+        if (!this.can(gid, cred.uid, 'applications.read')) {
+          return StoreResult.error('permission denied');
+        }
+        return this.newHandle('d', storePath, options, cred);
+      },
+    );
+    router.addRoute(
+      'open',
+      '<gid>/applications/<uid>',
+      async (cred, storePath, options, gid, uid) => {
+        const group = this.group(gid);
+        if (group === undefined) return StoreResult.error('not found');
+        const target = uid as string;
+        const self = target === cred.uid;
+        if (options.read) {
+          if (!self && !this.can(gid, cred.uid, 'applications.read')) {
+            return StoreResult.error('permission denied');
+          }
+        }
+        if (options.write) {
+          if (self) {
+            if (target === '') {
+              return StoreResult.error('permission denied');
+            }
+            if (!this.can(gid, cred.uid, 'applications.apply')) {
+              return StoreResult.error('permission denied');
+            }
+          } else if (!this.can(gid, cred.uid, 'applications.manage')) {
+            return StoreResult.error('permission denied');
+          }
+        }
+        if (!options.read && !options.write) {
+          return StoreResult.error('permission denied');
+        }
+        if (
+          options.read &&
+          !options.write &&
+          this.application(gid, target) === undefined
+        ) {
+          return StoreResult.error('not found');
+        }
+        return this.newHandle('f', storePath, options, cred);
+      },
+    );
+
+    // read
+
+    router.addRoute('read', '', async () =>
+      StoreResult.error('is a directory'),
+    );
+    router.addRoute('read', 'discover', async () =>
+      StoreResult.error('is a directory'),
+    );
+    router.addRoute('read', 'create', async (fd, options) => {
+      const handle = this.registry.getHandle(fd);
+      if (handle === undefined) return StoreResult.error('fd not exists');
+      let gid = this.pendingCreates.get(fd);
+      if (gid === undefined) {
+        const created = this.createGroup(handle.credential.uid);
+        if (!created.ok) return created;
+        gid = created.value;
+        this.pendingCreates.set(fd, gid);
+      }
+      return StoreResult.ok(Bytes.slice(Bytes.from(gid), options));
+    });
+    router.addRoute('read', 'gidof/<gxid>', async (_fd, options, gxid) => {
+      const gid = this.gidOf(gxid);
+      if (gid === undefined) return StoreResult.error('not found');
+      return StoreResult.ok(Bytes.slice(Bytes.from(gid), options));
+    });
+    router.addRoute('read', '<gid>', async () =>
+      StoreResult.error('is a directory'),
+    );
+    router.addRoute('read', '<gid>/name', async (_fd, options, gid) => {
+      const group = this.group(gid);
+      if (group === undefined) return StoreResult.error('not found');
+      return StoreResult.ok(Bytes.slice(Bytes.from(group.name), options));
+    });
+    router.addRoute('read', '<gid>/gxid', async (_fd, options, gid) => {
+      const group = this.group(gid);
+      if (group === undefined) return StoreResult.error('not found');
+      return StoreResult.ok(Bytes.slice(Bytes.from(group.gxid), options));
+    });
+    router.addRoute('read', '<gid>/owner', async (_fd, options, gid) => {
+      const group = this.group(gid);
+      if (group === undefined) return StoreResult.error('not found');
+      return StoreResult.ok(Bytes.slice(Bytes.from(group.owner), options));
+    });
+    router.addRoute('read', '<gid>/settings', async () =>
+      StoreResult.error('is a directory'),
+    );
+    router.addRoute(
+      'read',
+      '<gid>/settings/visibility',
+      async (_fd, options, gid) => {
+        const group = this.group(gid);
+        if (group === undefined) return StoreResult.error('not found');
+        return StoreResult.ok(
+          Bytes.slice(Bytes.from(group.visibility), options),
+        );
+      },
+    );
+    for (const field of [
+      'memberRole',
+      'nonMemberRole',
+      'formerOwnerRole',
+    ] as const) {
+      router.addRoute(
+        'read',
+        `<gid>/settings/${field}`,
+        async (_fd, options, gid) =>
+          this.readSettingsField(gid, field, options),
+      );
+    }
+    router.addRoute('read', '<gid>/settings/roles', async () =>
+      StoreResult.error('is a directory'),
+    );
+    router.addRoute('read', '<gid>/settings/roles/<name>', async () =>
+      StoreResult.error('is a directory'),
+    );
+    router.addRoute(
+      'read',
+      '<gid>/settings/roles/<name>/rank',
+      async (_fd, options, gid, name) => {
+        if (this.group(gid) === undefined) {
+          return StoreResult.error('not found');
+        }
+        const def = this.settings(gid).roles[name];
+        if (def === undefined) return StoreResult.error('not found');
+        return StoreResult.ok(
+          Bytes.slice(Bytes.from(String(def.rank)), options),
+        );
+      },
+    );
+    router.addRoute(
+      'read',
+      '<gid>/settings/roles/<name>/permissions',
+      async () => StoreResult.error('is a directory'),
+    );
+    router.addRoute(
+      'read',
+      '<gid>/settings/roles/<name>/permissions/<permission>',
+      async (_fd, options, gid, name) => {
+        if (this.group(gid) === undefined) {
+          return StoreResult.error('not found');
+        }
+        if (this.settings(gid).roles[name] === undefined) {
+          return StoreResult.error('not found');
+        }
+        return StoreResult.ok(Bytes.slice(Bytes.empty, options));
+      },
+    );
+    router.addRoute('read', '<gid>/members', async () =>
+      StoreResult.error('is a directory'),
+    );
+    router.addRoute(
+      'read',
+      '<gid>/members/<uid>',
+      async (_fd, options, gid, uid) => {
+        if (this.group(gid) === undefined) {
+          return StoreResult.error('not found');
+        }
+        const roleName = this.roleOf(gid, uid);
+        if (roleName === undefined) return StoreResult.error('not found');
+        return StoreResult.ok(Bytes.slice(Bytes.from(roleName), options));
+      },
+    );
+    router.addRoute('read', '<gid>/messages', async (fd, _options, _gid) => {
+      const pending = this.pendingMessages.get(fd);
+      if (pending === undefined) return StoreResult.error('is a directory');
+      return StoreResult.ok(Bytes.slice(Bytes.from(pending), _options));
+    });
+    router.addRoute('read', '<gid>/messages/<mid>', async () =>
+      StoreResult.error('is a directory'),
+    );
+    router.addRoute(
+      'read',
+      '<gid>/messages/<mid>/body',
+      async (_fd, options, gid, mid) => {
+        const row = this.message(gid, mid);
+        if (row === undefined) return StoreResult.error('not found');
+        return StoreResult.ok(Bytes.slice(this.bodyOf(row), options));
+      },
+    );
+    for (const field of ['sender', 'createdAt'] as const) {
+      router.addRoute(
+        'read',
+        `<gid>/messages/<mid>/${field}`,
+        async (_fd, options, gid, mid) =>
+          this.readMessageField(gid, mid, field, options),
+      );
+    }
+    router.addRoute('read', '<gid>/invites', async (fd, options) => {
+      const pending = this.pendingInvites.get(fd);
+      if (pending === undefined) return StoreResult.error('is a directory');
+      return StoreResult.ok(Bytes.slice(Bytes.from(pending), options));
+    });
+    router.addRoute('read', '<gid>/invites/<code>', async () =>
+      StoreResult.error('is a directory'),
+    );
+    for (const field of ['createdBy', 'expiresAt'] as const) {
+      router.addRoute(
+        'read',
+        `<gid>/invites/<code>/${field}`,
+        async (_fd, options, gid, code) =>
+          this.readInviteField(gid, code, field, options),
+      );
+    }
+    router.addRoute('read', '<gid>/applications', async () =>
+      StoreResult.error('is a directory'),
+    );
+    router.addRoute(
+      'read',
+      '<gid>/applications/<uid>',
+      async (_fd, options, gid, uid) => {
+        if (this.group(gid) === undefined) {
+          return StoreResult.error('not found');
+        }
+        const row = this.application(gid, uid);
+        if (row === undefined) return StoreResult.error('not found');
+        return StoreResult.ok(
+          Bytes.slice(Bytes.from(String(row['status'])), options),
+        );
+      },
+    );
+
+    // write
+
+    router.addRoute('write', '', async () =>
+      StoreResult.error('permission denied'),
+    );
+    router.addRoute('write', 'create', async () =>
+      StoreResult.error('permission denied'),
+    );
+    router.addRoute('write', 'discover', async () =>
+      StoreResult.error('permission denied'),
+    );
+    router.addRoute('write', 'gidof/<gxid>', async () =>
+      StoreResult.error('permission denied'),
+    );
+    router.addRoute('write', '<gid>', async () =>
+      StoreResult.error('is a directory'),
+    );
+    router.addRoute('write', '<gid>/name', async (fd, data, options, gid) =>
+      this.withHandle(fd, (handle) => {
+        if (this.group(gid) === undefined) {
+          return StoreResult.error('not found');
+        }
+        if (!this.can(gid, handle.credential.uid, 'group.editName')) {
+          return StoreResult.error('permission denied');
+        }
+        return this.updateText(gid, data, options);
+      }),
+    );
+    router.addRoute('write', '<gid>/gxid', async (fd, data, _options, gid) =>
+      this.withHandle(fd, (handle) => {
+        if (this.group(gid) === undefined) {
+          return StoreResult.error('not found');
+        }
+        if (!this.can(gid, handle.credential.uid, 'group.editGxid')) {
+          return StoreResult.error('permission denied');
+        }
+        return this.setGxid(gid, Bytes.to(data));
+      }),
+    );
+    router.addRoute('write', '<gid>/owner', async (fd, data, _options, gid) =>
+      this.withHandle(fd, (handle) =>
+        this.transferOwner(gid, handle.credential.uid, data),
+      ),
+    );
+    router.addRoute('write', '<gid>/settings', async () =>
+      StoreResult.error('is a directory'),
+    );
+    router.addRoute(
+      'write',
+      '<gid>/settings/visibility',
+      async (_fd, data, _options, gid) => this.writeVisibility(gid, data),
+    );
+    router.addRoute(
+      'write',
+      '<gid>/settings/memberRole',
+      async (fd, data, _options, gid) =>
+        this.withHandle(fd, (handle) =>
+          this.writeMemberRoleSetting(gid, handle.credential.uid, data),
+        ),
+    );
+    router.addRoute(
+      'write',
+      '<gid>/settings/nonMemberRole',
+      async (fd, data, _options, gid) =>
+        this.withHandle(fd, (handle) =>
+          this.writeNonMemberRole(gid, handle.credential.uid, data),
+        ),
+    );
+    router.addRoute(
+      'write',
+      '<gid>/settings/formerOwnerRole',
+      async (fd, data, _options, gid) =>
+        this.withHandle(fd, (handle) =>
+          this.writeFormerOwnerRole(gid, handle.credential.uid, data),
+        ),
+    );
+    router.addRoute('write', '<gid>/settings/roles', async () =>
+      StoreResult.error('is a directory'),
+    );
+    router.addRoute('write', '<gid>/settings/roles/<name>', async () =>
+      StoreResult.error('is a directory'),
+    );
+    router.addRoute(
+      'write',
+      '<gid>/settings/roles/<name>/rank',
+      async (fd, data, _options, gid, name) =>
+        this.withHandle(fd, (handle) =>
+          this.writeRoleRank(gid, handle.credential.uid, name, data),
+        ),
+    );
+    router.addRoute(
+      'write',
+      '<gid>/settings/roles/<name>/permissions',
+      async () => StoreResult.error('is a directory'),
+    );
+    router.addRoute(
+      'write',
+      '<gid>/settings/roles/<name>/permissions/<permission>',
+      async (fd, _data, _options, gid, name, permission) =>
+        this.withHandle(fd, (handle) =>
+          this.addRolePermission(gid, handle.credential.uid, name, permission),
+        ),
+    );
+    router.addRoute('write', '<gid>/members', async () =>
+      StoreResult.error('permission denied'),
+    );
+    router.addRoute(
+      'write',
+      '<gid>/members/<uid>',
+      async (fd, data, _options, gid, uid) =>
+        this.withHandle(fd, (handle) =>
+          this.writeMember(gid, handle.credential.uid, uid, data),
+        ),
+    );
+    router.addRoute(
+      'write',
+      '<gid>/messages',
+      async (fd, data, _options, gid) =>
+        this.withHandle(fd, (handle) => {
+          if (this.group(gid) === undefined) {
+            return StoreResult.error('not found');
+          }
+          if (!this.can(gid, handle.credential.uid, 'messages.write')) {
+            return StoreResult.error('permission denied');
+          }
+          const created = this.createMessage(
+            gid,
+            handle.credential.uid,
+            data,
+          );
+          if (!created.ok) return created;
+          this.pendingMessages.set(fd, created.value);
+          return StoreResult.ok();
+        }),
+    );
+    router.addRoute('write', '<gid>/messages/<mid>', async () =>
+      StoreResult.error('is a directory'),
+    );
+    for (const field of ['body', 'sender', 'createdAt'] as const) {
+      router.addRoute('write', `<gid>/messages/<mid>/${field}`, async () =>
+        StoreResult.error('permission denied'),
+      );
+    }
+    router.addRoute(
+      'write',
+      '<gid>/invites',
+      async (fd, _data, _options, gid) =>
+        this.withHandle(fd, (handle) => {
+          if (this.group(gid) === undefined) {
+            return StoreResult.error('not found');
+          }
+          if (!this.can(gid, handle.credential.uid, 'invites.manage')) {
+            return StoreResult.error('permission denied');
+          }
+          const created = this.createInvite(gid, handle.credential.uid);
+          if (!created.ok) return created;
+          this.pendingInvites.set(fd, created.value);
+          return StoreResult.ok();
+        }),
+    );
+    router.addRoute(
+      'write',
+      '<gid>/invites/<code>',
+      async (fd, _data, _options, gid, code) =>
+        this.withHandle(fd, (handle) =>
+          this.redeemInvite(gid, handle.credential.uid, code),
+        ),
+    );
+    for (const field of ['createdBy', 'expiresAt'] as const) {
+      router.addRoute('write', `<gid>/invites/<code>/${field}`, async () =>
+        StoreResult.error('permission denied'),
+      );
+    }
+    router.addRoute('write', '<gid>/applications', async () =>
+      StoreResult.error('permission denied'),
+    );
+    router.addRoute(
+      'write',
+      '<gid>/applications/<uid>',
+      async (fd, data, _options, gid, uid) =>
+        this.withHandle(fd, (handle) =>
+          this.writeApplication(gid, handle.credential.uid, uid, data),
+        ),
+    );
+
+    // readdir
+
+    router.addRoute('readdir', '', async (fd, options) =>
+      this.withHandle(fd, (handle) => {
+        const rows = this.index
+          .prepare('SELECT gid FROM members WHERE uid = ? ORDER BY gid')
+          .all(handle.credential.uid) as Record<string, unknown>[];
+        return StoreResult.ok(
+          readdirPage(
+            rows.map((row) => String(row['gid'])),
+            options,
+          ),
+        );
+      }),
+    );
+    router.addRoute('readdir', 'discover', async (_fd, options) => {
+      const rows = this.index
+        .prepare(
+          "SELECT gid FROM groups WHERE visibility = 'public' ORDER BY gid",
+        )
+        .all() as Record<string, unknown>[];
+      return StoreResult.ok(
+        readdirPage(
+          rows.map((row) => String(row['gid'])),
+          options,
+        ),
+      );
+    });
+    router.addRoute('readdir', 'create', async () =>
+      StoreResult.error('not a directory'),
+    );
+    router.addRoute('readdir', 'gidof/<gxid>', async () =>
+      StoreResult.error('not a directory'),
+    );
+    router.addRoute('readdir', '<gid>', async (fd, options, gid) => {
+      const handle = this.registry.getHandle(fd);
+      if (handle === undefined) return StoreResult.error('fd not exists');
+      if (this.group(gid) === undefined) {
+        return StoreResult.error('not found');
+      }
+      if (!this.can(gid, handle.credential.uid, 'group.read')) {
+        return StoreResult.error('permission denied');
+      }
+      return StoreResult.ok(
+        readdirPage(
+          [
+            'name',
+            'gxid',
+            'owner',
+            'settings',
+            'members',
+            'messages',
+            'invites',
+            'applications',
+          ],
+          options,
+        ),
+      );
+    });
+    router.addRoute('readdir', '<gid>/settings', async (fd, options, gid) => {
+      const handle = this.registry.getHandle(fd);
+      if (handle === undefined) return StoreResult.error('fd not exists');
+      if (this.group(gid) === undefined) {
+        return StoreResult.error('not found');
+      }
+      if (!this.can(gid, handle.credential.uid, 'group.readSettings')) {
+        return StoreResult.error('permission denied');
+      }
+      return StoreResult.ok(
+        readdirPage(
+          [
+            'visibility',
+            'memberRole',
+            'nonMemberRole',
+            'formerOwnerRole',
+            'roles',
+          ],
+          options,
+        ),
+      );
+    });
+    router.addRoute(
+      'readdir',
+      '<gid>/settings/roles',
+      async (fd, options, gid) => {
+        const handle = this.registry.getHandle(fd);
+        if (handle === undefined) return StoreResult.error('fd not exists');
+        if (this.group(gid) === undefined) {
+          return StoreResult.error('not found');
+        }
+        if (!this.can(gid, handle.credential.uid, 'group.readSettings')) {
+          return StoreResult.error('permission denied');
+        }
+        return StoreResult.ok(
+          readdirPage(Object.keys(this.settings(gid).roles).sort(), options),
+        );
+      },
+    );
+    router.addRoute(
+      'readdir',
+      '<gid>/settings/roles/<name>',
+      async (fd, options, gid, name) => {
+        const handle = this.registry.getHandle(fd);
+        if (handle === undefined) return StoreResult.error('fd not exists');
+        if (this.group(gid) === undefined) {
+          return StoreResult.error('not found');
+        }
+        if (!this.can(gid, handle.credential.uid, 'group.readSettings')) {
+          return StoreResult.error('permission denied');
+        }
+        if (this.settings(gid).roles[name] === undefined) {
+          return StoreResult.error('not found');
+        }
+        return StoreResult.ok(readdirPage(['rank', 'permissions'], options));
+      },
+    );
+    router.addRoute(
+      'readdir',
+      '<gid>/settings/roles/<name>/permissions',
+      async (fd, options, gid, name) => {
+        const handle = this.registry.getHandle(fd);
+        if (handle === undefined) return StoreResult.error('fd not exists');
+        if (this.group(gid) === undefined) {
+          return StoreResult.error('not found');
+        }
+        if (!this.can(gid, handle.credential.uid, 'group.readSettings')) {
+          return StoreResult.error('permission denied');
+        }
+        const def = this.settings(gid).roles[name];
+        if (def === undefined) return StoreResult.error('not found');
+        return StoreResult.ok(
+          readdirPage([...def.permissions].sort(), options),
+        );
+      },
+    );
+    router.addRoute('readdir', '<gid>/members', async (fd, options, gid) => {
+      const handle = this.registry.getHandle(fd);
+      if (handle === undefined) return StoreResult.error('fd not exists');
+      if (this.group(gid) === undefined) {
+        return StoreResult.error('not found');
+      }
+      if (!this.can(gid, handle.credential.uid, 'members.read')) {
+        return StoreResult.error('permission denied');
+      }
+      const rows = this.index
+        .prepare('SELECT uid FROM members WHERE gid = ? ORDER BY uid')
+        .all(gid) as Record<string, unknown>[];
+      return StoreResult.ok(
+        readdirPage(
+          rows.map((row) => String(row['uid'])),
+          options,
+        ),
+      );
+    });
+    router.addRoute('readdir', '<gid>/messages', async (fd, options, gid) => {
+      const handle = this.registry.getHandle(fd);
+      if (handle === undefined) return StoreResult.error('fd not exists');
+      if (this.group(gid) === undefined) {
+        return StoreResult.error('not found');
+      }
+      if (!this.can(gid, handle.credential.uid, 'messages.read')) {
+        return StoreResult.error('permission denied');
+      }
+      const db = this.openMessageDb(gid, false);
+      if (db === undefined) return StoreResult.ok([]);
+      try {
+        const rows = db
+          .prepare('SELECT mid FROM messages ORDER BY mid')
+          .all() as Record<string, unknown>[];
+        return StoreResult.ok(
+          readdirPage(
+            rows.map((row) => String(row['mid'])),
+            options,
+          ),
+        );
+      } finally {
+        db.close();
+      }
+    });
+    router.addRoute(
+      'readdir',
+      '<gid>/messages/<mid>',
+      async (fd, options, gid, mid) => {
+        const handle = this.registry.getHandle(fd);
+        if (handle === undefined) return StoreResult.error('fd not exists');
+        if (this.group(gid) === undefined) {
+          return StoreResult.error('not found');
+        }
+        if (!this.can(gid, handle.credential.uid, 'messages.read')) {
+          return StoreResult.error('permission denied');
+        }
+        if (this.message(gid, mid) === undefined) {
+          return StoreResult.error('not found');
+        }
+        return StoreResult.ok(
+          readdirPage(['body', 'sender', 'createdAt'], options),
+        );
+      },
+    );
+    router.addRoute('readdir', '<gid>/invites', async (fd, options, gid) => {
+      const handle = this.registry.getHandle(fd);
+      if (handle === undefined) return StoreResult.error('fd not exists');
+      if (this.group(gid) === undefined) {
+        return StoreResult.error('not found');
+      }
+      if (!this.can(gid, handle.credential.uid, 'invites.manage')) {
+        return StoreResult.error('permission denied');
+      }
+      this.pruneInvites(gid);
+      const rows = this.index
+        .prepare('SELECT code FROM invites WHERE gid = ? ORDER BY code')
+        .all(gid) as Record<string, unknown>[];
+      return StoreResult.ok(
+        readdirPage(
+          rows.map((row) => String(row['code'])),
+          options,
+        ),
+      );
+    });
+    router.addRoute(
+      'readdir',
+      '<gid>/invites/<code>',
+      async (fd, options, gid, code) => {
+        const handle = this.registry.getHandle(fd);
+        if (handle === undefined) return StoreResult.error('fd not exists');
+        if (this.group(gid) === undefined) {
+          return StoreResult.error('not found');
+        }
+        if (!this.can(gid, handle.credential.uid, 'invites.manage')) {
+          return StoreResult.error('permission denied');
+        }
+        if (this.invite(gid, code) === undefined) {
+          return StoreResult.error('not found');
+        }
+        return StoreResult.ok(readdirPage(['createdBy', 'expiresAt'], options));
+      },
+    );
+    router.addRoute(
+      'readdir',
+      '<gid>/applications',
+      async (fd, options, gid) => {
+        const handle = this.registry.getHandle(fd);
+        if (handle === undefined) return StoreResult.error('fd not exists');
+        if (this.group(gid) === undefined) {
+          return StoreResult.error('not found');
+        }
+        if (!this.can(gid, handle.credential.uid, 'applications.read')) {
+          return StoreResult.error('permission denied');
+        }
+        const rows = this.index
+          .prepare('SELECT uid FROM applications WHERE gid = ? ORDER BY uid')
+          .all(gid) as Record<string, unknown>[];
+        return StoreResult.ok(
+          readdirPage(
+            rows.map((row) => String(row['uid'])),
+            options,
+          ),
+        );
+      },
+    );
+
+    // getattr
+
+    router.addRoute('getattr', '', async () => this.stat('d'));
+    router.addRoute('getattr', 'create', async () => this.stat('f'));
+    router.addRoute('getattr', 'discover', async () => this.stat('d'));
+    router.addRoute('getattr', 'gidof/<gxid>', async (_cred, _path, gxid) => {
+      const gid = this.gidOf(gxid);
+      if (gid === undefined) return StoreResult.error('not found');
+      return this.statText(gid);
+    });
+    router.addRoute('getattr', '<gid>', async (cred, _path, gid) => {
+      if (this.group(gid) === undefined) {
+        return StoreResult.error('not found');
+      }
+      if (!this.can(gid, cred.uid, 'group.read')) {
+        return StoreResult.error('permission denied');
+      }
+      return this.stat('d');
+    });
+    router.addRoute('getattr', '<gid>/name', async (cred, _path, gid) => {
+      const group = this.group(gid);
+      if (group === undefined) return StoreResult.error('not found');
+      if (!this.can(gid, cred.uid, 'group.read')) {
+        return StoreResult.error('permission denied');
+      }
+      return this.statText(group.name);
+    });
+    router.addRoute('getattr', '<gid>/gxid', async (cred, _path, gid) => {
+      const group = this.group(gid);
+      if (group === undefined) return StoreResult.error('not found');
+      if (!this.can(gid, cred.uid, 'group.read')) {
+        return StoreResult.error('permission denied');
+      }
+      return this.statText(group.gxid);
+    });
+    router.addRoute('getattr', '<gid>/owner', async (cred, _path, gid) => {
+      const group = this.group(gid);
+      if (group === undefined) return StoreResult.error('not found');
+      if (!this.can(gid, cred.uid, 'group.read')) {
+        return StoreResult.error('permission denied');
+      }
+      return this.statText(group.owner);
+    });
+    router.addRoute('getattr', '<gid>/settings', async (cred, _path, gid) => {
+      if (this.group(gid) === undefined) {
+        return StoreResult.error('not found');
+      }
+      if (!this.can(gid, cred.uid, 'group.readSettings')) {
+        return StoreResult.error('permission denied');
+      }
+      return this.stat('d');
+    });
+    router.addRoute(
+      'getattr',
+      '<gid>/settings/visibility',
+      async (cred, _path, gid) => {
+        const group = this.group(gid);
+        if (group === undefined) return StoreResult.error('not found');
+        if (!this.can(gid, cred.uid, 'group.readSettings')) {
+          return StoreResult.error('permission denied');
+        }
+        return this.statText(group.visibility);
+      },
+    );
+    for (const field of [
+      'memberRole',
+      'nonMemberRole',
+      'formerOwnerRole',
+    ] as const) {
+      router.addRoute(
+        'getattr',
+        `<gid>/settings/${field}`,
+        async (cred, _path, gid) => {
+          if (this.group(gid) === undefined) {
+            return StoreResult.error('not found');
+          }
+          if (!this.can(gid, cred.uid, 'group.readSettings')) {
+            return StoreResult.error('permission denied');
+          }
+          return this.statText(this.settings(gid)[field]);
+        },
+      );
+    }
+    router.addRoute(
+      'getattr',
+      '<gid>/settings/roles',
+      async (cred, _path, gid) => {
+        if (this.group(gid) === undefined) {
+          return StoreResult.error('not found');
+        }
+        if (!this.can(gid, cred.uid, 'group.readSettings')) {
+          return StoreResult.error('permission denied');
+        }
+        return this.stat('d');
+      },
+    );
+    router.addRoute(
+      'getattr',
+      '<gid>/settings/roles/<name>',
+      async (cred, _path, gid, name) => {
+        if (this.group(gid) === undefined) {
+          return StoreResult.error('not found');
+        }
+        if (!this.can(gid, cred.uid, 'group.readSettings')) {
+          return StoreResult.error('permission denied');
+        }
+        if (this.settings(gid).roles[name] === undefined) {
+          return StoreResult.error('not found');
+        }
+        return this.stat('d');
+      },
+    );
+    router.addRoute(
+      'getattr',
+      '<gid>/settings/roles/<name>/rank',
+      async (cred, _path, gid, name) => {
+        if (this.group(gid) === undefined) {
+          return StoreResult.error('not found');
+        }
+        if (!this.can(gid, cred.uid, 'group.readSettings')) {
+          return StoreResult.error('permission denied');
+        }
+        const def = this.settings(gid).roles[name];
+        if (def === undefined) return StoreResult.error('not found');
+        return this.statText(String(def.rank));
+      },
+    );
+    router.addRoute(
+      'getattr',
+      '<gid>/settings/roles/<name>/permissions',
+      async (cred, _path, gid, name) => {
+        if (this.group(gid) === undefined) {
+          return StoreResult.error('not found');
+        }
+        if (!this.can(gid, cred.uid, 'group.readSettings')) {
+          return StoreResult.error('permission denied');
+        }
+        if (this.settings(gid).roles[name] === undefined) {
+          return StoreResult.error('not found');
+        }
+        return this.stat('d');
+      },
+    );
+    router.addRoute(
+      'getattr',
+      '<gid>/settings/roles/<name>/permissions/<permission>',
+      async (cred, _path, gid, name) => {
+        if (this.group(gid) === undefined) {
+          return StoreResult.error('not found');
+        }
+        if (!this.can(gid, cred.uid, 'group.readSettings')) {
+          return StoreResult.error('permission denied');
+        }
+        if (this.settings(gid).roles[name] === undefined) {
+          return StoreResult.error('not found');
+        }
+        return this.stat('f');
+      },
+    );
+    router.addRoute('getattr', '<gid>/members', async (cred, _path, gid) => {
+      if (this.group(gid) === undefined) {
+        return StoreResult.error('not found');
+      }
+      if (!this.can(gid, cred.uid, 'members.read')) {
+        return StoreResult.error('permission denied');
+      }
+      return this.stat('d');
+    });
+    router.addRoute(
+      'getattr',
+      '<gid>/members/<uid>',
+      async (cred, _path, gid, uid) => {
+        if (this.group(gid) === undefined) {
+          return StoreResult.error('not found');
+        }
+        if (!this.can(gid, cred.uid, 'members.read')) {
+          return StoreResult.error('permission denied');
+        }
+        const roleName = this.roleOf(gid, uid);
+        if (roleName === undefined) return StoreResult.error('not found');
+        return this.statText(roleName);
+      },
+    );
+    router.addRoute('getattr', '<gid>/messages', async (cred, _path, gid) => {
+      if (this.group(gid) === undefined) {
+        return StoreResult.error('not found');
+      }
+      if (!this.can(gid, cred.uid, 'messages.read')) {
+        return StoreResult.error('permission denied');
+      }
+      return this.stat('d');
+    });
+    router.addRoute(
+      'getattr',
+      '<gid>/messages/<mid>',
+      async (cred, _path, gid, mid) => {
+        if (this.group(gid) === undefined) {
+          return StoreResult.error('not found');
+        }
+        if (!this.can(gid, cred.uid, 'messages.read')) {
+          return StoreResult.error('permission denied');
+        }
+        if (this.message(gid, mid) === undefined) {
+          return StoreResult.error('not found');
+        }
+        return this.stat('d');
+      },
+    );
+    router.addRoute(
+      'getattr',
+      '<gid>/messages/<mid>/body',
+      async (cred, _path, gid, mid) => {
+        if (this.group(gid) === undefined) {
+          return StoreResult.error('not found');
+        }
+        if (!this.can(gid, cred.uid, 'messages.read')) {
+          return StoreResult.error('permission denied');
+        }
+        const row = this.message(gid, mid);
+        if (row === undefined) return StoreResult.error('not found');
+        return this.stat('f', this.bodyOf(row).length);
+      },
+    );
+    for (const field of ['sender', 'createdAt'] as const) {
+      router.addRoute(
+        'getattr',
+        `<gid>/messages/<mid>/${field}`,
+        async (cred, _path, gid, mid) =>
+          this.statMessageField(cred, gid, mid, field),
+      );
+    }
+    router.addRoute('getattr', '<gid>/invites', async (cred, _path, gid) => {
+      if (this.group(gid) === undefined) {
+        return StoreResult.error('not found');
+      }
+      if (!this.can(gid, cred.uid, 'invites.manage')) {
+        return StoreResult.error('permission denied');
+      }
+      return this.stat('d');
+    });
+    router.addRoute(
+      'getattr',
+      '<gid>/invites/<code>',
+      async (cred, _path, gid, code) => {
+        if (this.group(gid) === undefined) {
+          return StoreResult.error('not found');
+        }
+        if (!this.can(gid, cred.uid, 'invites.manage')) {
+          return StoreResult.error('permission denied');
+        }
+        if (this.invite(gid, code) === undefined) {
+          return StoreResult.error('not found');
+        }
+        return this.stat('d');
+      },
+    );
+    for (const field of ['createdBy', 'expiresAt'] as const) {
+      router.addRoute(
+        'getattr',
+        `<gid>/invites/<code>/${field}`,
+        async (cred, _path, gid, code) =>
+          this.statInviteField(cred, gid, code, field),
+      );
+    }
+    router.addRoute(
+      'getattr',
+      '<gid>/applications',
+      async (cred, _path, gid) => {
+        if (this.group(gid) === undefined) {
+          return StoreResult.error('not found');
+        }
+        if (!this.can(gid, cred.uid, 'applications.read')) {
+          return StoreResult.error('permission denied');
+        }
+        return this.stat('d');
+      },
+    );
+    router.addRoute(
+      'getattr',
+      '<gid>/applications/<uid>',
+      async (cred, _path, gid, uid) => {
+        if (this.group(gid) === undefined) {
+          return StoreResult.error('not found');
+        }
+        if (uid !== cred.uid && !this.can(gid, cred.uid, 'applications.read')) {
+          return StoreResult.error('permission denied');
+        }
+        const row = this.application(gid, uid);
+        if (row === undefined) return StoreResult.error('not found');
+        return this.statText(String(row['status']));
+      },
+    );
+
+    // unlink
+
+    router.addRoute(
+      'unlink',
+      '<gid>/members/<uid>',
+      async (cred, _path, gid, uid) => {
+        const group = this.group(gid);
+        if (group === undefined) return StoreResult.error('not found');
+        if (uid === group.owner) return StoreResult.error('permission denied');
+        if (this.roleOf(gid, uid) === undefined) {
+          return StoreResult.error('not found');
+        }
+        if (uid === cred.uid) {
+          if (!this.can(gid, cred.uid, 'members.leave')) {
+            return StoreResult.error('permission denied');
+          }
+        } else if (!this.canManageMember(gid, cred.uid, uid)) {
+          return StoreResult.error('permission denied');
+        }
+        return this.removeMember(gid, uid);
+      },
+    );
+    router.addRoute(
+      'unlink',
+      '<gid>/invites/<code>',
+      async (cred, _path, gid, code) => {
+        if (this.group(gid) === undefined) {
+          return StoreResult.error('not found');
+        }
+        if (!this.can(gid, cred.uid, 'invites.manage')) {
+          return StoreResult.error('permission denied');
+        }
+        return this.revokeInvite(gid, code);
+      },
+    );
+    router.addRoute(
+      'unlink',
+      '<gid>/applications/<uid>',
+      async (cred, _path, gid, uid) => {
+        if (this.group(gid) === undefined) {
+          return StoreResult.error('not found');
+        }
+        if (
+          uid !== cred.uid &&
+          !this.can(gid, cred.uid, 'applications.manage')
+        ) {
+          return StoreResult.error('permission denied');
+        }
+        if (this.application(gid, uid) === undefined) {
+          return StoreResult.error('not found');
+        }
+        return this.removeApplication(gid, uid);
+      },
+    );
+    router.addRoute(
+      'unlink',
+      '<gid>/settings/roles/<name>/permissions/<permission>',
+      async (cred, _path, gid, name, permission) => {
+        return this.removeRolePermission(gid, cred.uid, name, permission);
+      },
+    );
+
+    // rmdir
+
+    router.addRoute('rmdir', '<gid>', async (cred, _path, gid) => {
+      const group = this.group(gid);
+      if (group === undefined) return StoreResult.error('not found');
+      if (!this.can(gid, cred.uid, 'group.dissolve')) {
+        return StoreResult.error('permission denied');
+      }
+      return this.dissolveGroup(gid);
+    });
+    for (const on of [
+      '<gid>/settings',
+      '<gid>/settings/roles',
+      '<gid>/settings/roles/<name>',
+      '<gid>/settings/roles/<name>/permissions',
+      '<gid>/members',
+      '<gid>/messages',
+      '<gid>/messages/<mid>',
+      '<gid>/invites',
+      '<gid>/invites/<code>',
+      '<gid>/applications',
+    ]) {
+      router.addRoute('rmdir', on, async () =>
+        StoreResult.error('permission denied'),
+      );
+    }
+  }
+
+  // ----- Store interface
+
+  async open(
+    cred: Credential,
+    storePath: StorePath,
+    options: StoreOptions,
+  ): Promise<StoreResult<StoreFd>> {
+    return this.router.invoke('open', storePath.relative, [
+      cred,
+      storePath,
+      options,
+    ]) as Promise<StoreResult<StoreFd>>;
+  }
+
+  async read(fd: StoreFd, options: ReadOptions): Promise<StoreResult<Bytes>> {
+    const handle = this.registry.getHandle(fd);
+    if (handle === undefined) return StoreResult.error('fd not exists');
+    if (!handle.options.read) return StoreResult.error('permission denied');
+    return this.router.invoke('read', handle.path.relative, [
+      fd,
+      options,
+    ]) as Promise<StoreResult<Bytes>>;
+  }
+
+  async write(
+    fd: StoreFd,
+    data: Bytes,
+    options: WriteOptions,
+  ): Promise<StoreResult<void>> {
+    const handle = this.registry.getHandle(fd);
+    if (handle === undefined) return StoreResult.error('fd not exists');
+    if (!handle.options.write) return StoreResult.error('permission denied');
+    return this.router.invoke('write', handle.path.relative, [
+      fd,
+      data,
+      options,
+    ]) as Promise<StoreResult<void>>;
+  }
+
+  async readdir(
+    fd: StoreFd,
+    options: ReadDirOptions,
+  ): Promise<StoreResult<string[]>> {
+    const handle = this.registry.getHandle(fd);
+    if (handle === undefined) return StoreResult.error('fd not exists');
+    if (!handle.options.read) return StoreResult.error('permission denied');
+    return this.router.invoke('readdir', handle.path.relative, [
+      fd,
+      options,
+    ]) as Promise<StoreResult<string[]>>;
+  }
+
+  async close(fd: StoreFd): Promise<StoreResult<void>> {
+    this.pendingCreates.delete(fd);
+    this.pendingInvites.delete(fd);
+    this.pendingMessages.delete(fd);
+    return this.registry.unregisterHandle(fd);
+  }
+
+  async getattr(
+    cred: Credential,
+    storePath: StorePath,
+  ): Promise<StoreResult<StoreStat>> {
+    return this.router.invoke('getattr', storePath.relative, [
+      cred,
+      storePath,
+    ]) as Promise<StoreResult<StoreStat>>;
+  }
+
+  async unlink(
+    cred: Credential,
+    storePath: StorePath,
+  ): Promise<StoreResult<void>> {
+    return this.router.invoke('unlink', storePath.relative, [
+      cred,
+      storePath,
+    ]) as Promise<StoreResult<void>>;
+  }
+
+  async rmdir(
+    cred: Credential,
+    storePath: StorePath,
+  ): Promise<StoreResult<void>> {
+    return this.router.invoke('rmdir', storePath.relative, [
+      cred,
+      storePath,
+    ]) as Promise<StoreResult<void>>;
   }
 
   async rename(

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Bytes2JSON, JSON2Bytes } from '@kernel';
+import { Bytes } from '@kernel';
 import { FrameSocket } from '@helpers/frames';
 import { startKernel } from '@helpers/kernel';
 import { waitFor } from '@helpers/time';
@@ -104,11 +104,8 @@ test('gateway：verify 拦截与群路径校验', { timeout: 60000 }, async (t) 
   });
   assert.equal(tokenRead.ok, true);
   if (!tokenRead.ok) return;
-  const tokenData = Bytes2JSON<{ token: string }>(
-    tokenRead.value as Uint8Array,
-  );
-  assert.ok(tokenData);
-  if (!tokenData) return;
+  const token = new TextDecoder().decode(tokenRead.value as Uint8Array);
+  assert.notEqual(token, '');
   await call(socket, 'token-close', {
     name: 'close',
     args: [tokenOpen.value as string],
@@ -145,7 +142,7 @@ test('gateway：verify 拦截与群路径校验', { timeout: 60000 }, async (t) 
       name: 'open',
       args: [target('/account/verify'), { read: false, write: true }],
     },
-    { uid: '', token: tokenData.token },
+    { uid: '', token },
   );
   assert.equal(verifyPath.ok, false);
   assert.equal(verifyPath.error, 'invalid argument');
@@ -160,7 +157,7 @@ test('gateway：verify 拦截与群路径校验', { timeout: 60000 }, async (t) 
     name: 'write',
     args: [
       registerToken.value as string,
-      JSON2Bytes({ password: 'secret' }),
+      Bytes.from('secret'),
       { append: false },
     ],
   });
@@ -172,24 +169,56 @@ test('gateway：verify 拦截与群路径校验', { timeout: 60000 }, async (t) 
 
   const continued = await call(socket, 'continue-open', {
     name: 'open',
-    args: [target('/account/continue'), { read: true, write: false }],
+    args: [target('/account/continue'), { read: true, write: true }],
   });
   assert.equal(continued.ok, true);
   if (!continued.ok) return;
-  const session = await call(socket, 'continue-read', {
-    name: 'read',
-    args: [continued.value as string, { offset: 0, limit: 1 << 20 }],
+  const renewed = await call(socket, 'continue-write', {
+    name: 'write',
+    args: [continued.value as string, Bytes.empty, { append: false }],
   });
-  assert.equal(session.ok, true);
-  if (!session.ok) return;
-  const sessionData = Bytes2JSON<{ uid: string; token: string }>(
-    session.value as Uint8Array,
-  );
-  assert.ok(sessionData);
-  if (!sessionData) return;
+  assert.equal(renewed.ok, true);
   await call(socket, 'continue-close', {
     name: 'close',
     args: [continued.value as string],
+  });
+
+  const uidOpen = await call(socket, 'continue-uid-open', {
+    name: 'open',
+    args: [target('/account/continue/uid'), { read: true, write: false }],
+  });
+  assert.equal(uidOpen.ok, true);
+  if (!uidOpen.ok) return;
+  const uidRead = await call(socket, 'continue-uid-read', {
+    name: 'read',
+    args: [uidOpen.value as string, { offset: 0, limit: 1 << 20 }],
+  });
+  assert.equal(uidRead.ok, true);
+  if (!uidRead.ok) return;
+  const uid = new TextDecoder().decode(uidRead.value as Uint8Array);
+  assert.notEqual(uid, '');
+  await call(socket, 'continue-uid-close', {
+    name: 'close',
+    args: [uidOpen.value as string],
+  });
+
+  const tokenOpen2 = await call(socket, 'continue-token-open', {
+    name: 'open',
+    args: [target('/account/continue/token'), { read: true, write: false }],
+  });
+  assert.equal(tokenOpen2.ok, true);
+  if (!tokenOpen2.ok) return;
+  const tokenRead2 = await call(socket, 'continue-token-read', {
+    name: 'read',
+    args: [tokenOpen2.value as string, { offset: 0, limit: 1 << 20 }],
+  });
+  assert.equal(tokenRead2.ok, true);
+  if (!tokenRead2.ok) return;
+  const token2 = new TextDecoder().decode(tokenRead2.value as Uint8Array);
+  assert.notEqual(token2, '');
+  await call(socket, 'continue-token-close', {
+    name: 'close',
+    args: [tokenOpen2.value as string],
   });
 
   const created = await call(socket, 'group-create-open', {
@@ -204,9 +233,8 @@ test('gateway：verify 拦截与群路径校验', { timeout: 60000 }, async (t) 
   });
   assert.equal(createdRead.ok, true);
   if (!createdRead.ok) return;
-  const group = Bytes2JSON<{ gid: string }>(createdRead.value as Uint8Array);
-  assert.ok(group);
-  assert.ok(group.gid.length > 0);
+  const group = new TextDecoder().decode(createdRead.value as Uint8Array);
+  assert.ok(group.length > 0);
   await call(socket, 'group-create-close', {
     name: 'close',
     args: [created.value as string],

@@ -418,7 +418,7 @@ class App {
     process.stdout.write(
       [
         'account:',
-        '  register <password> [uxid]      注册，uid 由服务端生成',
+        '  register <password>            注册，uid 由服务端生成',
         '  login <uid|uxid> <password>     登录',
         '  whoami                          查看当前 uid',
         '  get <uxid|nickname|email>       读取本人字段',
@@ -435,7 +435,7 @@ class App {
         '  gget <gid> <name|gxid|owner|settings>',
         '  gname <gid> <name>              改群名',
         '  ggxid <gid> <gxid>              设置群辨识 id',
-        '  gsettings <gid> <json>          改 visibility/角色表',
+        '  gsettings <gid> <field> <value> 改 visibility/角色字段',
         '  gmembers <gid>                  成员列表',
         '  gmember <gid> <uid>             查成员角色',
         '  grole <gid> <uid> <role>        改已有成员角色',
@@ -481,7 +481,7 @@ class App {
       case 'exit':
         return false;
       case 'register':
-        await this.register(parts[1], parts[2]);
+        await this.register(parts[1]);
         return true;
       case 'login':
         await this.login(parts[1], parts.slice(2).join(' '));
@@ -529,7 +529,7 @@ class App {
         await this.gwrite(parts[1], 'gxid', parts[2] ?? '');
         return true;
       case 'gsettings':
-        await this.gsettings(parts[1], parts.slice(2).join(' '));
+        await this.gsettings(parts[1], parts[2], parts.slice(3).join(' '));
         return true;
       case 'gmembers':
         await this.gmembers(parts[1]);
@@ -597,12 +597,9 @@ class App {
     }
   }
 
-  private async register(
-    password: string | undefined,
-    uxid: string | undefined,
-  ): Promise<void> {
+  private async register(password: string | undefined): Promise<void> {
     if (password === undefined || password === '') {
-      this.error('usage: register <password> [uxid]');
+      this.error('usage: register <password>');
       return;
     }
 
@@ -617,12 +614,7 @@ class App {
     );
     if (!fd.ok) return this.report(fd);
 
-    const written = await this.client.write(
-      fd.value,
-      bytesOf(
-        JSON.stringify(uxid === undefined ? { password } : { password, uxid }),
-      ),
-    );
+    const written = await this.client.write(fd.value, bytesOf(password));
     const closed = await this.client.closeFd(fd.value);
     if (!written.ok) return this.report(written);
     if (!closed.ok) return this.report(closed);
@@ -661,10 +653,7 @@ class App {
     );
     if (!fd.ok) return this.report(fd);
 
-    const written = await this.client.write(
-      fd.value,
-      bytesOf(JSON.stringify({ password })),
-    );
+    const written = await this.client.write(fd.value, bytesOf(password));
     const closed = await this.client.closeFd(fd.value);
     if (!written.ok) return this.report(written);
     if (!closed.ok) return this.report(closed);
@@ -819,20 +808,6 @@ class App {
     return ok(textOf(read.value));
   }
 
-  private async readJsonPath<T>(
-    path: string,
-    credential: Credential,
-  ): Promise<Outcome<T>> {
-    const text = await this.readTextPath(path, credential);
-    if (!text.ok) return text;
-
-    try {
-      return ok(JSON.parse(text.value) as T);
-    } catch {
-      return fail('invalid json response');
-    }
-  }
-
   private async readDirPath(
     path: string,
     credential: Credential,
@@ -871,19 +846,11 @@ class App {
     return ok(undefined);
   }
 
-  private async writeJsonPath(
+  private async writeAndReadText(
     path: string,
     credential: Credential,
-    payload: unknown,
-  ): Promise<Outcome<void>> {
-    return this.writeTextPath(path, credential, JSON.stringify(payload));
-  }
-
-  private async writeAndReadJson<T>(
-    path: string,
-    credential: Credential,
-    payload: unknown,
-  ): Promise<Outcome<T>> {
+    text = '',
+  ): Promise<Outcome<string>> {
     const fd = await this.client.open(
       path,
       { read: true, write: true },
@@ -891,10 +858,7 @@ class App {
     );
     if (!fd.ok) return fd;
 
-    const written = await this.client.write(
-      fd.value,
-      bytesOf(JSON.stringify(payload)),
-    );
+    const written = await this.client.write(fd.value, bytesOf(text));
     if (!written.ok) {
       await this.client.closeFd(fd.value);
       return written;
@@ -904,24 +868,16 @@ class App {
     const closed = await this.client.closeFd(fd.value);
     if (!read.ok) return read;
     if (!closed.ok) return closed;
-
-    try {
-      return ok(JSON.parse(textOf(read.value)) as T);
-    } catch {
-      return fail('invalid json response');
-    }
+    return ok(textOf(read.value));
   }
 
   private async gcreate(): Promise<void> {
     const session = this.requireSession();
     if (session === undefined) return;
 
-    const created = await this.readJsonPath<{ gid: string }>(
-      '/group/create',
-      session,
-    );
+    const created = await this.readTextPath('/group/create', session);
     if (!created.ok) return this.report(created);
-    process.stdout.write(`group created gid=${created.value.gid}\n`);
+    process.stdout.write(`group created gid=${created.value}\n`);
   }
 
   private async glist(path: string): Promise<void> {
@@ -964,6 +920,13 @@ class App {
     const session = this.requireSession();
     if (session === undefined) return;
 
+    if (field === 'settings') {
+      const listed = await this.readDirPath(`/group/${gid}/settings`, session);
+      if (!listed.ok) return this.report(listed);
+      process.stdout.write(`settings: ${listed.value.join(' ')}\n`);
+      return;
+    }
+
     const read = await this.readTextPath(`/group/${gid}/${field}`, session);
     if (!read.ok) return this.report(read);
     process.stdout.write(`${field}=${read.value}\n`);
@@ -989,26 +952,28 @@ class App {
 
   private async gsettings(
     gid: string | undefined,
-    json: string,
+    field: string | undefined,
+    value: string,
   ): Promise<void> {
-    if (gid === undefined || json === '') {
-      this.error('usage: gsettings <gid> <json>');
-      return;
-    }
-    let payload: unknown;
-    try {
-      payload = JSON.parse(json);
-    } catch {
-      this.error('settings must be valid json');
+    if (
+      gid === undefined ||
+      (field !== 'visibility' &&
+        field !== 'memberRole' &&
+        field !== 'nonMemberRole' &&
+        field !== 'formerOwnerRole')
+    ) {
+      this.error(
+        'usage: gsettings <gid> <visibility|memberRole|nonMemberRole|formerOwnerRole> <value>',
+      );
       return;
     }
     const session = this.requireSession();
     if (session === undefined) return;
 
-    const written = await this.writeJsonPath(
-      `/group/${gid}/settings`,
+    const written = await this.writeTextPath(
+      `/group/${gid}/settings/${field}`,
       session,
-      payload,
+      value,
     );
     if (!written.ok) return this.report(written);
     process.stdout.write('settings updated\n');
@@ -1059,10 +1024,10 @@ class App {
     const session = this.requireSession();
     if (session === undefined) return;
 
-    const written = await this.writeJsonPath(
+    const written = await this.writeTextPath(
       `/group/${gid}/members/${uid}`,
       session,
-      { role },
+      role,
     );
     if (!written.ok) return this.report(written);
     process.stdout.write('member role updated\n');
@@ -1098,9 +1063,11 @@ class App {
     const session = this.requireSession();
     if (session === undefined) return;
 
-    const written = await this.writeJsonPath(`/group/${gid}/owner`, session, {
+    const written = await this.writeTextPath(
+      `/group/${gid}/owner`,
+      session,
       uid,
-    });
+    );
     if (!written.ok) return this.report(written);
     process.stdout.write('owner updated\n');
   }
@@ -1113,13 +1080,13 @@ class App {
     const session = this.requireSession();
     if (session === undefined) return;
 
-    const sent = await this.writeAndReadJson<{ mid: string }>(
+    const sent = await this.writeAndReadText(
       `/group/${gid}/messages`,
       session,
-      { body },
+      body,
     );
     if (!sent.ok) return this.report(sent);
-    process.stdout.write(`sent mid=${sent.value.mid}\n`);
+    process.stdout.write(`sent mid=${sent.value}\n`);
   }
 
   private async gmsgs(
@@ -1170,7 +1137,7 @@ class App {
     if (session === undefined) return;
 
     const text = await this.readTextPath(
-      `/group/${gid}/messages/${mid}`,
+      `/group/${gid}/messages/${mid}/body`,
       session,
     );
     if (!text.ok) return this.report(text);
@@ -1185,13 +1152,12 @@ class App {
     const session = this.requireSession();
     if (session === undefined) return;
 
-    const created = await this.writeAndReadJson<{ code: string }>(
+    const created = await this.writeAndReadText(
       `/group/${gid}/invites`,
       session,
-      {},
     );
     if (!created.ok) return this.report(created);
-    process.stdout.write(`invite code=${created.value.code}\n`);
+    process.stdout.write(`invite code=${created.value}\n`);
   }
 
   private async ginvites(gid: string | undefined): Promise<void> {
@@ -1219,13 +1185,18 @@ class App {
     const session = this.requireSession();
     if (session === undefined) return;
 
-    const info = await this.readJsonPath<Record<string, unknown>>(
-      `/group/${gid}/invites/${code}`,
+    const createdBy = await this.readTextPath(
+      `/group/${gid}/invites/${code}/createdBy`,
       session,
     );
-    if (!info.ok) return this.report(info);
+    if (!createdBy.ok) return this.report(createdBy);
+    const expiresAt = await this.readTextPath(
+      `/group/${gid}/invites/${code}/expiresAt`,
+      session,
+    );
+    if (!expiresAt.ok) return this.report(expiresAt);
     process.stdout.write(
-      `invite createdBy=${String(info.value['createdBy'])}\n`,
+      `invite createdBy=${createdBy.value} expiresAt=${expiresAt.value}\n`,
     );
   }
 
@@ -1275,10 +1246,10 @@ class App {
     const session = this.requireSession();
     if (session === undefined) return;
 
-    const written = await this.writeJsonPath(
+    const written = await this.writeTextPath(
       `/group/${gid}/applications/${session.uid}`,
       session,
-      {},
+      'pending',
     );
     if (!written.ok) return this.report(written);
     process.stdout.write('applied\n');
@@ -1334,10 +1305,10 @@ class App {
     const session = this.requireSession();
     if (session === undefined) return;
 
-    const written = await this.writeJsonPath(
+    const written = await this.writeTextPath(
       `/group/${gid}/applications/${uid}`,
       session,
-      { status },
+      status,
     );
     if (!written.ok) return this.report(written);
     process.stdout.write(`${status}\n`);
@@ -1406,46 +1377,43 @@ class App {
     });
     if (!fd.ok) return fd;
 
-    const data = await this.readJson<{ token: string }>(fd.value);
+    const data = await this.readText(fd.value);
     const closed = await this.client.closeFd(fd.value);
     if (!data.ok) return data;
     if (!closed.ok) return closed;
-    if (typeof data.value.token !== 'string') return fail('invalid token');
-    return ok(data.value.token);
+    if (data.value === '') return fail('invalid token');
+    return ok(data.value);
   }
 
   private async continueSession(
     credential: Credential,
   ): Promise<Outcome<Credential>> {
-    const fd = await this.client.open(
+    const parent = await this.client.open(
       '/account/continue',
-      { read: true, write: false },
+      { read: true, write: true },
       credential,
     );
-    if (!fd.ok) return fd;
+    if (!parent.ok) return parent;
 
-    const data = await this.readJson<{ uid: string; token: string }>(fd.value);
-    const closed = await this.client.closeFd(fd.value);
-    if (!data.ok) return data;
-    if (!closed.ok) return closed;
-    if (
-      typeof data.value.uid !== 'string' ||
-      typeof data.value.token !== 'string'
-    )
-      return fail('invalid continue response');
+    const renewed = await this.client.write(parent.value, new Uint8Array());
+    const closedParent = await this.client.closeFd(parent.value);
+    if (!renewed.ok) return renewed;
+    if (!closedParent.ok) return closedParent;
 
-    return ok({ uid: data.value.uid, token: data.value.token });
+    const uid = await this.readTextPath('/account/continue/uid', credential);
+    if (!uid.ok) return uid;
+    const token = await this.readTextPath(
+      '/account/continue/token',
+      credential,
+    );
+    if (!token.ok) return token;
+    return ok({ uid: uid.value, token: token.value });
   }
 
-  private async readJson<T>(fd: string): Promise<Outcome<T>> {
+  private async readText(fd: string): Promise<Outcome<string>> {
     const read = await this.client.read(fd);
     if (!read.ok) return read;
-
-    try {
-      return ok(JSON.parse(textOf(read.value)) as T);
-    } catch {
-      return fail('invalid json response');
-    }
+    return ok(textOf(read.value));
   }
 
   private report(failure: Failure): void {

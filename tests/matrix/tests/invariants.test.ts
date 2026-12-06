@@ -5,9 +5,7 @@ import nodePath from 'node:path';
 import { DatabaseSync } from '@kernel/sqlite';
 import {
   Bytes,
-  Bytes2JSON,
   Credential,
-  JSON2Bytes,
   Path,
   ReadOptions,
   StoreOptions,
@@ -76,19 +74,13 @@ test('account 内容与 verify 行为', async () => {
     if (!verify.ok) return;
     const valid = await fixture.store.write(
       verify.value,
-      JSON2Bytes({
-        uid: fixture.actors.alice.uid,
-        token: fixture.actors.alice.token,
-      }),
+      Bytes.from(`${fixture.actors.alice.uid}\0${fixture.actors.alice.token}`),
       WriteOptions.overwrite,
     );
     assert.ok(valid.ok);
     const invalid = await fixture.store.write(
       verify.value,
-      JSON2Bytes({
-        uid: fixture.actors.alice.uid,
-        token: 'not-a-token',
-      }),
+      Bytes.from(`${fixture.actors.alice.uid}\0not-a-token`),
       WriteOptions.overwrite,
     );
     assert.equal(invalid.ok, false);
@@ -117,7 +109,7 @@ test('account 内容与 verify 行为', async () => {
     if (uxidLogin.ok) {
       const written = await fixture.store.write(
         uxidLogin.value,
-        JSON2Bytes({ password: 'secret' }),
+        Bytes.from('secret'),
         WriteOptions.overwrite,
       );
       assert.equal(written.ok, false);
@@ -133,7 +125,7 @@ test('account 内容与 verify 行为', async () => {
     if (uidLogin.ok) {
       const written = await fixture.store.write(
         uidLogin.value,
-        JSON2Bytes({ password: 'secret' }),
+        Bytes.from('secret'),
         WriteOptions.overwrite,
       );
       assert.ok(written.ok);
@@ -163,7 +155,7 @@ test('group 消息内容、目录 read 与邀请码单次使用', async () => {
 
     const message = await fixture.store.open(
       fixture.actors.member,
-      path(`/${group.gid}/messages/${group.mid}`),
+      path(`/${group.gid}/messages/${group.mid}/body`),
       StoreOptions.read,
     );
     assert.ok(message.ok);
@@ -253,7 +245,7 @@ test('group 消息内容、目录 read 与邀请码单次使用', async () => {
 
     const beforeRejoin = await fixture.store.open(
       fixture.actors.owner,
-      path(`/${group.gid}/messages/${group.mid}`),
+      path(`/${group.gid}/messages/${group.mid}/body`),
       StoreOptions.read,
     );
     assert.ok(beforeRejoin.ok);
@@ -283,11 +275,7 @@ test('group 消息内容、目录 read 与邀请码单次使用', async () => {
       assert.ok(written.ok);
       const read = await fixture.store.read(inviteOpen.value, ReadOptions.all);
       assert.ok(read.ok);
-      if (read.ok) {
-        const data = Bytes2JSON<{ code: string }>(read.value);
-        assert.ok(data);
-        if (data) inviteCode = data.code;
-      }
+      if (read.ok) inviteCode = Bytes.to(read.value);
       await fixture.store.close(inviteOpen.value);
     }
     assert.notEqual(inviteCode, '');
@@ -310,7 +298,7 @@ test('group 消息内容、目录 read 与邀请码单次使用', async () => {
 
     const afterRejoin = await fixture.store.open(
       fixture.actors.member,
-      path(`/${group.gid}/messages/${group.mid}`),
+      path(`/${group.gid}/messages/${group.mid}/body`),
       StoreOptions.read,
     );
     assert.ok(afterRejoin.ok);
@@ -329,7 +317,7 @@ test('group 消息内容、目录 read 与邀请码单次使用', async () => {
       assert.ok(row);
       if (row !== undefined) {
         assert.equal(String(row['sender']), 'u-member');
-        assert.equal(String(row['body']), 'hello');
+        assert.equal(Bytes.to(row['body'] as Uint8Array), 'hello');
       }
     } finally {
       db.close();
@@ -344,43 +332,36 @@ test('visitor 可被授予 invites.manage 并自行兑换加入', async () => {
   try {
     const group = fixture.groups.private;
 
-    const settings = await fixture.store.open(
+    const ownerRank = await fixture.store.open(
       fixture.actors.owner,
-      path(`/${group.gid}/settings`),
+      path(`/${group.gid}/settings/roles/owner/rank`),
       StoreOptions.write,
     );
-    assert.ok(settings.ok);
-    if (settings.ok) {
+    assert.ok(ownerRank.ok);
+    if (ownerRank.ok) {
       const locked = await fixture.store.write(
-        settings.value,
-        JSON2Bytes({
-          roles: {
-            owner: { rank: 1000, permissions: ['group.read'] },
-          },
-        }),
+        ownerRank.value,
+        Bytes.from('999'),
         WriteOptions.overwrite,
       );
       assert.equal(locked.ok, false);
+      await fixture.store.close(ownerRank.value);
+    }
 
+    const permission = await fixture.store.open(
+      fixture.actors.owner,
+      path(`/${group.gid}/settings/roles/visitor/permissions/invites.manage`),
+      StoreOptions.write,
+    );
+    assert.ok(permission.ok);
+    if (permission.ok) {
       const written = await fixture.store.write(
-        settings.value,
-        JSON2Bytes({
-          roles: {
-            visitor: {
-              rank: 0,
-              permissions: [
-                'group.read',
-                'members.read',
-                'applications.apply',
-                'invites.manage',
-              ],
-            },
-          },
-        }),
+        permission.value,
+        Bytes.empty,
         WriteOptions.overwrite,
       );
       assert.ok(written.ok);
-      await fixture.store.close(settings.value);
+      await fixture.store.close(permission.value);
     }
 
     const invites = await fixture.store.open(
@@ -393,17 +374,13 @@ test('visitor 可被授予 invites.manage 并自行兑换加入', async () => {
     if (invites.ok) {
       const written = await fixture.store.write(
         invites.value,
-        JSON2Bytes({}),
+        Bytes.empty,
         WriteOptions.overwrite,
       );
       assert.ok(written.ok);
       const read = await fixture.store.read(invites.value, ReadOptions.all);
       assert.ok(read.ok);
-      if (read.ok) {
-        const data = Bytes2JSON<{ code: string }>(read.value);
-        assert.ok(data);
-        if (data) code = data.code;
-      }
+      if (read.ok) code = Bytes.to(read.value);
       await fixture.store.close(invites.value);
     }
     assert.notEqual(code, '');

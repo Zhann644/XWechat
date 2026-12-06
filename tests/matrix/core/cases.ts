@@ -141,7 +141,7 @@ function accountPayload(node: MatrixNode): string {
   switch (node.id) {
     case 'register':
     case 'login':
-      return JSON.stringify({ password: 'secret' });
+      return 'secret';
     case 'password':
       return 'secret';
     case 'uxid':

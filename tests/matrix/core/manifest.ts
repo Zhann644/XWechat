@@ -31,7 +31,7 @@ export function accountNodes(fixture: AccountFixture): MatrixNode[] {
     { id: 'token', path: '/token', kind: 'file' },
     { id: 'register', path: '/register', kind: 'file' },
     { id: 'login', path: '/login', kind: 'file' },
-    { id: 'continue', path: '/continue', kind: 'file' },
+    { id: 'continue', path: '/continue', kind: 'dir' },
     { id: 'logout', path: '/logout', kind: 'file' },
     { id: 'verify', path: '/verify', kind: 'file' },
     { id: 'uidof', path: `/uidof/${fixture.aliceUxid}`, kind: 'file' },
@@ -74,7 +74,7 @@ export function groupNodes(fixture: GroupFixture): MatrixNode[] {
       {
         id: `${visibility}/settings`,
         path: `/${gid}/settings`,
-        kind: 'file',
+        kind: 'dir',
       },
       { id: `${visibility}/members`, path: `/${gid}/members`, kind: 'dir' },
       {
@@ -90,7 +90,7 @@ export function groupNodes(fixture: GroupFixture): MatrixNode[] {
       {
         id: `${visibility}/message`,
         path: `/${gid}/messages/${group.mid}`,
-        kind: 'file',
+        kind: 'dir',
       },
       {
         id: `${visibility}/invites`,
@@ -100,7 +100,7 @@ export function groupNodes(fixture: GroupFixture): MatrixNode[] {
       {
         id: `${visibility}/invite`,
         path: `/${gid}/invites/${group.invite}`,
-        kind: 'file',
+        kind: 'dir',
       },
       {
         id: `${visibility}/applications`,

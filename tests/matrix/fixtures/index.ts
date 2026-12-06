@@ -4,14 +4,11 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   Bytes,
-  Bytes2JSON,
   Credential,
-  JSON2Bytes,
   Kernel,
   Path,
   ReadOptions,
   Registry,
-  Store,
   StoreOptions,
   StorePath,
   WriteOptions,
@@ -62,14 +59,6 @@ export function storePath(value: string): StorePath {
   return StorePath.of(at(value));
 }
 
-async function readJson<T>(store: Store, fd: string): Promise<T> {
-  const read = await store.read(fd, ReadOptions.all);
-  if (!read.ok) assert.fail(`read failed: ${read.error}`);
-  const value = Bytes2JSON<T>(read.value);
-  if (value === undefined) assert.fail('invalid json');
-  return value;
-}
-
 async function guestToken(store: AccountStore): Promise<string> {
   const opened = await store.open(
     Credential.create(''),
@@ -77,9 +66,46 @@ async function guestToken(store: AccountStore): Promise<string> {
     StoreOptions.read,
   );
   if (!opened.ok) assert.fail(`token open failed: ${opened.error}`);
-  const data = await readJson<{ token: string }>(store, opened.value);
+  const read = await store.read(opened.value, ReadOptions.all);
   await store.close(opened.value);
-  return data.token;
+  if (!read.ok) assert.fail(`token read failed: ${read.error}`);
+  return Bytes.to(read.value);
+}
+
+async function continueSession(
+  store: AccountStore,
+  credential: Credential,
+): Promise<{ uid: string; token: string }> {
+  const parent = await store.open(
+    credential,
+    storePath('/continue'),
+    StoreOptions.readWrite,
+  );
+  if (!parent.ok) assert.fail(`continue open failed: ${parent.error}`);
+  const written = await store.write(parent.value, Bytes.empty, WriteOptions.overwrite);
+  await store.close(parent.value);
+  if (!written.ok) assert.fail(`continue failed: ${written.error}`);
+
+  const uid = await readTextPath(store, credential, '/continue/uid');
+  const token = await readTextPath(store, credential, '/continue/token');
+  return { uid, token };
+}
+
+async function readTextPath(
+  store: AccountStore,
+  credential: Credential,
+  target: string,
+): Promise<string> {
+  const opened = await store.open(
+    credential,
+    storePath(target),
+    StoreOptions.read,
+  );
+  if (!opened.ok) assert.fail(`open ${target} failed: ${opened.error}`);
+  const read = await store.read(opened.value, ReadOptions.all);
+  await store.close(opened.value);
+  if (!read.ok) assert.fail(`read ${target} failed: ${read.error}`);
+  return Bytes.to(read.value);
 }
 
 async function register(
@@ -88,32 +114,38 @@ async function register(
   uxid = '',
 ): Promise<{ uid: string; token: string }> {
   const token = await guestToken(store);
+  const guest = Credential.create('', token);
   const opened = await store.open(
-    Credential.create('', token),
+    guest,
     storePath('/register'),
     StoreOptions.write,
   );
   if (!opened.ok) assert.fail(`register open failed: ${opened.error}`);
   const written = await store.write(
     opened.value,
-    JSON2Bytes(uxid === '' ? { password } : { password, uxid }),
+    Bytes.from(password),
     WriteOptions.overwrite,
   );
   await store.close(opened.value);
   if (!written.ok) assert.fail(`register failed: ${written.error}`);
 
-  const continued = await store.open(
-    Credential.create('', token),
-    storePath('/continue'),
-    StoreOptions.read,
-  );
-  if (!continued.ok) assert.fail(`continue open failed: ${continued.error}`);
-  const data = await readJson<{ uid: string; token: string }>(
-    store,
-    continued.value,
-  );
-  await store.close(continued.value);
-  return { uid: data.uid, token };
+  const session = await continueSession(store, guest);
+  if (uxid !== '') {
+    const fd = await store.open(
+      session,
+      storePath(`/${session.uid}/uxid`),
+      StoreOptions.write,
+    );
+    if (!fd.ok) assert.fail(`uxid open failed: ${fd.error}`);
+    const set = await store.write(
+      fd.value,
+      Bytes.from(uxid),
+      WriteOptions.overwrite,
+    );
+    await store.close(fd.value);
+    if (!set.ok) assert.fail(`uxid write failed: ${set.error}`);
+  }
+  return session;
 }
 
 export async function createAccountFixture(): Promise<AccountFixture> {
@@ -156,27 +188,10 @@ async function createGroup(
     StoreOptions.read,
   );
   if (!opened.ok) assert.fail(`create open failed: ${opened.error}`);
-  const data = await readJson<{ gid: string }>(store, opened.value);
+  const read = await store.read(opened.value, ReadOptions.all);
   await store.close(opened.value);
-  return data.gid;
-}
-
-async function writeJson(
-  store: GroupStore,
-  credential: Credential,
-  target: string,
-  payload: unknown,
-  options: StoreOptions = StoreOptions.write,
-): Promise<void> {
-  const opened = await store.open(credential, storePath(target), options);
-  if (!opened.ok) assert.fail(`open ${target} failed: ${opened.error}`);
-  const written = await store.write(
-    opened.value,
-    JSON2Bytes(payload),
-    WriteOptions.overwrite,
-  );
-  await store.close(opened.value);
-  if (!written.ok) assert.fail(`write ${target} failed: ${written.error}`);
+  if (!read.ok) assert.fail(`create read failed: ${read.error}`);
+  return Bytes.to(read.value);
 }
 
 async function writeText(
@@ -200,6 +215,26 @@ async function writeText(
   if (!written.ok) assert.fail(`write ${target} failed: ${written.error}`);
 }
 
+async function writeEmpty(
+  store: GroupStore,
+  credential: Credential,
+  target: string,
+): Promise<void> {
+  const opened = await store.open(
+    credential,
+    storePath(target),
+    StoreOptions.write,
+  );
+  if (!opened.ok) assert.fail(`open ${target} failed: ${opened.error}`);
+  const written = await store.write(
+    opened.value,
+    Bytes.empty,
+    WriteOptions.overwrite,
+  );
+  await store.close(opened.value);
+  if (!written.ok) assert.fail(`write ${target} failed: ${written.error}`);
+}
+
 async function sendMessage(
   store: GroupStore,
   credential: Credential,
@@ -213,16 +248,17 @@ async function sendMessage(
   if (!opened.ok) assert.fail(`messages open failed: ${opened.error}`);
   const written = await store.write(
     opened.value,
-    JSON2Bytes({ body: 'hello' }),
+    Bytes.from('hello'),
     WriteOptions.overwrite,
   );
   if (!written.ok) {
     await store.close(opened.value);
     assert.fail(`message write failed: ${written.error}`);
   }
-  const data = await readJson<{ mid: string }>(store, opened.value);
+  const read = await store.read(opened.value, ReadOptions.all);
   await store.close(opened.value);
-  return data.mid;
+  if (!read.ok) assert.fail(`message read failed: ${read.error}`);
+  return Bytes.to(read.value);
 }
 
 async function createInvite(
@@ -238,16 +274,17 @@ async function createInvite(
   if (!opened.ok) assert.fail(`invites open failed: ${opened.error}`);
   const written = await store.write(
     opened.value,
-    JSON2Bytes({}),
+    Bytes.empty,
     WriteOptions.overwrite,
   );
   if (!written.ok) {
     await store.close(opened.value);
     assert.fail(`invite write failed: ${written.error}`);
   }
-  const data = await readJson<{ code: string }>(store, opened.value);
+  const read = await store.read(opened.value, ReadOptions.all);
   await store.close(opened.value);
-  return data.code;
+  if (!read.ok) assert.fail(`invite read failed: ${read.error}`);
+  return Bytes.to(read.value);
 }
 
 async function redeemInvite(
@@ -286,7 +323,7 @@ async function setMemberRole(
   if (!opened.ok) assert.fail(`member open failed: ${opened.error}`);
   const written = await store.write(
     opened.value,
-    JSON2Bytes({ role }),
+    Bytes.from(role),
     WriteOptions.overwrite,
   );
   await store.close(opened.value);
@@ -342,23 +379,27 @@ export async function createGroupFixture(): Promise<GroupFixture> {
     await inviteMember(store, gid, actors.owner, actors.admin, 'admin');
     await inviteMember(store, gid, actors.owner, actors.member, 'member');
 
-    await writeJson(store, actors.owner, `/${gid}/settings`, {
+    await writeText(
+      store,
+      actors.owner,
+      `/${gid}/settings/visibility`,
       visibility,
-      roles: {
-        visitor: {
-          rank: 0,
-          permissions: ['group.read', 'members.read', 'applications.apply'],
-        },
-      },
-    });
+    );
+    for (const permission of ['group.read', 'members.read', 'applications.apply']) {
+      await writeEmpty(
+        store,
+        actors.owner,
+        `/${gid}/settings/roles/visitor/permissions/${permission}`,
+      );
+    }
 
     const mid = await sendMessage(store, actors.member, gid);
     const invite = await createInvite(store, actors.owner, gid);
-    await writeJson(
+    await writeText(
       store,
       actors.outsider,
       `/${gid}/applications/u-outsider`,
-      {},
+      'pending',
     );
     groups[visibility] = { gid, gxid, mid, invite };
   }
