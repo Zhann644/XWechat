@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "outDir": "dist/client",
+    "rootDir": "client",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": [],
+    "sourceMap": false,
+    "declaration": false,
+    "removeComments": false
+  },
+  "include": ["client/**/*.ts"]
+}

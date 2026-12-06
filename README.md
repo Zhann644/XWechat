@@ -3,8 +3,9 @@
 文件式存储内核 + 客户端 gateway。
 
 > 现状：内核、`AccountStore`（新的 `state` JSON 模型）、`GroupStore`（群 / 成员 / 消息）、
-> gateway 的转发 / 游客 token 捕获 / continue 捕获 / 游客断连 logout，以及一个可注册、登录、
-> 读写账号字段的 CLI 客户端已就绪。
+> gateway 的转发 / 游客 token 捕获 / continue 捕获 / 游客断连 logout，一个可注册、登录、
+> 读写账号字段的 CLI 客户端，以及带本地桥接层的 Web 客户端（账号 / 群 / 角色 / 成员 /
+> 消息 / 邀请 / 申请）已就绪。
 
 ## 目录
 
@@ -16,6 +17,7 @@
 | `src/gateway/`         | 客户端网关：转发 `call`，捕获游客 token 与 continue                                                    |
 | `src/client/`          | 交互式 CLI 客户端，通过 gateway 操作账号                                                               |
 | `src/stores/`          | `FsStore`（前缀路由）、`AccountStore`（账号 / 游客 token / session）、`GroupStore`（群 / 成员 / 消息） |
+| `web/`                 | Web 客户端：本地桥接层（HTTP + WebSocket）、浏览器 UI、web 测试                                        |
 | `docs/`                | 数据模型说明与伪代码                                                                                   |
 | `tests/`               | `node:test` 单测与端到端测试                                                                           |
 
@@ -29,6 +31,7 @@
 - [docs/group-permissions.pseudo.md](docs/group-permissions.pseudo.md)
 - [docs/test-plan.md](docs/test-plan.md)
 - [docs/pseudocode.md](docs/pseudocode.md)
+- [web/README.md](web/README.md)
 
 ## 快速开始
 
@@ -145,6 +148,28 @@ accounts: 01...
 
 群命令的 `<gid>` 参数可以直接输入 gid，也可以输入 gxid；CLI 会先查
 `/group/gidof/<gxid>`，查不到再当作 gid。服务端除 gidof 外只认 gid。
+
+## Web 客户端
+
+`web/` 是浏览器客户端和本地桥接层。浏览器不直接连 gateway 的 TCP/NDJSON：
+
+```text
+浏览器 ──HTTP 静态资源 / WebSocket JSON──▶ web bridge ──TCP NDJSON──▶ gateway
+```
+
+桥接层默认监听 `127.0.0.1:3082`，每条 WebSocket 对应一条 gateway TCP 连接，
+所以游客 token 捕获、continue、断连 logout 的语义与 CLI 一致。桥接层只校验帧
+形状并转发，token 不写日志；浏览器 token 存在 `sessionStorage`，游客 token 只在
+内存。客户端和桥接层都不 import Store 实现，只走 gateway 协议。
+
+```sh
+npm run build          # 构建 dist/web.js 和 web/dist/client
+npm run start:web      # http://127.0.0.1:3082
+# 或开发：npm run dev:web
+```
+
+使用前需要先启动 kernel（挂好 store）和 `npm run start:gateway`。详细协议、
+安全决策、功能覆盖和测试见 [web/README.md](web/README.md)。
 
 ## 数据模型
 
@@ -296,7 +321,7 @@ L1 矩阵覆盖 AccountStore / GroupStore 的每个 path × 全部 10 个 action
 open / read / write / readdir / getattr / unlink / rmdir / rename / mkdir / close
 ```
 
-当前矩阵：Account 900 个 cell，Group 1920 个 cell，全部由 `cases.ts` 在运行时生成；
+当前矩阵：Account 1020 个 cell，Group 3600 个 cell，全部由 `cases.ts` 在运行时生成；
 probe 报告只写 `tests/matrix/.generated/`，不进 git。
 
 `tests/matrix/tests/matrix.test.ts` 校验权限不变量，`completeness.test.ts` 检查每个 path
@@ -304,27 +329,33 @@ probe 报告只写 `tests/matrix/.generated/`，不进 git。
 
 ## 环境变量
 
-| 变量                   | 作用                                                     |
-| ---------------------- | -------------------------------------------------------- |
-| `XWECHAT_SOCKET`       | kernel unix socket 路径，默认 `/tmp/xwechat-kernel.sock` |
-| `XWECHAT_DATA_DIR`     | 数据根目录，默认 `./data`                                |
-| `XWECHAT_DB`           | AccountStore 的 SQLite 路径，默认 `<data>/accounts.db`   |
-| `XWECHAT_GROUPS_DIR`   | GroupStore 的根目录，默认 `<data>/groups`                |
-| `XWECHAT_TOKEN_FILE`   | CLI 的 token 文件路径，等价于 `--token-file`             |
-| `XWECHAT_GATEWAY_HOST` | gateway 监听地址，默认 `127.0.0.1`                       |
-| `XWECHAT_GATEWAY_PORT` | gateway 监听端口，默认 `3081`；`0` 表示系统分配          |
+| 变量                     | 作用                                                     |
+| ------------------------ | -------------------------------------------------------- |
+| `XWECHAT_SOCKET`         | kernel unix socket 路径，默认 `/tmp/xwechat-kernel.sock` |
+| `XWECHAT_DATA_DIR`       | 数据根目录，默认 `./data`                                |
+| `XWECHAT_DB`             | AccountStore 的 SQLite 路径，默认 `<data>/accounts.db`   |
+| `XWECHAT_GROUPS_DIR`     | GroupStore 的根目录，默认 `<data>/groups`                |
+| `XWECHAT_TOKEN_FILE`     | CLI 的 token 文件路径，等价于 `--token-file`             |
+| `XWECHAT_GATEWAY_HOST`   | gateway 监听地址，默认 `127.0.0.1`                       |
+| `XWECHAT_GATEWAY_PORT`   | gateway 监听端口，默认 `3081`；`0` 表示系统分配          |
+| `XWECHAT_WEB_HOST`       | Web 桥接层监听地址，默认 `127.0.0.1`                     |
+| `XWECHAT_WEB_PORT`       | Web 桥接层端口，默认 `3082`；`0` 表示系统分配            |
+| `XWECHAT_WEB_PUBLIC_DIR` | Web 静态 HTML/CSS 目录；默认 `<repo>/web/public`         |
+| `XWECHAT_WEB_CLIENT_DIR` | Web 浏览器 JS 目录；默认 `<repo>/web/dist/client`        |
 
 ## 脚本
 
-| 脚本                                                               | 作用                                                                           |
-| ------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
-| `build`                                                            | 构建 `dist/kernel.js`、`dist/gateway.js`、`dist/client.js` 与 `dist/stores.js` |
-| `build:kernel` / `build:gateway` / `build:client` / `build:stores` | 单入口构建                                                                     |
-| `typecheck`                                                        | `tsc --noEmit`（含 `tests/`）                                                  |
-| `lint`                                                             | `eslint src tests`                                                             |
-| `test` / `test:matrix` / `test:probe`                              | 见上                                                                           |
-| `format`                                                           | prettier                                                                       |
-| `start:kernel` / `start:gateway` / `start:client`                  | 运行对应入口                                                                   |
+| 脚本                                                               | 作用                                                                   |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| `build`                                                            | 构建 kernel/gateway/client/web 入口与 `dist/stores.js`，再编译浏览器端 |
+| `build:kernel` / `build:gateway` / `build:client` / `build:stores` | 单入口构建                                                             |
+| `build:web`                                                        | 构建 `dist/web.js` 和 `web/dist/client`                                |
+| `typecheck`                                                        | 根 `tsc --noEmit` + `web/tsconfig.json`                                |
+| `lint`                                                             | `eslint src tests web`                                                 |
+| `test` / `test:matrix` / `test:web` / `test:probe`                 | 全量测试 / 矩阵测试 / web 桥接与客户端 flow 测试 / probe               |
+| `format`                                                           | prettier                                                               |
+| `start:kernel` / `start:gateway` / `start:client` / `start:web`    | 运行对应入口（web 默认 <http://127.0.0.1:3082>）                       |
+| `dev:web`                                                          | 构建浏览器端后用 tsx 运行桥接层                                        |
 
 ## 当前限制
 
@@ -333,4 +364,5 @@ probe 报告只写 `tests/matrix/.generated/`，不进 git。
 - token 用 ULID；如果要求更强不可猜性，可以换 32 字节随机；
 - 游客 token 10 分钟过期；游客断连依赖 gateway 主动 logout，gateway 崩溃时只能等过期；
 - SQLite 是同步 API、单进程；多进程部署需要换共享数据库；
-- 还没有聊天业务（消息、会话、好友、群组）与前端。
+- Web 桥接层到 gateway 还是明文 TCP，默认只监听回环地址；没有实时推送（消息/申请需刷新）；
+- Web 客户端没有登录限流，消息页是 N+1 读取；生产化前需要收敛这些边界。

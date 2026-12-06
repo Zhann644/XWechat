@@ -6,6 +6,7 @@ const hostEntry = {
   kernel: 'src/kernel/main.ts',
   gateway: 'src/gateway/index.ts',
   client: 'src/client/main.ts',
+  web: 'web/server/main.ts',
 };
 const storesEntry = { stores: 'src/stores/index.ts' };
 
@@ -45,6 +46,7 @@ export default defineConfig(() => {
     case 'kernel':
     case 'gateway':
     case 'client':
+    case 'web':
       // 输出名跟入口走，产物保持 dist/<入口>.js。
       return build({ [entryName]: hostEntry[entryName] }, false, []);
     case 'stores':
