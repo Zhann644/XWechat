@@ -8,10 +8,9 @@
 | ------------- | ------------------------------------------------ | -------------------------------- |
 | L1 Store 矩阵 | AccountStore / GroupStore 的权限、错误码、副作用 | 快，直接在内存/临时目录跑        |
 | L2 Kernel     | 路由、vm、挂载、fd、commit                       | 覆盖真实 socket，不重复所有 cell |
-| L3 Gateway    | Credential 注入、continue 捕获、游客断连         | 覆盖传输/身份层                  |
-| L4 CLI        | 命令解析、token 文件、输出                       | 每个命令至少允许 + 拒绝各一条    |
+| L3 Gateway    | Credential 注入、continue 捕获、游客断连         | 覆盖 WebSocket/身份层            |
 
-L1 负责“业务规则全量”，L2-L4 负责“集成链路代表样例”。不要让 e2e 重复 L1 的每个 cell。
+L1 负责“业务规则全量”，L2-L3 负责“集成链路代表样例”。不要让 e2e 重复 L1 的每个 cell。
 
 ## 2. Action 清单
 
@@ -305,60 +304,8 @@ Manifest 可以手写，也可以从节点表生成；手写更可控。
 - `/account/verify` 校验、uid=0 客户端禁用；
 - group 请求的 Credential；
 - malformed frame / 无效 credential；
-- 游客断连自动 logout。
-
-### L4 CLI
-
-CLI 改成 **one-shot subcommand**，不再自己发明 `gcreate` / `gsend` 这种平铺命令。
-
-```text
-xwechat [--json] [--token-file <path>|--no-token] <command> <subcommand> ...
-
-account register <password> [uxid]
-account login <uid|uxid> <password>
-account whoami
-account get <uxid|nickname|email>
-account set <uxid|nickname|email> <value>
-account passwd <new-password>
-account list
-account logout
-account delete
-
-group create
-group list
-group discover
-group info <gid>
-group get <gid> <name|gxid|owner|settings>
-group name <gid> <value>
-group gxid <gid> <value>
-group settings <gid> <json>
-group member list <gid>
-group member get <gid> <uid>
-group member role <gid> <uid> <role>
-group member remove <gid> <uid>
-group owner transfer <gid> <uid>
-group message send <gid> <body>
-group message list <gid> [offset] [limit]
-group message get <gid> <mid>
-group invite create <gid>
-group invite list <gid>
-group invite get <gid> <code>
-group invite revoke <gid> <code>
-group application list <gid>
-group application get <gid> <uid>
-group application approve <gid> <uid>
-group application reject <gid> <uid>
-group join <gid> <code>
-group apply <gid>
-group leave <gid>
-group delete <gid>
-```
-
-- `--json`：stdout 只输出 `{"ok":true,"value":...}` 或 `{"ok":false,"error":"..."}`，退出码 0/1；
-- 默认人类可读输出；
-- `--token-file` / `--no-token` 是全局参数；
-- L4 对每个 subcommand 至少测：成功、未登录/无权限、参数错误；
-- 测试不再用 `output.includes(...)`，直接解析 JSON。
+- 游客断连自动 logout；
+- WebSocket `/ws` upgrade、Origin 拒绝。
 
 ## 9. 信任边界
 
@@ -383,7 +330,7 @@ kernel 从不直接对外，gateway 是唯一外部入口。因此身份校验�
 - 群创建失败不留下 index/消息库；
 - 消息库第一次发消息才创建；
 - 解散群删除 index 行，消息文件 best-effort；
-- 账号删除清理群 members/applications，保留群和消息；
+- 账号删除：普通成员清理 members/applications；群主随机转给 admin，无 admin 解散群；
 - logout 只吊销当前 token；
 - 改密码不踢 token；
 - uxid/gxid 唯一、长度、保留字；
@@ -401,13 +348,11 @@ kernel 从不直接对外，gateway 是唯一外部入口。因此身份校验�
 5. completeness gate；
 6. probe 报告到 `tests/matrix/.generated/`（gitignore）；
 7. L2/L3 代表用例；
-8. CLI 改成 subcommand + `--json`，再做命令矩阵；
-9. 特殊不变量。
+8. 特殊不变量。
 
 ## 12. 已确定的决策
 
-1. CLI 加 `--json`，并改成 subcommand 形式；
-2. probe 报告放在 `tests/matrix/.generated/`，不进 git；
-3. 矩阵覆盖每个 path，每个 path 都要有全部 10 个 action；
-4. 身份校验只在 gateway + AccountStore 做；GroupStore 信任内部 `Credential.uid`，不重复校验；
-5. L1 全矩阵运行时间控制在 30 秒内。
+1. probe 报告放在 `tests/matrix/.generated/`，不进 git；
+2. 矩阵覆盖每个 path，每个 path 都要有全部 10 个 action；
+3. 身份校验只在 gateway + AccountStore 做；GroupStore 信任内部 `Credential.uid`，不重复校验；
+4. L1 全矩阵运行时间控制在 30 秒内。

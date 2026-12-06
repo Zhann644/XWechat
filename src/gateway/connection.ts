@@ -1,4 +1,3 @@
-import type { Socket } from 'node:net';
 import type {
   Credential,
   KernelClient,
@@ -15,7 +14,6 @@ import {
   StorePath,
   WriteOptions,
   fromWire,
-  toWire,
 } from '@kernel';
 import { tokenOf } from './auth';
 import type { ClientCallRequest, ClientFrame, ServerFrame } from './protocol';
@@ -41,12 +39,16 @@ const AUTH_PATHS = [
   '/account/continue',
 ];
 
+export type GatewayIo = {
+  readonly lines: AsyncIterable<string>;
+  send(frame: ServerFrame): void;
+  close(): void;
+};
+
 export async function serveConnection(
-  socket: Socket,
+  io: GatewayIo,
   client: KernelClient,
 ): Promise<void> {
-  socket.setEncoding('utf8');
-
   let identity: Credential | undefined;
   let guest: Credential | undefined;
   let promoted = false;
@@ -59,12 +61,12 @@ export async function serveConnection(
   const logoutFds = new Set<StoreFd>();
 
   try {
-    for await (const line of readLines(socket)) {
+    for await (const line of io.lines) {
       if (line.trim() === '') continue;
 
       const frame = parseClientFrame(line);
       if (frame === undefined) {
-        send(socket, { kind: 'error', error: 'invalid frame' });
+        io.send({ kind: 'error', error: 'invalid frame' });
         break;
       }
 
@@ -72,13 +74,13 @@ export async function serveConnection(
 
       // uid=0 是 gateway 内部身份，客户端不能以任何形式使用。
       if (credential.uid === GATEWAY_UID) {
-        sendCallError(socket, frame.id, 'invalid argument');
+        sendCallError(io, frame.id, 'invalid argument');
         continue;
       }
 
       // /account/verify 和 /account/0 只给 gateway 内部使用。
       if (isForbiddenRequest(frame.request)) {
-        sendCallError(socket, frame.id, 'invalid argument');
+        sendCallError(io, frame.id, 'invalid argument');
         continue;
       }
 
@@ -87,7 +89,7 @@ export async function serveConnection(
       if (needsVerification(frame.request)) {
         const verified = await verifyCredential(client, credential);
         if (!verified) {
-          sendCallError(socket, frame.id, 'permission denied');
+          sendCallError(io, frame.id, 'permission denied');
           continue;
         }
       }
@@ -140,7 +142,7 @@ export async function serveConnection(
         logoutFds.delete(fd);
       }
 
-      send(socket, { kind: 'return', id: frame.id, result });
+      io.send({ kind: 'return', id: frame.id, result });
     }
   } finally {
     if (guest !== undefined && !promoted)
@@ -150,12 +152,12 @@ export async function serveConnection(
         /* 断连清理失败就算了 */
       }
 
-    socket.end();
+    io.close();
   }
 }
 
-function sendCallError(socket: Socket, id: string, error: StoreError): void {
-  send(socket, {
+function sendCallError(io: GatewayIo, id: string, error: StoreError): void {
+  io.send({
     kind: 'return',
     id,
     result: { ok: true, value: { ok: false, error } },
@@ -325,51 +327,6 @@ async function revokeGuest(
   await client.invoke(close);
 }
 
-/** 把 socket 的字节流切成行；连接关闭时结束。 */
-async function* readLines(socket: Socket): AsyncGenerator<string> {
-  let buffer = '';
-  let wake: (() => void) | undefined;
-  let closed = false;
-
-  const notify = () => {
-    const resume = wake;
-    wake = undefined;
-    resume?.();
-  };
-  const onData = (chunk: string) => {
-    buffer += chunk;
-    notify();
-  };
-  const onClose = () => {
-    closed = true;
-    notify();
-  };
-
-  socket.on('data', onData);
-  socket.on('close', onClose);
-  socket.on('error', onClose);
-
-  try {
-    while (true) {
-      const index = buffer.indexOf('\n');
-      if (index !== -1) {
-        const line = buffer.slice(0, index);
-        buffer = buffer.slice(index + 1);
-        yield line;
-        continue;
-      }
-      if (closed) return;
-      await new Promise<void>((resolve) => {
-        wake = resolve;
-      });
-    }
-  } finally {
-    socket.off('data', onData);
-    socket.off('close', onClose);
-    socket.off('error', onClose);
-  }
-}
-
 function parseClientFrame(line: string): ClientFrame | undefined {
   const value = parseJson(line);
   if (!value || typeof value !== 'object') return undefined;
@@ -403,9 +360,4 @@ function parseJson(line: string): unknown {
   } catch {
     return undefined;
   }
-}
-
-function send(socket: Socket, frame: ServerFrame): void {
-  if (socket.destroyed) return;
-  socket.write(`${JSON.stringify(toWire(frame))}\n`);
 }

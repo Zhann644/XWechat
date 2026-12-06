@@ -89,7 +89,7 @@ test('gateway：verify 拦截与群路径校验', { timeout: 60000 }, async (t) 
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  const socket = await FrameSocket.connectTcp(gateway.port);
+  const socket = await FrameSocket.connectWebSocket(gateway.port);
   sockets.push(socket);
 
   const tokenOpen = await call(socket, 'token-open', {

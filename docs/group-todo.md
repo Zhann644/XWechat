@@ -26,7 +26,6 @@
    - 撤回申请：`unlink /applications/<self>`，直接删除。✅
    - 拒绝申请：直接删除，不保留 rejected 状态。✅
    - 被拒或撤回后可以重新申请。✅
-   - CLI 还没有 `gwithdraw` 子命令。
 
 6. 消息元数据 ✅
    - 消息表存 sender + created_at。
@@ -36,13 +35,6 @@
 7. orphan 消息库 GC
    - 解散群 best-effort 删除失败时留下的消息库，需要扫描/清理任务。
    - 未做。
-
-8. CLI 工具链（部分）
-   - gxid 输入解析：已做。✅
-   - 群命令已适配新角色/邀请/申请模型。✅
-   - 基础 CLI 矩阵测试：已做。✅
-   - subcommand + `--json`：未做。
-   - `gwithdraw`：未做。
 
 ## 不打算做（当前设计）
 

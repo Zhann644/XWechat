@@ -1,6 +1,12 @@
-import net from 'node:net';
+import http from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { Socket } from 'node:net';
 import type { KernelClient } from '@kernel';
+import { toWire } from '@kernel';
+import type { GatewayIo } from './connection';
 import { serveConnection } from './connection';
+import type { ServerFrame } from './protocol';
+import { WebSocketConnection, rejectUpgrade } from './ws';
 
 export type GatewayOptions = {
   readonly client: KernelClient;
@@ -9,26 +15,34 @@ export type GatewayOptions = {
 };
 
 /**
- * 客户端监听器：accept 之后把 socket 交给 serveConnection，
- * 每条连接一个独立的 async 任务，互不共享身份。
+ * 客户端监听器：HTTP upgrade 成 WebSocket，再交给 serveConnection。
+ *
+ * 浏览器直接连 ws://host:port/ws；不再需要本地 TCP 桥接层。
  */
 export class GatewayServer {
-  private readonly server: net.Server;
+  private readonly server: http.Server;
   private readonly client: KernelClient;
-  private readonly sockets = new Set<net.Socket>();
+  private readonly connections = new Set<WebSocketConnection>();
 
-  private constructor(server: net.Server, client: KernelClient) {
+  private constructor(server: http.Server, client: KernelClient) {
     this.server = server;
     this.client = client;
   }
 
   static create(options: GatewayOptions): Promise<GatewayServer | string> {
     return new Promise((resolve) => {
-      const server = net.createServer();
+      const server = http.createServer(
+        (_request: IncomingMessage, response: ServerResponse) => {
+          response.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+          response.end('not found\n');
+        },
+      );
       const gateway = new GatewayServer(server, options.client);
       let ready = false;
 
-      server.on('connection', (socket) => gateway.accept(socket));
+      server.on('upgrade', (request, socket, head) => {
+        gateway.accept(request, socket as Socket, head);
+      });
       server.on('error', (error) => {
         if (!ready) {
           resolve(error.message);
@@ -43,7 +57,6 @@ export class GatewayServer {
     });
   }
 
-  /** 实际监听端口：传 0 时由系统分配。 */
   get port(): number {
     const address = this.server.address();
     if (!address || typeof address === 'string') return 0;
@@ -51,23 +64,113 @@ export class GatewayServer {
   }
 
   close(): void {
-    for (const socket of this.sockets) socket.destroy();
-    this.sockets.clear();
+    for (const connection of this.connections) connection.close();
+    this.connections.clear();
     this.server.close();
+    this.server.closeAllConnections();
   }
 
-  private accept(socket: net.Socket): void {
-    this.sockets.add(socket);
-    socket.on('close', () => this.sockets.delete(socket));
-    void this.handle(socket);
-  }
-
-  private async handle(socket: net.Socket): Promise<void> {
-    try {
-      await serveConnection(socket, this.client);
-    } catch {
-      // 单条连接出错不影响其他连接。
-      socket.destroy();
+  private accept(
+    request: IncomingMessage,
+    socket: Socket,
+    head: Buffer,
+  ): void {
+    const url = request.url ?? '';
+    const pathname = url.split('?', 1)[0] ?? '';
+    if (pathname !== '/ws') {
+      rejectUpgrade(socket, 404, 'Not Found');
+      return;
     }
+    if (!originAllowed(request)) {
+      rejectUpgrade(socket, 403, 'Forbidden');
+      return;
+    }
+
+    const lines = new LineQueue();
+    const accepted = WebSocketConnection.accept(request, socket, head, {
+      onMessage: (text) => lines.push(text),
+      onClose: () => lines.end(),
+    });
+    if (typeof accepted === 'string') {
+      rejectUpgrade(socket, 400, accepted);
+      return;
+    }
+    const connection = accepted;
+    this.connections.add(connection);
+
+    const io: GatewayIo = {
+      lines,
+      send: (frame: ServerFrame) => connection.sendJson(toWire(frame)),
+      close: () => connection.close(),
+    };
+
+    void serveConnection(io, this.client).finally(() => {
+      this.connections.delete(connection);
+    });
+  }
+}
+
+function originAllowed(request: IncomingMessage): boolean {
+  const origin = request.headers.origin;
+  if (origin === undefined) return true;
+  const host = request.headers.host;
+  if (host === undefined) return false;
+  try {
+    const parsed = new URL(origin);
+    if (isLoopback(parsed.hostname) && isLoopbackHostHeader(host)) return true;
+    return parsed.host === host;
+  } catch {
+    return false;
+  }
+}
+
+function isLoopback(host: string): boolean {
+  return host === '127.0.0.1' || host === 'localhost' || host === '::1';
+}
+
+function isLoopbackHostHeader(host: string): boolean {
+  try {
+    return isLoopback(new URL(`http://${host}`).hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** WebSocket 文本帧 → async iterator；连接关闭后结束。 */
+class LineQueue implements AsyncIterable<string> {
+  private readonly messages: string[] = [];
+  private closed = false;
+  private wake: (() => void) | undefined;
+
+  push(line: string): void {
+    if (this.closed) return;
+    this.messages.push(line);
+    this.notify();
+  }
+
+  end(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.notify();
+  }
+
+  [Symbol.asyncIterator](): AsyncIterator<string> {
+    return {
+      next: async (): Promise<IteratorResult<string>> => {
+        while (this.messages.length === 0 && !this.closed)
+          await new Promise<void>((resolve) => {
+            this.wake = resolve;
+          });
+        const value = this.messages.shift();
+        if (value !== undefined) return { done: false, value };
+        return { done: true, value: undefined };
+      },
+    };
+  }
+
+  private notify(): void {
+    const resume = this.wake;
+    this.wake = undefined;
+    resume?.();
   }
 }

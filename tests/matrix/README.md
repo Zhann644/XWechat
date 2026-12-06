@@ -13,8 +13,10 @@ tests/matrix/
     completeness.test.ts  每个 path 必须有 10 个 action
     matrix.test.ts        权限、目录、visibility 不变量
     invariants.test.ts    内容 / 邀请码 / uidof / gidof
-    gateway.test.ts       gateway verify / uid=0
-    cli.test.ts           CLI uxid / gxid 解析
+    account-protocol.test.ts token / continue 新协议
+    owner-delete.test.ts  群主删号继承/解散
+    store-router.test.ts  StoreRouter 匹配
+    gateway.test.ts       gateway verify / uid=0 / WebSocket
   probe.ts         生成 tests/matrix/.generated/ 报告（gitignore）
 ```
 
