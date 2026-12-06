@@ -267,19 +267,19 @@ formerOwnerRole = admin
 | `/group/<gid>/name`               | `group.read`               | `group.editName`                                                                  |
 | `/group/<gid>/gxid`               | `group.read`               | `group.editGxid`                                                                  |
 | `/group/<gid>/owner`              | `group.read`               | `owner.transfer`                                                                  |
-| `/group/<gid>/settings`           | `group.readSettings`       | `group.editSettings`；角色表另需 `roles.manage`                                   |
+| `/group/<gid>/settings`           | `group.readSettings`       | 子字段写；见 `settings` 字段                                              |
 | `/group/<gid>/members`            | `members.read`             | 否                                                                                |
 | `/group/<gid>/members/<uid>`      | `members.read`             | 只能改已有成员角色：`members.write`；unlink 用 `members.leave` / `members.manage` |
-| `/group/<gid>/messages`           | `messages.read`            | `messages.write`；服务端生成 mid                                                  |
-| `/group/<gid>/messages/<mid>`     | `messages.read`            | 否                                                                                |
-| `/group/<gid>/invites`            | `invites.manage`           | `invites.manage`；write 无返回值，read 同 fd 取 `{ code }`                        |
-| `/group/<gid>/invites/<code>`     | `invites.manage`           | 非成员兑换邀请；unlink 用 `invites.manage` 撤销                                   |
+| `/group/<gid>/messages`           | `messages.read`            | `messages.write`；服务端生成 mid，返回 mid 文本                                   |
+| `/group/<gid>/messages/<mid>`     | `messages.read`            | 目录：body / sender / createdAt                                                   |
+| `/group/<gid>/invites`            | `invites.manage`           | `invites.manage`；write 无返回值，read 同 fd 取 code 文本                         |
+| `/group/<gid>/invites/<code>`     | `invites.manage`           | 目录：createdBy / expiresAt；非成员兑换；unlink 撤销                              |
 | `/group/<gid>/applications`       | `applications.read`        | 否                                                                                |
 | `/group/<gid>/applications/<uid>` | 本人 / `applications.read` | 本人申请用 `applications.apply`；审批用 `applications.manage`                     |
 
 - **没有 `/apply`、`/join`、`/leave`**：
-  - 申请 = `write /applications/<self> {}`
-  - 兑换邀请 = `write /invites/<code> {}`
+  - 申请 = `write /applications/<self>` 写 `pending`
+  - 兑换邀请 = `write /invites/<code>` 空写入
   - 退出 = `unlink /members/<self>`
 - **members 不能直接创建**：
   - `write /members/<uid>` 如果目标不是已有成员，一律 `not found`；
@@ -294,19 +294,20 @@ formerOwnerRole = admin
   - owner 不能被移除，owner 自己也不能 unlink 自己；
 - `invites`：
   - `write /invites {}` 需要 `invites.manage`，write 无返回值；
-  - 服务端生成 code，随后对同一个 fd `read` 得到 `{ code }`；
+  - 服务端生成 code，随后对同一个 fd `read` 得到 code 文本；
   - 邀请不带 role；兑换时统一使用 `settings.memberRole`，加入后再用 `members.write` 改角色；
   - `write /invites/<code> {}` 是非成员兑换邀请，持有 code 即可，write 无返回值；
-  - 每个 invite 只能使用一次，兑换和删除同一事务；
+  - 每个 invite 只能使用一次，兑换和删除同一事务；创建后 24 小时过期；
 - `applications/<uid>`：
-  - 非成员本人写 `{}` 需要 `applications.apply`，变成 `pending`；
-  - `applications.manage` 写 `{ status: "approved" | "rejected" }`；
-  - `approved` 时按 `memberRole` 创建成员；
-  - 本人可以读自己的状态；
+  - 非成员本人写 `pending` 需要 `applications.apply`；
+  - `applications.manage` 写 `approved` / `rejected`；
+  - `approved` 时按 `memberRole` 创建成员，然后删除申请；
+  - `rejected` 直接删除申请；
+  - 本人可以读自己的状态，也可以 unlink 撤回；
 - 群 gid 不可改，`rename` 始终拒绝；
 - `mkdir` 不使用，创建走 `/group/create` 的 read；
-- `messages` 的 write payload：`{ body }`；write 无返回值，write 后对同一个 fd `read` 可拿 `{ mid }`；
-- `invites` 的 write payload 为空；write 无返回值，write 后对同一个 fd `read` 可拿 `{ code }`。
+- `messages` 的 write 接收正文 bytes；write 无返回值，write 后对同一个 fd `read` 可拿 mid 文本；
+- `invites` 的 write 为空；write 无返回值，write 后对同一个 fd `read` 可拿 code 文本。
 
 ### 5.3 为什么还有虚拟节点
 

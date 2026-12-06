@@ -1,15 +1,16 @@
 # Group 节点清单
 
-> 所有 Store 路径。`write` 一律返回 `StoreResult<void>`，没有业务返回值；需要服务端生成的 id/code 时，write 后对同一个 fd `read`。
+> 所有 Store 路径。`write` 一律返回 `StoreResult<void>`；需要服务端生成的 id/code 时，write 后对同一个 fd `read`。
+> 读模型返回纯文本/bytes，不返回 JSON。
 
 ## 1. 根节点
 
-| 路径                  | 类型 | 读                                                                            | 写 / 其他                     |
-| --------------------- | ---- | ----------------------------------------------------------------------------- | ----------------------------- |
-| `/group`              | dir  | open read；readdir 返回我加入的 gid                                           | write 拒绝；mkdir/rename 拒绝 |
-| `/group/create`       | file | open read 后 read：一次创建动作，返回 `{ gid }`；同 fd 重复 read 返回同一 gid | write 拒绝                    |
-| `/group/discover`     | dir  | open read；readdir 返回 visibility=public 的 gid                              | write 拒绝；rmdir/rename 拒绝 |
-| `/group/gidof/<gxid>` | file | open read；read 返回 gid                                                      | write 拒绝                    |
+| 路径                  | 类型 | 读                                             | 写 / 其他                     |
+| --------------------- | ---- | ---------------------------------------------- | ----------------------------- |
+| `/group`              | d    | open read；readdir 返回我加入的 gid            | write 拒绝；mkdir/rename 拒绝 |
+| `/group/create`       | f    | write 后 read 返回 gid 文本；同 fd 可重复读     | 创建群                        |
+| `/group/discover`     | d    | open read；readdir 返回 visibility=public 的 gid | write 拒绝；rmdir/rename 拒绝 |
+| `/group/gidof/<gxid>` | f    | open read；read 返回 gid 文本                  | write 拒绝                    |
 
 非成员读字段时使用 `settings.nonMemberRole` 的权限。visibility 只控制 discover，不控制 `/group/gidof`。
 
@@ -17,59 +18,82 @@
 
 | 路径                    | 类型 | 读                            | 写 / 其他                                       |
 | ----------------------- | ---- | ----------------------------- | ----------------------------------------------- |
-| `/group/<gid>`          | dir  | open read；readdir 返回子节点 | write 拒绝；rmdir 需要 `group.dissolve`         |
-| `/group/<gid>/name`     | file | `group.read`                  | `group.editName`                                |
-| `/group/<gid>/gxid`     | file | `group.read`                  | `group.editGxid`                                |
-| `/group/<gid>/owner`    | file | `group.read`                  | `owner.transfer`；目标必须是成员                |
-| `/group/<gid>/settings` | file | `group.readSettings`          | `group.editSettings`；角色表另需 `roles.manage` |
+| `/group/<gid>`          | d    | open read；readdir 返回子节点 | write 拒绝；rmdir 需要 `group.dissolve`         |
+| `/group/<gid>/name`     | f    | `group.read`                  | `group.editName`                                |
+| `/group/<gid>/gxid`     | f    | `group.read`                  | `group.editGxid`                                |
+| `/group/<gid>/owner`    | f    | `group.read`                  | `owner.transfer`；写 uid 文本                   |
+| `/group/<gid>/settings` | d    | `group.readSettings`          | 子节点写；见第 3 节                             |
 
-## 3. members
+## 3. settings
+
+| 路径                                                              | 类型 | 读              | 写 / 其他                     |
+| ----------------------------------------------------------------- | ---- | --------------- | ----------------------------- |
+| `/group/<gid>/settings/visibility`                                 | f    | 文本            | `group.editSettings`          |
+| `/group/<gid>/settings/memberRole`                                 | f    | role 名         | `roles.manage` / 分配权限     |
+| `/group/<gid>/settings/nonMemberRole`                              | f    | role 名         | owner                         |
+| `/group/<gid>/settings/formerOwnerRole`                            | f    | role 名         | owner                         |
+| `/group/<gid>/settings/roles`                                      | d    | readdir role 名 | 拒绝                          |
+| `/group/<gid>/settings/roles/<name>`                               | d    | readdir 字段    | 拒绝                          |
+| `/group/<gid>/settings/roles/<name>/rank`                          | f    | 数字文本        | `roles.manage`；写 rank 建角色 |
+| `/group/<gid>/settings/roles/<name>/permissions`                   | d    | readdir 权限名  | 拒绝                          |
+| `/group/<gid>/settings/roles/<name>/permissions/<permission>`      | f    | 空              | 写添加；unlink 删除           |
+
+- `owner` 行锁定：rank/permissions 写一律拒绝；
+- 没有角色删除；删除权限用 unlink。
+
+## 4. members
 
 | 路径                         | 类型 | 读                               | 写 / 其他                                                                                                        |
 | ---------------------------- | ---- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `/group/<gid>/members`       | dir  | `members.read`；readdir 返回 uid | write 拒绝                                                                                                       |
-| `/group/<gid>/members/<uid>` | file | `members.read`；read 返回 role   | 只改已有成员角色：`members.write`；**不能创建成员**；unlink 用 `members.leave`（本人）/ `members.manage`（别人） |
+| `/group/<gid>/members`       | d    | `members.read`；readdir 返回 uid | write 拒绝                                                                                                       |
+| `/group/<gid>/members/<uid>` | f    | `members.read`；read 返回 role   | 只改已有成员角色：`members.write`；**不能创建成员**；unlink 用 `members.leave`（本人）/ `members.manage`（别人） |
 
 - 目标不存在时 write = `not found`；members 不能直接新建；
 - 成员只能由邀请兑换或申请审批通过产生；
 - 目标为 owner 时 write/unlink 一律拒绝；
 - role 不能写成 `owner` 或 `nonMemberRole`。
 
-## 4. messages
+## 5. messages
 
-| 路径                          | 类型 | 读                                | 写 / 其他                                                                         |
-| ----------------------------- | ---- | --------------------------------- | --------------------------------------------------------------------------------- |
-| `/group/<gid>/messages`       | dir  | `messages.read`；readdir 返回 mid | `messages.write`：write 创建消息，**无返回值**；write 后同 fd read 返回 `{ mid }` |
-| `/group/<gid>/messages/<mid>` | file | `messages.read`；read 返回 body   | write 拒绝；unlink 不支持                                                         |
+| 路径                                        | 类型 | 读                                | 写 / 其他                                                                     |
+| ------------------------------------------- | ---- | --------------------------------- | ----------------------------------------------------------------------------- |
+| `/group/<gid>/messages`                     | d    | `messages.read`；readdir 返回 mid | `messages.write`：write 正文 bytes；write 后同 fd read 返回 mid 文本          |
+| `/group/<gid>/messages/<mid>`               | d    | readdir body/sender/createdAt     | write 拒绝                                                                    |
+| `/group/<gid>/messages/<mid>/body`          | f    | 正文 bytes                        | 拒绝                                                                          |
+| `/group/<gid>/messages/<mid>/sender`        | f    | sender uid 文本                   | 拒绝                                                                          |
+| `/group/<gid>/messages/<mid>/createdAt`     | f    | 毫秒时间戳文本                    | 拒绝                                                                          |
 
 - mid 由服务端生成 ULID；
 - sender 是 uid；
 - 成员退出不删除消息，重新加入同一 uid 可以读回。
 
-## 5. invites
+## 6. invites
 
-| 路径                          | 类型 | 读                                                | 写 / 其他                                                                          |
-| ----------------------------- | ---- | ------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `/group/<gid>/invites`        | dir  | `invites.manage`；readdir 返回 code               | `invites.manage`：write 创建邀请，**无返回值**；write 后同 fd read 返回 `{ code }` |
-| `/group/<gid>/invites/<code>` | file | `invites.manage`；read 返回 `{ code, createdBy }` | 非成员 write = 兑换邀请（无返回值）；unlink 需要 `invites.manage` 撤销             |
+| 路径                                         | 类型 | 读                                                | 写 / 其他                                                                          |
+| -------------------------------------------- | ---- | ------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `/group/<gid>/invites`                       | d    | `invites.manage`；readdir 返回未过期 code         | `invites.manage`：write 创建邀请；write 后同 fd read 返回 code 文本                |
+| `/group/<gid>/invites/<code>`                | d    | readdir createdBy/expiresAt                       | 非成员 write = 兑换邀请；unlink 撤销                                               |
+| `/group/<gid>/invites/<code>/createdBy`      | f    | uid 文本                                          | 拒绝                                                                               |
+| `/group/<gid>/invites/<code>/expiresAt`      | f    | 毫秒时间戳文本                                    | 拒绝                                                                               |
 
 - 邀请不带 role；兑换统一使用 `settings.memberRole`；
 - 每个 invite 只能使用一次，兑换和删除在同一事务；
+- 创建后 24 小时过期；过期后 read/readdir 不返回；
 - 非成员创建邀请需要其 `nonMemberRole` 有 `invites.manage`；
 - 邀请兑换只需要持有 code，不要求 `invites.manage`。
 
-## 6. applications
+## 7. applications
 
 | 路径                              | 类型 | 读                                           | 写 / 其他                                                                                            |
 | --------------------------------- | ---- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `/group/<gid>/applications`       | dir  | `applications.read`；readdir 返回 uid        | write 拒绝                                                                                           |
-| `/group/<gid>/applications/<uid>` | file | 本人读自己的；其他人需要 `applications.read` | 本人申请需要 `applications.apply`；`applications.manage` 审批 `{ status: "approved" \| "rejected" }` |
+| `/group/<gid>/applications`       | d    | `applications.read`；readdir 返回 uid        | write 拒绝                                                                                           |
+| `/group/<gid>/applications/<uid>` | f    | 本人读自己的；其他人需要 `applications.read` | 本人写 `pending`；`applications.manage` 写 `approved` / `rejected`；unlink 撤回                     |
 
-- 申请通过时按 `settings.memberRole` 创建成员；
-- 申请写不会直接创建成员；
+- 申请通过时按 `settings.memberRole` 创建成员，然后删除申请；
+- `rejected` 直接删除申请，不保留 rejected 状态；
 - 申请通过是 members 的第二条创建路径。
 
-## 7. 通用动作
+## 8. 通用动作
 
 | 动作      | 规则                                                      |
 | --------- | --------------------------------------------------------- |
@@ -78,12 +102,12 @@
 | `write`   | 一律返回 void；不返回 code/mid，需要时 write 后同 fd read |
 | `readdir` | 只对目录；文件 = `not a directory`                        |
 | `getattr` | 按权限返回 `{ type, size }`                               |
-| `unlink`  | 只支持 member / invite；其他拒绝                          |
+| `unlink`  | 只支持 member / invite / application；其他拒绝            |
 | `rmdir`   | 只支持 `/group/<gid>`；需要 `group.dissolve`              |
 | `rename`  | 始终拒绝                                                  |
 | `mkdir`   | 始终拒绝                                                  |
 
-## 8. 不存在的路径
+## 9. 不存在的路径
 
 以下路径**不存在**，不要实现：
 

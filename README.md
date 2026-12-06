@@ -23,6 +23,7 @@
 
 - [docs/account-model.md](docs/account-model.md)
 - [docs/account.pseudo.md](docs/account.pseudo.md)
+- [docs/node-spec.md](docs/node-spec.md)
 - [docs/group-model.md](docs/group-model.md)
 - [docs/group-nodes.md](docs/group-nodes.md)
 - [docs/group-permissions.pseudo.md](docs/group-permissions.pseudo.md)
@@ -100,7 +101,7 @@ node dist/client.js --token-file ~/.xwechat/token.json
 
 | 命令                                                                                | 作用                                     |
 | ----------------------------------------------------------------------------------- | ---------------------------------------- |
-| `register <password> [uxid]`                                                        | 注册，uid 由服务端生成，uxid 可选        |
+| `register <password>`                                                               | 注册，uid 由服务端生成，uxid 稍后设置     |
 | `login <uid\|uxid> <password>`                                                      | 登录                                     |
 | `whoami`                                                                            | 查看当前 uid（continue 续期）            |
 | `get <uxid\|nickname\|email>`                                                       | 读本人字段                               |
@@ -114,7 +115,7 @@ node dist/client.js --token-file ~/.xwechat/token.json
 | `ginfo <gid>`                                                                       | 群内节点                                 |
 | `gget <gid> <name\|gxid\|owner\|settings>`                                          | 读群字段                                 |
 | `gname <gid> <name>` / `ggxid <gid> <gxid>`                                         | 改群名 / gxid                            |
-| `gsettings <gid> <json>`                                                            | 改 visibility/角色表                     |
+| `gsettings <gid> <field> <value>`                                                   | 改 visibility/角色字段                   |
 | `gmembers <gid>` / `gmember <gid> <uid>`                                            | 成员列表 / 查角色                        |
 | `grole <gid> <uid> <role>` / `gremove <gid> <uid>`                                  | 改已有成员角色 / 移除                    |
 | `gowner <gid> <uid>`                                                                | 转让群主                                 |
@@ -198,11 +199,11 @@ type Credential = { readonly uid: string; readonly token: string };
 
 | 节点                    | 读写           | 输入                  | 行为                                            |
 | ----------------------- | -------------- | --------------------- | ----------------------------------------------- |
-| `/account/token`        | 只读           | —                     | 发 ULID 游客 token，返回 `{ token, expiresAt }` |
-| `/account/register`     | 只写（游客）   | `{ password, uxid? }` | 生成 uid、建号，游客 token 转正                 |
-| `/account/login`        | 只写（游客）   | `{ password }`        | 目标只接受 uid，来自 `cred.uid`，校验后转正     |
+| `/account/token`        | 只读           | —                     | 发 ULID 游客 token，返回 token 文本             |
+| `/account/register`     | 只写（游客）   | 密码文本              | 生成 uid、建号，游客 token 转正                 |
+| `/account/login`        | 只写（游客）   | 密码文本              | 目标只接受 uid，来自 `cred.uid`，校验后转正     |
 | `/account/uidof/<uxid>` | 只读           | —                     | 返回 uxid 对应的 uid，供客户端登录前解析        |
-| `/account/continue`     | 只读（已登录） | —                     | 返回 `{ uid, token }` 并续期                    |
+| `/account/continue`     | 只写（已登录） | —                     | 空写入续期；目录子节点 uid/token 只读           |
 | `/account/logout`       | 只写           | —                     | 删除 `cred.token` 对应的 session                |
 
 规则：
@@ -237,16 +238,16 @@ type Credential = { readonly uid: string; readonly token: string };
 
 ## 客户端流程
 
-1. `read /account/token`（无身份）→ `{ token, expiresAt }`
-2. 注册：`write /account/register` `{ password, uxid? }`
+1. `read /account/token`（无身份）→ token 文本
+2. 注册：`write /account/register` 密码文本
    - 用 `{ uid: '', token }`；
-   - 不传 uid，uid 由 store 生成；uxid 可选。
-3. 读一次 `continue`（`cred.uid` 可以为空）→ `{ uid, token }`
-4. 登录：`write /account/login` `{ password }`
+   - 不传 uid，uid 由 store 生成；uxid 稍后写入 profile。
+3. `write /account/continue` 续期，再读 `/account/continue/uid`、`/account/continue/token`
+4. 登录：`write /account/login` 密码文本
    - 如果用户输入的是 uxid，先 `read /account/uidof/<uxid>` 换成 uid；
    - Credential 用 `{ uid: 目标 uid, token: 游客 token }`；
-   - 目标从 `cred.uid` 取，write 只传 password。
-5. 之后 `read /account/continue` 续期；正常访问 `/account/<uid>/...`
+   - 目标从 `cred.uid` 取。
+5. 之后 `write /account/continue` 续期；正常访问 `/account/<uid>/...`
 
 ## gateway
 
@@ -260,7 +261,7 @@ gateway 只有一种帧：
 - gateway 不判断权限，只把 Credential 补进 `open` / `rename` / `unlink` / `getattr` /
   `mkdir` / `rmdir` 的第一个参数，其余原样转发；
 - 捕获 `/account/token` 的 read，记住游客 token；
-- 捕获 `/account/continue` 的 read，缓存 `{ uid, token }`；
+- 捕获 `/account/continue/uid` / `token` 的 read，缓存 `{ uid, token }`；
 - register / login 的 write 成功时标记 `promoted`；
 - 游客断连且没有转正时，自动调用 `/account/logout` 删除游客 token；
 - 已登录 session 不会在断连时自动删除；

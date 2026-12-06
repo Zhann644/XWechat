@@ -2,30 +2,45 @@
 
 1. 群主账号删除后群归属
    - 自动转给 admin / 自动解散 / 允许 admin 接管 / 禁止 owner 直接删号，四选一。
+   - 未处理；当前 AccountStore 删除账号时不再触碰 GroupStore，群主字段会悬空。
 
 2. `gxid` 解析 ✅
    - 已实现 `/group/gidof/<gxid>`；客户端把用户输入先查 gidof，再拼 gid；服务端除 gidof 外只认 gid。
    - 账号侧 `/account/uidof/<uxid>` 已实现；login 只接受 uid。✅
 
-3. 加成员/转让时校验目标 uid 存在
-   - 现在 GroupStore 接受任意 uid；需要决定由 gateway、GroupStore 还是账号服务校验。
+3. 加成员/转让时校验目标 uid 存在 ✅
+   - 直接加人已移除，members 不能新建；
+   - 转让目标必须是已有成员；
+   - 邀请/申请产生的成员都来自真实调用者；
+   - 不再存在往 members 写入任意 uid 的路径。
 
-4. 邀请码生命周期
-   - 过期时间、最大使用次数、创建时间、使用记录；目前只有单次使用和手动撤销。
+4. 邀请码生命周期 ✅
+   - 单次使用：已完成。✅
+   - 创建后 24 小时过期：已完成。✅
+   - 单次使用已经覆盖“最大使用次数”；因此不需要最大次数/使用记录。
 
-5. 申请人视角
-   - 申请人查询自己的 pending/approved/rejected、撤回申请、被拒后重新申请规则。
+5. 申请人视角（部分）
+   - 申请人读自己的 pending：已完成。✅
+   - 撤回申请：`unlink /applications/<self>`，直接删除。✅
+   - 拒绝申请：直接删除，不保留 rejected 状态。✅
+   - 被拒或撤回后可以重新申请。✅
+   - CLI 还没有 `gwithdraw` 子命令。
 
-6. 消息元数据
-   - 消息读取目前只有 body；需要 sender、时间等元数据。
+6. 消息元数据 ✅
+   - 消息表存 sender + created_at。
+   - `/messages/<mid>/sender`、`/createdAt` 已暴露。
+   - 正文在 `/messages/<mid>/body`。
 
 7. orphan 消息库 GC
    - 解散群 best-effort 删除失败时留下的消息库，需要扫描/清理任务。
+   - 未做。
 
-8. CLI 工具链
-   - subcommand + `--json`：未做。
+8. CLI 工具链（部分）
    - gxid 输入解析：已做。✅
-   - CLI 矩阵测试：已做基础 CLI 测试。✅
+   - 群命令已适配新角色/邀请/申请模型。✅
+   - 基础 CLI 矩阵测试：已做。✅
+   - subcommand + `--json`：未做。
+   - `gwithdraw`：未做。
 
 ## 不打算做（当前设计）
 

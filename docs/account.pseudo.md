@@ -201,16 +201,14 @@ fn guestSession(cred: Credential) -> Session | none:
     return findSession(load().empty, sha256(cred.token))
 
 # /account/verify：只给 gateway 内部 uid=0 调用。
-# payload = { uid, token }；身份无效统一 invalid argument。
+# payload = uid + "\0" + token；身份无效统一 invalid argument。
 fn verifyPayload(data: bytes) -> Result:
-    payload = json.parse(data)
-    if payload == none:
+    parts = text(data).split("\0")
+    if len(parts) != 2:
         return error("invalid argument")
-    uid = payload.uid
-    token = payload.token
-    if typeof(uid) != "string" or typeof(token) != "string":
-        return error("invalid argument")
-    if uid == "0":
+    uid = parts[0]
+    token = parts[1]
+    if token == "" or uid == "0":
         return error("invalid argument")
     if identityOf(Credential(uid, token)) == none:
         return error("invalid argument")
@@ -220,7 +218,7 @@ fn verifyPayload(data: bytes) -> Result:
 ## 6. 认证操作
 
 ```text
-fn issueGuestToken() -> { token: Token, expiresAt: int }:
+fn issueGuestToken() -> Token:
     db = load()
     raw = ulid()
     expiresAt = now() + GUEST_TTL
@@ -229,19 +227,18 @@ fn issueGuestToken() -> { token: Token, expiresAt: int }:
         expiresAt
     })
     save(db)
-    return { token: raw, expiresAt }
+    return raw
 
 # 同一 fd 多次 read 返回同一个 token；原文不落库，所以只能挂内存。
 fn readToken(fd: Fd) -> Result<bytes>:
     if fd.pending == none:
         fd.pending = issueGuestToken()
-    return Ok(json(fd.pending))
+    return Ok(bytes(fd.pending))
 
-# register 不接收 uid，uid 由系统生成；uxid 可选。
-fn register(cred: Credential, password: str, uxid: str = "") -> Result<void>:
+# register 不接收 uid，uid 由系统生成；uxid 在 profile 阶段单独写。
+fn register(cred: Credential, password: str) -> Result<void>:
     require cred.uid == "", "permission denied"
     require password != "", "invalid argument"
-    require uxid == "" or validUxid(uxid), "invalid argument"
 
     db = load()
     guest = findSession(db.empty, sha256(cred.token))
@@ -296,8 +293,8 @@ fn login(cred: Credential, password: str) -> Result<void>:
     save(db)
     return Ok
 
-# 游客没有 continue；continue 允许 uid=""，由 token 反查生成的 uid。
-fn continue(cred: Credential) -> Result<{ uid: str, token: Token }>:
+# 游客 entry 没有 continue；cred.uid 可为空，由 token 反查账号。
+fn continueRefresh(cred: Credential) -> Result<void>:
     db = load()
     tokenHash = sha256(cred.token)
     entry = findEntry(db, tokenHash)
@@ -314,7 +311,7 @@ fn continue(cred: Credential) -> Result<{ uid: str, token: Token }>:
 
     session.expiresAt = now() + SESSION_TTL
     save(db)
-    return Ok({ uid: entry.uid, token: cred.token })
+    return Ok()
 
 # 游客也允许 logout；gateway 在游客断连时会自动调用它。
 fn doLogout(cred: Credential) -> Result<void>:
@@ -453,9 +450,17 @@ fn read on /account/token (fd: Fd, options: ReadOptions) -> Result<bytes>:
     return readToken(fd)
 
 fn read on /account/continue (fd: Fd, options: ReadOptions) -> Result<bytes>:
-    result = continue(fd.cred)
-    require result.ok, "permission denied"
-    return Ok(json(result.value))
+    return Err("is a directory")
+
+fn read on /account/continue/uid (fd: Fd, options: ReadOptions) -> Result<bytes>:
+    result = continueEntry(fd.cred)
+    require result != none, "permission denied"
+    return Ok(bytes(result.uid))
+
+fn read on /account/continue/token (fd: Fd, options: ReadOptions) -> Result<bytes>:
+    result = continueEntry(fd.cred)
+    require result != none, "permission denied"
+    return Ok(bytes(fd.cred.token))
 
 fn read on /account/register (fd: Fd, options: ReadOptions) -> Result<bytes>:
     return Err("permission denied")
@@ -495,12 +500,10 @@ fn read on /account/<uid>/password (fd: Fd, options: ReadOptions) -> Result<byte
 
 ```text
 fn write on /account/register (fd: Fd, data: bytes, options: WriteOptions) -> Result<void>:
-    payload = json.parse(text(data))
-    return register(fd.cred, payload.password)
+    return register(fd.cred, text(data))
 
 fn write on /account/login (fd: Fd, data: bytes, options: WriteOptions) -> Result<void>:
-    payload = json.parse(text(data))
-    return login(fd.cred, payload.password)
+    return login(fd.cred, text(data))
 
 fn write on /account/logout (fd: Fd, data: bytes, options: WriteOptions) -> Result<void>:
     return doLogout(fd.cred)
@@ -509,7 +512,7 @@ fn write on /account/token (fd: Fd, data: bytes, options: WriteOptions) -> Resul
     return Err("permission denied")
 
 fn write on /account/continue (fd: Fd, data: bytes, options: WriteOptions) -> Result<void>:
-    return Err("permission denied")
+    return continueRefresh(fd.cred)
 
 fn write on /account (fd: Fd, data: bytes, options: WriteOptions) -> Result<void>:
     return Err("is a directory")
@@ -566,7 +569,7 @@ fn readdir on /account/login (fd: Fd) -> Result<str[]>:
     return Err("not a directory")
 
 fn readdir on /account/continue (fd: Fd) -> Result<str[]>:
-    return Err("not a directory")
+    return Ok(["uid", "token"])
 
 fn readdir on /account/logout (fd: Fd) -> Result<str[]>:
     return Err("not a directory")
@@ -679,7 +682,7 @@ on call(frame):
     if frame.request is open(path = "/account/token") and result.ok:
         conn.tokenFds.push(result.fd)
     if frame.request is read(fd in conn.tokenFds) and result.ok:
-        { token } = json(result.value)
+        token = text(result.value)
         conn.guest = { uid: "", token }
         conn.identity = conn.guest
 
@@ -688,11 +691,11 @@ on call(frame):
         conn.promoted = true
 
     # 已登录的 continue：缓存 uid + token
-    if frame.request is open(path = "/account/continue") and result.ok:
-        conn.continueFds.push(result.fd)
-    if frame.request is read(fd in conn.continueFds) and result.ok:
-        { uid, token } = json(result.value)
-        conn.identity = { uid, token }
+    if frame.request is open(path = "/account/continue/uid") and result.ok:
+        conn.continueUidFds.push(result.fd)
+    if frame.request is read(fd in conn.continueUidFds) and result.ok:
+        uid = text(result.value)
+        conn.identity = { uid, token: cred.token }
         conn.guest = none
 
     # 手动 logout 后不要重复 logout
