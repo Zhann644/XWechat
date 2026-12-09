@@ -20,6 +20,22 @@ export type ReadDirOptions = {
 export type ReadOptions = { readonly offset: number; readonly limit: number };
 export type WriteOptions = { readonly append: boolean };
 
+export type WatchEventKind = 'created' | 'updated' | 'deleted' | 'renamed';
+
+/** gateway 主动推来的 watch 事件；path 是绝对路径。 */
+export type WatchEvent = {
+  readonly kind: WatchEventKind;
+  readonly path: string;
+  readonly from?: string;
+  readonly at: number;
+  readonly seq: number;
+};
+
+export type WatchOptions = {
+  /** 默认 false：只监听 path 自身和直接子项。 */
+  readonly recursive?: boolean;
+};
+
 export type ClientRequest = {
   readonly name: string;
   readonly args: readonly unknown[];
@@ -46,6 +62,11 @@ export type ServerFrame =
       readonly kind: 'return';
       readonly id: string;
       readonly result: OuterResult;
+    }
+  | {
+      readonly kind: 'event';
+      readonly watch: string;
+      readonly event: WatchEvent;
     };
 
 export type Failure = { readonly ok: false; readonly error: string };

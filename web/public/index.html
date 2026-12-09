@@ -3,254 +3,355 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="dark" />
-    <title>xwechat web</title>
+    <meta name="color-scheme" content="light" />
+    <title>xwechat</title>
     <link rel="stylesheet" href="/style.css" />
     <script type="module" src="/client/main.js"></script>
   </head>
   <body>
-    <header class="topbar">
-      <div class="brand">
-        <span class="logo">x</span>
-        <span>xwechat</span>
-        <span class="tag">web</span>
-      </div>
-      <div class="connection">
-        <span class="dot" id="conn-dot"></span>
-        <span id="conn-text">连接中…</span>
-        <button id="btn-reconnect" class="ghost hidden" type="button">
-          重连
-        </button>
-      </div>
-      <div class="identity">
-        <span id="whoami" class="mono">未登录</span>
-        <button id="btn-continue" class="ghost hidden" type="button">
-          继续会话
-        </button>
-        <button id="btn-logout" class="ghost hidden" type="button">登出</button>
-      </div>
-    </header>
+    <section id="auth-screen" class="auth-screen">
+      <div class="auth-card">
+        <div class="auth-brand">
+          <span class="logo">x</span>
+          <span>xwechat</span>
+        </div>
+        <p id="auth-status" class="auth-status">正在连接 gateway…</p>
 
-    <main class="layout">
-      <aside class="sidebar">
-        <section class="card" id="auth-card">
-          <h2>账号</h2>
-          <p class="muted small">
-            token 只保存在本标签页的 sessionStorage；游客 token 只放内存。
-          </p>
-
-          <div class="row wrap">
-            <button id="btn-guest-token" class="secondary" type="button">
-              获取游客 token
-            </button>
-            <span id="guest-token-label" class="muted small"></span>
-          </div>
-          <div id="guest-token-box" class="token-box hidden">
-            <code id="guest-token-value"></code>
-          </div>
-
-          <form id="form-register" class="stack">
-            <label>
-              密码
-              <input
-                id="register-password"
-                type="password"
-                autocomplete="new-password"
-                required
-              />
-            </label>
-            <button type="submit">注册新账号</button>
-          </form>
-
-          <form id="form-login" class="stack">
-            <label>
-              UID / UXID
-              <input id="login-identifier" autocomplete="username" required />
-            </label>
-            <label>
-              密码
-              <input
-                id="login-password"
-                type="password"
-                autocomplete="current-password"
-                required
-              />
-            </label>
-            <button type="submit">登录</button>
-          </form>
-
-          <div id="session-box" class="hidden">
-            <dl class="kv">
-              <dt>UID</dt>
-              <dd id="profile-uid" class="mono"></dd>
-              <dt>UXID</dt>
-              <dd id="profile-uxid" class="mono"></dd>
-              <dt>昵称</dt>
-              <dd id="profile-nickname"></dd>
-              <dt>邮箱</dt>
-              <dd id="profile-email"></dd>
-            </dl>
-
-            <form id="form-profile" class="stack">
-              <label
-                >UXID <input id="profile-input-uxid" placeholder="留空表示清除"
-              /></label>
-              <label>昵称 <input id="profile-input-nickname" /></label>
-              <label
-                >邮箱 <input id="profile-input-email" type="email"
-              /></label>
-              <button type="submit">保存资料</button>
-            </form>
-
-            <form id="form-password" class="stack">
-              <label>
-                新密码
-                <input
-                  id="password-input"
-                  type="password"
-                  autocomplete="new-password"
-                />
-              </label>
-              <button type="submit">修改密码</button>
-            </form>
-
-            <div class="row wrap">
-              <button id="btn-accounts" class="secondary" type="button">
-                账号列表
-              </button>
-            </div>
-            <ul id="account-list" class="chips"></ul>
-
-            <div class="danger-zone">
-              <button id="btn-delete-account" class="danger" type="button">
-                删除账号
-              </button>
-              <span class="muted small">群成员关系会被清理，消息保留</span>
-            </div>
-          </div>
-        </section>
-
-        <section class="card" id="groups-card">
-          <h2>群</h2>
-          <div class="row wrap">
-            <button id="btn-create-group" type="button">创建群</button>
-            <button id="btn-refresh-groups" class="secondary" type="button">
-              刷新
-            </button>
-          </div>
-
-          <h3>我的群</h3>
-          <ul id="my-groups" class="group-list">
-            <li class="muted small">登录后加载</li>
-          </ul>
-
-          <h3>Discover</h3>
-          <ul id="discover-groups" class="group-list">
-            <li class="muted small">公开群</li>
-          </ul>
-
-          <form id="form-redeem" class="stack compact">
-            <h3>兑换邀请</h3>
-            <label>GID / GXID <input id="redeem-gid" required /></label>
-            <label>邀请码 <input id="redeem-code" required /></label>
-            <button type="submit">兑换加入</button>
-          </form>
-
-          <form id="form-apply" class="stack compact">
-            <h3>申请加入</h3>
-            <label>GID / GXID <input id="apply-gid" required /></label>
-            <button type="submit">提交申请</button>
-          </form>
-          <p id="groups-status" class="status"></p>
-        </section>
-      </aside>
-
-      <section class="content">
-        <div id="empty-detail" class="empty-state">
-          <div class="empty-icon">#</div>
-          <h2>选择一个群</h2>
-          <p>创建群，或从左侧“我的群 / Discover”进入群详情。</p>
+        <div class="auth-tabs" role="tablist">
+          <button id="auth-tab-login" class="auth-tab active" type="button">
+            登录
+          </button>
+          <button id="auth-tab-register" class="auth-tab" type="button">
+            注册
+          </button>
         </div>
 
-        <div id="group-detail" class="hidden">
-          <div class="detail-head">
-            <div class="min-w">
-              <h2 id="detail-name">（未命名群）</h2>
-              <div class="muted mono small" id="detail-gid"></div>
+        <form id="form-login" class="auth-form">
+          <label>
+            UID / UXID
+            <input id="login-identifier" autocomplete="username" required />
+          </label>
+          <label>
+            密码
+            <input
+              id="login-password"
+              type="password"
+              autocomplete="current-password"
+              required
+            />
+          </label>
+          <p id="login-error" class="form-error" aria-live="polite"></p>
+          <button id="btn-login" type="submit" class="primary wide">
+            登录
+          </button>
+        </form>
+
+        <form id="form-register" class="auth-form hidden">
+          <label>
+            密码
+            <input
+              id="register-password"
+              type="password"
+              autocomplete="new-password"
+              required
+            />
+          </label>
+          <label>
+            确认密码
+            <input
+              id="register-password-confirm"
+              type="password"
+              autocomplete="new-password"
+              required
+            />
+          </label>
+          <p id="register-error" class="form-error" aria-live="polite"></p>
+          <button id="btn-register" type="submit" class="primary wide">
+            注册并登录
+          </button>
+        </form>
+
+        <p class="muted small auth-hint">
+          首次使用会自动建立游客会话；注册成功会自动登录。
+        </p>
+        <button id="btn-auth-reconnect" class="link hidden" type="button">
+          重新连接
+        </button>
+      </div>
+    </section>
+
+    <div id="app" class="app hidden">
+      <div id="connection-banner" class="connection-banner hidden">
+        连接已断开，正在重连…
+        <button id="btn-banner-reconnect" class="link" type="button">
+          立即重连
+        </button>
+      </div>
+
+      <aside id="sidebar" class="sidebar">
+        <header class="sidebar-head">
+          <div id="me-avatar" class="avatar me-avatar">?</div>
+          <div class="me-meta">
+            <strong id="me-name">未登录</strong>
+            <span id="me-id" class="muted small"></span>
+          </div>
+          <button
+            id="btn-new-group"
+            class="icon-btn"
+            type="button"
+            title="创建群"
+            aria-label="创建群"
+          >
+            ＋
+          </button>
+          <button
+            id="btn-user-menu"
+            class="icon-btn"
+            type="button"
+            title="账号菜单"
+            aria-label="账号菜单"
+          >
+            ⋯
+          </button>
+          <div id="user-menu" class="menu hidden">
+            <button id="menu-profile" type="button">个人资料</button>
+            <button id="menu-logout" type="button">退出登录</button>
+            <button id="menu-delete" class="danger" type="button">
+              删除账号
+            </button>
+          </div>
+        </header>
+
+        <div class="search-box">
+          <span class="search-icon">⌕</span>
+          <input id="group-search" placeholder="搜索群聊" autocomplete="off" />
+        </div>
+
+        <div id="conversation-list" class="conversation-list"></div>
+
+        <footer class="sidebar-foot">
+          <button id="btn-discover" class="link" type="button">发现群</button>
+          <button id="btn-refresh-groups" class="link" type="button">
+            刷新
+          </button>
+          <button id="btn-toggle-log" class="link" type="button">日志</button>
+          <span class="conn">
+            <span id="conn-dot" class="dot"></span>
+            <span id="conn-text">连接中…</span>
+          </span>
+          <button id="btn-reconnect" class="link hidden" type="button">
+            重连
+          </button>
+        </footer>
+      </aside>
+
+      <main class="chat">
+        <div id="chat-empty" class="chat-empty">
+          <div class="empty-mark">#</div>
+          <h2>选择一个群聊</h2>
+          <p>从左侧选择群，或创建一个新群开始聊天。</p>
+          <button id="btn-empty-create" class="primary" type="button">
+            创建群聊
+          </button>
+        </div>
+
+        <div id="chat-main" class="chat-main hidden">
+          <header class="chat-head">
+            <button
+              id="btn-mobile-sidebar"
+              class="icon-btn mobile-only"
+              type="button"
+              aria-label="打开会话列表"
+            >
+              ☰
+            </button>
+            <div id="chat-avatar" class="avatar chat-avatar">#</div>
+            <div class="chat-title">
+              <h2 id="chat-name">群聊</h2>
+              <span id="chat-sub" class="muted small"></span>
             </div>
-            <div class="row end">
-              <span id="detail-visibility" class="badge"></span>
-              <button id="btn-refresh-group" class="secondary" type="button">
-                刷新群
+            <div class="chat-actions">
+              <button
+                id="btn-refresh-messages"
+                class="icon-btn"
+                type="button"
+                title="刷新消息"
+                aria-label="刷新消息"
+              >
+                ⟳
+              </button>
+              <button id="btn-toggle-info" class="secondary" type="button">
+                群信息
               </button>
             </div>
-          </div>
+          </header>
 
-          <div class="tabs" role="tablist">
-            <button data-tab="overview" class="tab active" type="button">
-              概览
-            </button>
-            <button data-tab="settings" class="tab" type="button">设置</button>
-            <button data-tab="roles" class="tab" type="button">角色</button>
-            <button data-tab="members" class="tab" type="button">成员</button>
-            <button data-tab="messages" class="tab" type="button">消息</button>
-            <button data-tab="invites" class="tab" type="button">邀请</button>
-            <button data-tab="applications" class="tab" type="button">
-              申请
+          <div id="message-scroll" class="message-scroll">
+            <div id="message-list" class="message-list"></div>
+            <button
+              id="btn-new-messages"
+              class="new-messages hidden"
+              type="button"
+            >
+              有新消息 ↓
             </button>
           </div>
 
-          <section class="tab-panel" data-panel="overview">
-            <div class="grid two">
-              <form id="form-group-name" class="stack subcard">
-                <h3>群名</h3>
-                <label>name <input id="group-name-input" /></label>
-                <button type="submit">保存群名</button>
-              </form>
-              <form id="form-group-gxid" class="stack subcard">
-                <h3>GXID</h3>
-                <label>
-                  gxid
-                  <input
-                    id="group-gxid-input"
-                    placeholder="留空清除，非空需 >10 字符"
-                  />
-                </label>
-                <button type="submit">保存 GXID</button>
-              </form>
+          <div class="composer">
+            <textarea
+              id="message-input"
+              rows="1"
+              placeholder="输入消息，Enter 发送，Shift+Enter 换行"
+            ></textarea>
+            <button id="btn-send" class="primary" type="button">发送</button>
+          </div>
+          <div id="chat-status" class="chat-status" aria-live="polite"></div>
+        </div>
+      </main>
+
+      <aside id="info-panel" class="info-panel">
+        <header class="info-head">
+          <h2 id="info-title">群信息</h2>
+          <button
+            id="btn-close-info"
+            class="icon-btn"
+            type="button"
+            aria-label="关闭群信息"
+          >
+            ×
+          </button>
+        </header>
+
+        <div class="info-tabs" role="tablist">
+          <button
+            class="info-tab active"
+            data-info-tab="overview"
+            type="button"
+          >
+            概览
+          </button>
+          <button class="info-tab" data-info-tab="members" type="button">
+            成员
+          </button>
+          <button class="info-tab" data-info-tab="invites" type="button">
+            邀请
+          </button>
+          <button class="info-tab" data-info-tab="applications" type="button">
+            申请
+          </button>
+          <button class="info-tab" data-info-tab="settings" type="button">
+            设置
+          </button>
+        </div>
+
+        <div class="info-body">
+          <section data-info-panel="overview">
+            <div class="group-hero">
+              <div id="info-avatar" class="avatar big">#</div>
+              <div>
+                <h3 id="info-name">群聊</h3>
+                <div id="info-gid" class="muted mono small"></div>
+                <div id="info-member-count" class="muted small"></div>
+              </div>
             </div>
 
-            <div class="grid two">
-              <div class="subcard">
-                <h3>群主</h3>
-                <p id="group-owner" class="mono"></p>
-                <form id="form-transfer" class="stack compact">
-                  <label>目标 UID <input id="transfer-uid" /></label>
-                  <button type="submit">转让群主</button>
-                </form>
-              </div>
-              <div class="subcard">
-                <h3>节点</h3>
-                <div id="group-nodes" class="chips"></div>
-                <div class="row wrap danger-zone">
-                  <button id="btn-leave-group" class="danger" type="button">
-                    退出群
-                  </button>
-                  <button id="btn-dissolve-group" class="danger" type="button">
-                    解散群
-                  </button>
-                </div>
-              </div>
+            <form id="form-group-name" class="stack">
+              <label>群名 <input id="group-name-input" /></label>
+              <button type="submit" class="secondary">保存群名</button>
+            </form>
+
+            <form id="form-group-gxid" class="stack">
+              <label>
+                GXID
+                <input
+                  id="group-gxid-input"
+                  placeholder="留空清除，非空需 >10 字符"
+                />
+              </label>
+              <button type="submit" class="secondary">保存 GXID</button>
+            </form>
+
+            <dl class="kv">
+              <dt>群主</dt>
+              <dd id="info-owner" class="mono"></dd>
+            </dl>
+
+            <form id="form-transfer" class="stack">
+              <label
+                >转让群主 <input id="transfer-uid" placeholder="目标 UID"
+              /></label>
+              <button type="submit" class="secondary">转让</button>
+            </form>
+
+            <div class="danger-zone">
+              <button id="btn-leave-group" class="danger" type="button">
+                退出群聊
+              </button>
+              <button id="btn-dissolve-group" class="danger" type="button">
+                解散群聊
+              </button>
             </div>
             <p id="overview-status" class="status"></p>
           </section>
 
-          <section class="tab-panel hidden" data-panel="settings">
-            <p class="muted small">
-              visibility 只决定是否出现在 discover；角色相关字段需要
-              roles.manage。
-            </p>
-            <form id="form-settings" class="grid two">
+          <section data-info-panel="members" class="hidden">
+            <div class="row">
+              <input id="member-search" placeholder="搜索成员" />
+              <button id="btn-refresh-members" class="secondary" type="button">
+                刷新
+              </button>
+            </div>
+            <div id="member-list" class="member-list"></div>
+            <p id="members-status" class="status"></p>
+          </section>
+
+          <section data-info-panel="invites" class="hidden">
+            <div class="row">
+              <button id="btn-create-invite" class="primary" type="button">
+                创建邀请
+              </button>
+              <button id="btn-refresh-invites" class="secondary" type="button">
+                刷新
+              </button>
+            </div>
+            <div id="invite-list" class="invite-list"></div>
+            <form id="form-join-code" class="stack">
+              <label>GID / GXID <input id="join-gid" /></label>
+              <label>邀请码 <input id="join-code" /></label>
+              <button type="submit" class="secondary">兑换邀请码</button>
+            </form>
+            <p id="invites-status" class="status"></p>
+          </section>
+
+          <section data-info-panel="applications" class="hidden">
+            <div class="row wrap">
+              <button id="btn-apply-group" class="secondary" type="button">
+                申请加入
+              </button>
+              <button id="btn-my-application" class="secondary" type="button">
+                我的申请
+              </button>
+              <button
+                id="btn-withdraw-application"
+                class="danger"
+                type="button"
+              >
+                撤回申请
+              </button>
+              <button
+                id="btn-refresh-applications"
+                class="secondary"
+                type="button"
+              >
+                刷新
+              </button>
+            </div>
+            <div id="application-list" class="application-list"></div>
+            <p id="applications-status" class="status"></p>
+          </section>
+
+          <section data-info-panel="settings" class="hidden">
+            <form id="form-settings" class="stack">
               <label>
                 visibility
                 <select id="setting-visibility">
@@ -271,12 +372,12 @@
                 <input id="setting-formerowner-role" list="role-names" />
               </label>
               <datalist id="role-names"></datalist>
-              <button type="submit">保存设置</button>
+              <button type="submit" class="primary">保存群设置</button>
             </form>
             <p id="settings-status" class="status"></p>
-          </section>
 
-          <section class="tab-panel hidden" data-panel="roles">
+            <h3 class="section-title">角色表</h3>
+            <div id="role-list" class="role-list"></div>
             <form id="form-add-role" class="row wrap">
               <input id="new-role-name" placeholder="角色名" required />
               <input
@@ -287,117 +388,41 @@
                 placeholder="rank"
                 required
               />
-              <button type="submit">添加角色</button>
+              <button type="submit" class="secondary">添加角色</button>
             </form>
-            <p class="muted small">
-              rank 必须唯一；owner 行锁定；新增角色初始没有权限。
-            </p>
-            <div id="roles-list" class="stack"></div>
             <p id="roles-status" class="status"></p>
           </section>
-
-          <section class="tab-panel hidden" data-panel="members">
-            <div class="row wrap">
-              <button id="btn-refresh-members" class="secondary" type="button">
-                刷新成员
-              </button>
-            </div>
-            <div id="members-list" class="stack"></div>
-            <p id="members-status" class="status"></p>
-          </section>
-
-          <section class="tab-panel hidden" data-panel="messages">
-            <form id="form-send-message" class="row">
-              <textarea
-                id="message-body"
-                rows="2"
-                placeholder="消息正文"
-                required
-              ></textarea>
-              <button type="submit">发送</button>
-            </form>
-            <div class="row wrap">
-              <label class="inline">
-                offset
-                <input id="messages-offset" type="number" min="0" value="0" />
-              </label>
-              <label class="inline">
-                limit
-                <input
-                  id="messages-limit"
-                  type="number"
-                  min="1"
-                  max="100"
-                  value="20"
-                />
-              </label>
-              <button id="btn-refresh-messages" class="secondary" type="button">
-                刷新
-              </button>
-              <button id="btn-prev-messages" class="secondary" type="button">
-                上一页
-              </button>
-              <button id="btn-next-messages" class="secondary" type="button">
-                下一页
-              </button>
-            </div>
-            <div id="messages-list" class="messages"></div>
-            <p id="messages-status" class="status"></p>
-          </section>
-
-          <section class="tab-panel hidden" data-panel="invites">
-            <div class="row wrap">
-              <button id="btn-create-invite" type="button">创建邀请</button>
-              <button id="btn-refresh-invites" class="secondary" type="button">
-                刷新邀请
-              </button>
-            </div>
-            <div id="invites-list" class="stack"></div>
-            <form id="form-redeem-detail" class="row wrap compact">
-              <input id="inline-redeem-code" placeholder="邀请码" required />
-              <button type="submit">兑换加入</button>
-            </form>
-            <p id="invites-status" class="status"></p>
-          </section>
-
-          <section class="tab-panel hidden" data-panel="applications">
-            <div class="row wrap">
-              <button id="btn-apply-group" type="button">申请加入</button>
-              <button
-                id="btn-refresh-applications"
-                class="secondary"
-                type="button"
-              >
-                刷新申请
-              </button>
-              <button id="btn-my-application" class="secondary" type="button">
-                我的申请状态
-              </button>
-              <button
-                id="btn-withdraw-application"
-                class="danger"
-                type="button"
-              >
-                撤回我的申请
-              </button>
-            </div>
-            <div id="applications-list" class="stack"></div>
-            <p id="applications-status" class="status"></p>
-          </section>
         </div>
-      </section>
-    </main>
+      </aside>
 
-    <section class="log-panel" id="log-panel" aria-live="polite">
+      <div id="drawer-backdrop" class="drawer-backdrop hidden"></div>
+    </div>
+
+    <div id="modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-card" role="document">
+        <header class="modal-head">
+          <h2 id="modal-title"></h2>
+          <button
+            id="btn-close-modal"
+            class="icon-btn"
+            type="button"
+            aria-label="关闭"
+          >
+            ×
+          </button>
+        </header>
+        <div id="modal-body" class="modal-body"></div>
+      </div>
+    </div>
+
+    <section id="log-panel" class="log-panel hidden">
       <header>
-        <h3>操作 / 错误</h3>
-        <button id="btn-clear-log" class="ghost" type="button">清空</button>
+        <h3>操作日志</h3>
+        <button id="btn-close-log" class="icon-btn" type="button">×</button>
       </header>
       <ul id="log-list"></ul>
     </section>
 
-    <div id="toast" class="toast hidden" role="status"></div>
-
-    <noscript>这个页面需要启用 JavaScript。</noscript>
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   </body>
 </html>

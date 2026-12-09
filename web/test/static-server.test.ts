@@ -20,7 +20,9 @@ test(
     const html = await index.text();
     assert.match(html, /xwechat/);
     assert.match(html, /\/client\/main\.js/);
-    assert.match(html, /data-panel="messages"/);
+    assert.match(html, /id="message-list"/);
+    assert.match(html, /id="form-register"/);
+    assert.doesNotMatch(html, /guest-token/);
 
     const csp = index.headers.get('content-security-policy') ?? '';
     assert.match(csp, /connect-src 'self' ws:\/\/127\.0\.0\.1:3081/);

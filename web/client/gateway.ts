@@ -17,10 +17,12 @@ import type {
   Credential,
   InnerResult,
   OuterResult,
+  Outcome,
   ReadDirOptions,
   ReadOptions,
-  Outcome,
   StoreOptions,
+  WatchEvent,
+  WatchOptions,
 } from './protocol.js';
 
 /**
@@ -62,6 +64,10 @@ function isWebSocketUrl(value: string): boolean {
 export class GatewaySocket {
   private readonly socket: WebSocket;
   private readonly pending = new Map<string, (result: OuterResult) => void>();
+  private readonly watchListeners = new Map<
+    string,
+    (event: WatchEvent) => void
+  >();
   private sequence = 0;
 
   private constructor(socket: WebSocket, onClose?: () => void) {
@@ -69,11 +75,22 @@ export class GatewaySocket {
     socket.addEventListener('message', (event) => this.onMessage(event.data));
     socket.addEventListener('close', () => {
       this.failPending('gateway disconnected');
+      this.watchListeners.clear();
       onClose?.();
     });
-    socket.addEventListener('error', () =>
-      this.failPending('gateway connection error'),
-    );
+    socket.addEventListener('error', () => {
+      this.failPending('gateway connection error');
+      this.watchListeners.clear();
+    });
+  }
+
+  /** 订阅某个 watch fd 的主动推送；返回取消订阅函数。 */
+  onWatch(fd: string, listener: (event: WatchEvent) => void): () => void {
+    this.watchListeners.set(fd, listener);
+    return () => {
+      if (this.watchListeners.get(fd) === listener)
+        this.watchListeners.delete(fd);
+    };
   }
 
   static connect(
@@ -197,6 +214,19 @@ export class GatewaySocket {
       );
       return;
     }
+    if (frame['kind'] === 'event') {
+      const watch = frame['watch'];
+      const event = frame['event'];
+      if (typeof watch !== 'string' || !isWatchEvent(event)) return;
+      const listener = this.watchListeners.get(watch);
+      if (listener === undefined) return;
+      try {
+        listener(event);
+      } catch {
+        /* 单个监听器异常不影响连接。 */
+      }
+      return;
+    }
     if (frame['kind'] !== 'return') return;
 
     const id = frame['id'];
@@ -212,6 +242,11 @@ export class GatewaySocket {
     }
   }
 }
+
+export type WatchHandle = {
+  readonly fd: string;
+  close(): Promise<Outcome<void>>;
+};
 
 export type Profile = {
   readonly uid: string;
@@ -787,6 +822,38 @@ export class XwechatClient {
     });
   }
 
+  /**
+   * 订阅消息目录。gateway 会在同一 WebSocket 上主动推
+   * `{kind:'event', watch:fd, event}`；close 时取消监听并 close fd。
+   */
+  async watch(
+    path: string,
+    listener: (event: WatchEvent) => void,
+    options: WatchOptions = { recursive: false },
+  ): Promise<Outcome<WatchHandle>> {
+    const credential = this.requireSession();
+    if (!credential.ok) return credential;
+
+    const inner = unwrap(
+      await this.gateway.call(
+        { name: 'watch', args: [target(path), options] },
+        credential.value,
+      ),
+    );
+    if (!inner.ok) return inner;
+    if (typeof inner.value !== 'string') return fail('invalid watch response');
+
+    const fd = inner.value;
+    const off = this.gateway.onWatch(fd, listener);
+    return ok({
+      fd,
+      close: async () => {
+        off();
+        return this.closeFd(fd);
+      },
+    });
+  }
+
   // ----- invites
 
   async createInvite(gid: string): Promise<Outcome<string>> {
@@ -1079,6 +1146,23 @@ function isInnerResult(value: unknown): value is InnerResult {
   if (!isRecord(value) || typeof value['ok'] !== 'boolean') return false;
   if (!value['ok']) return typeof value['error'] === 'string';
   return true;
+}
+
+function isWatchEvent(value: unknown): value is WatchEvent {
+  if (!isRecord(value)) return false;
+  const kind = value['kind'];
+  if (
+    kind !== 'created' &&
+    kind !== 'updated' &&
+    kind !== 'deleted' &&
+    kind !== 'renamed'
+  )
+    return false;
+  if (typeof value['path'] !== 'string') return false;
+  if (typeof value['at'] !== 'number') return false;
+  if (typeof value['seq'] !== 'number') return false;
+  const from = value['from'];
+  return from === undefined || typeof from === 'string';
 }
 
 function isSegment(value: string): boolean {

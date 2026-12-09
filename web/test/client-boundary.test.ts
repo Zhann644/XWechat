@@ -39,6 +39,29 @@ test('浏览器 token 只使用 sessionStorage，不使用 localStorage', () => 
   assert.match(app, /sessionStorage\.setItem/);
   assert.match(app, /sessionStorage\.removeItem/);
   assert.equal(/localStorage/.test(app), false);
+  assert.match(app, /guestToken\(true\)/);
+});
+
+test('消息实时性使用 gateway watch 推送，不使用轮询/readEvent', () => {
+  for (const file of sourceFiles(path.join(repoRoot, 'web/client'))) {
+    const source = fs.readFileSync(file, 'utf8');
+    assert.equal(
+      /setInterval/.test(source),
+      false,
+      `${path.relative(repoRoot, file)} must not poll`,
+    );
+    assert.equal(
+      /readEvent/.test(source),
+      false,
+      `${path.relative(repoRoot, file)} must not use removed readEvent`,
+    );
+  }
+  const session = fs.readFileSync(
+    path.join(repoRoot, 'web/client/chat-session.ts'),
+    'utf8',
+  );
+  assert.match(session, /\.watch\(/);
+  assert.match(session, /kind === 'created'/);
 });
 
 test('app.ts 引用的 DOM id 都存在于 index.html，且 id 不重复', () => {
@@ -57,7 +80,7 @@ test('app.ts 引用的 DOM id 都存在于 index.html，且 id 不重复', () =>
 
   const used = new Set<string>();
   const helper =
-    /(?:\$|setText|setValue|input|select|textarea|show|setStatus|onClick|onSubmit|clearNode|renderGroupList)\('([^']+)'/g;
+    /(?:\$|setText|setValue|input|select|textarea|show|setStatus|setBusy|onClick|onSubmit|clearNode)\('([^']+)'/g;
   for (const match of app.matchAll(helper)) {
     const id = match[1];
     if (id !== undefined) used.add(id);

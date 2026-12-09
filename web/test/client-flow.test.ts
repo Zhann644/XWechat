@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { GatewaySocket, XwechatClient } from '../client/gateway';
-import type { Credential, Outcome } from '../client/protocol';
-import { startStack } from './helpers';
+import type { Credential, Outcome, WatchEvent } from '../client/protocol';
+import { startStack, waitFor } from './helpers';
 
 function must<T>(result: Outcome<T>, label: string): T {
   if (!result.ok) assert.fail(`${label}: ${result.error}`);
@@ -120,10 +120,27 @@ test(
     const invites = must(await alice.listInvites(gid), 'list invites');
     assert.equal(invites.includes(extraInvite), false);
 
+    const events: WatchEvent[] = [];
+    const watch = must(
+      await alice.watch(
+        `/group/${gid}/messages`,
+        (event) => events.push(event),
+        { recursive: false },
+      ),
+      'watch messages',
+    );
+
     const mid = must(
       await bob.sendMessage(gid, 'hello from bob'),
       'send message',
     );
+    await waitFor(() => events.length > 0, 'watch event');
+    const watched = events[0];
+    assert.ok(watched);
+    assert.equal(watched.kind, 'created');
+    assert.equal(watched.path, `/group/${gid}/messages/${mid}`);
+    must(await watch.close(), 'close watch');
+
     const mids = must(await alice.listMessages(gid), 'list messages');
     assert.ok(mids.includes(mid));
     const message = must(await alice.readMessage(gid, mid), 'read message');
