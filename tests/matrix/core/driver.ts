@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import {
   Bytes,
-  Path,
   ReadDirOptions,
   ReadOptions,
   StoreOptions,
   StorePath,
   WriteOptions,
 } from '@kernel';
+import { Path } from '@utils/path';
 import type { Store, StoreResult } from '@kernel';
 import {
   ACCOUNT_ACTORS,

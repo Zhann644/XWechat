@@ -44,6 +44,7 @@ const storeExternals = new Map<string, ModuleExports>([
     },
   ],
   ['@stores/runtime', storesRuntime],
+  ['@kernel/store-utils', storeUtils],
   ['ulid', { ulid, monotonicFactory }],
   // stores 里用到的 Node 内置模块：esbuild 会把 node:xxx 归一成裸名，
   // vm 的模块图只认这里显式提供的键。

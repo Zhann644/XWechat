@@ -4,14 +4,14 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   Bytes,
-  Credential,
   Kernel,
-  Path,
   ReadOptions,
   StoreOptions,
   StorePath,
   WriteOptions,
 } from '@kernel';
+import { Credential } from '@utils/cred';
+import { Path } from '@utils/path';
 import type { MountStore } from '@std/mount';
 import { AccountStore } from '@stores/account';
 import { GroupStore } from '@stores/group';

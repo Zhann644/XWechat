@@ -268,16 +268,6 @@ export type WatchOptions = {
 /** KernelServer 写到 kernel 连接的 sink。 */
 export type KernelWatchSink = (watch: StoreFd, event: WatchEvent) => void;
 
-/** 按 offset/limit 切名字列表。 */
-export function readdirPage<T>(
-  items: readonly T[],
-  options: ReadDirOptions,
-): T[] {
-  const start = Math.max(0, Math.trunc(options.offset));
-  const end = start + Math.max(0, Math.trunc(options.limit));
-  return items.slice(start, end);
-}
-
 /**
  * 一次 write 的落点：
  * - append=true 追加到末尾，流式上传就靠它；

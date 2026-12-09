@@ -1,10 +1,10 @@
 import type {
-  Credential,
   StoreCallRequest,
   StoreCallResult,
   StoreFd,
   WatchEvent,
 } from '@kernel';
+import type { Credential } from '@utils/cred';
 
 /**
  * 客户端请求：参数里没有开头的 Credential。

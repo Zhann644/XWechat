@@ -2,13 +2,13 @@
 
 > 状态：设计定稿，不动代码。
 >
-> 目标：Kernel 保持小巧；Store 契约和 watch 留在 kernel；fd/mount/route/registry 这些管理器放 std；通用类型放 utils；业务组装放 stores。
+> 目标：Kernel 保持小巧；Store 契约和 watch 留在 kernel；fd/mount/route 这些管理器放 std；通用类型放 utils；业务组装放 stores。
 
 ## 1. 分层
 
 ```text
 kernel      Store 契约 + Kernel + watch
-std         fd / mount / route / registry 管理器
+std         fd / mount / route 管理器
 utils       Path / Credential / Bytes / wire / 通用工具
 transport   KernelServer / KernelClient / 帧
 host        main / CLI / SQLite / 热重载
@@ -44,7 +44,6 @@ src/std/
   fd.ts           FdTable / StoreHandle
   mount.ts        MountStore / MountTable
   route.ts        StoreRouter
-  registry.ts     Registry（如果保留）
 
 src/utils/
   path.ts         Path
@@ -300,7 +299,6 @@ class AccountStore {
 @std/fd          FdTable / StoreHandle
 @std/mount       MountStore
 @std/route       StoreRouter
-@std/registry    Registry
 @transport       KernelServer / KernelClient / 帧
 @utils/*         Path / Credential / Bytes / wire
 @host            main / CLI / reload / SQLite
@@ -311,7 +309,7 @@ class AccountStore {
 
 1. 把 Store 契约、Result、fd/path/options/watch 类型收回 `src/kernel/store`；
 2. Path/Credential/Bytes/wire 移到 utils；
-3. fd/mount/route/registry 移到 std；
+3. fd/mount/route 移到 std；
 4. Kernel 内建 watch，删除外部 WatchHub；
 5. transport 从 kernel 搬出；
 6. host 从 kernel 搬出；

@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Path, StoreResult, StoreRouter } from '@kernel';
+import { StoreResult } from '@kernel';
+import { Path } from '@utils/path';
+import { StoreRouter } from '@std/route';
 
 test('StoreRouter：精确路径优先并提取 string 参数', async () => {
   const router = new StoreRouter();

@@ -1,4 +1,5 @@
-import type { Credential, StoreCallRequest } from '@kernel';
+import type { Credential } from '@utils/cred';
+import type { StoreCallRequest } from '@kernel';
 import type { ClientCallRequest } from './protocol';
 
 /**

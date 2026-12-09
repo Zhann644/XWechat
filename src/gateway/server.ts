@@ -1,7 +1,8 @@
 import http from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Socket } from 'node:net';
-import type { KernelClient, StoreFd } from '@kernel';
+import type { StoreFd } from '@kernel';
+import type { KernelClient } from '@transport/client';
 import { toWire } from '@kernel';
 import type { GatewayIo } from './connection';
 import { serveConnection } from './connection';

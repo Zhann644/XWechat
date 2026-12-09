@@ -5,13 +5,13 @@ import nodePath from 'node:path';
 import { DatabaseSync } from '@kernel/sqlite';
 import {
   Bytes,
-  Credential,
-  Path,
   ReadOptions,
   StoreOptions,
   StorePath,
   WriteOptions,
 } from '@kernel';
+import { Credential } from '@utils/cred';
+import { Path } from '@utils/path';
 import { createAccountFixture, createGroupFixture } from '@matrix/fixtures';
 
 function path(value: string): StorePath {

@@ -5,12 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   Bytes,
-  Path,
   ReadOptions,
   StoreOptions,
   StorePath,
   WriteOptions,
 } from '@kernel';
+import { Path } from '@utils/path';
 import { GroupStore } from '@stores/group';
 import { configureStores } from '@stores/runtime';
 import { createAccountFixture } from '@matrix/fixtures';

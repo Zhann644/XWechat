@@ -1,6 +1,6 @@
 import os from 'node:os';
 import path from 'node:path';
-import { KernelClient } from '@kernel';
+import { KernelClient } from '@transport/client';
 import { GatewayServer } from './server';
 
 /**

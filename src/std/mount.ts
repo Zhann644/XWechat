@@ -1,11 +1,8 @@
 import {
   Bytes,
-  Credential,
   Kernel,
-  Path,
   ReadDirOptions,
   ReadOptions,
-  readdirPage,
   Store,
   StoreFd,
   StoreOptions,
@@ -15,6 +12,9 @@ import {
   WatchOptions,
   WriteOptions,
 } from '@kernel';
+import { readdirPage } from '@utils/pagination';
+import { Credential } from '@utils/cred';
+import { Path } from '@utils/path';
 import { FdTable, StoreHandle } from './fd';
 
 type Route = {

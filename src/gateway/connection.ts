@@ -1,20 +1,20 @@
 import type {
-  Credential,
-  KernelClient,
   StoreCallRequest,
   StoreCallResult,
   StoreError,
   StoreFd,
 } from '@kernel';
+import type { Credential } from '@utils/cred';
+import type { KernelClient } from '@transport/client';
 import {
   Bytes,
-  Credential as credentialOf,
-  Path,
   StoreOptions,
   StorePath,
   WriteOptions,
   fromWire,
 } from '@kernel';
+import { Credential as credentialOf } from '@utils/cred';
+import { Path } from '@utils/path';
 import { tokenOf } from './auth';
 import type { ClientCallRequest, ClientFrame, ServerFrame } from './protocol';
 import { withCredential } from './request';

@@ -2,13 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   Bytes,
-  Credential,
-  Path,
   ReadOptions,
   StoreOptions,
   StorePath,
   WriteOptions,
 } from '@kernel';
+import { Credential } from '@utils/cred';
+import { Path } from '@utils/path';
 import { createAccountFixture } from '@matrix/fixtures';
 
 function path(value: string): StorePath {
