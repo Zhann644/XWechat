@@ -12,6 +12,7 @@ import {
   StorePath,
   StoreResult,
   StoreStat,
+  WatchOptions,
   WriteOptions,
 } from '@kernel';
 
@@ -86,6 +87,14 @@ export class RecordingStore implements Store {
 
   async close(fd: StoreFd): Promise<StoreResult<void>> {
     return this.registry.unregisterHandle(fd);
+  }
+
+  async watch(
+    _cred: Credential,
+    _path: StorePath,
+    _options: WatchOptions,
+  ): Promise<StoreResult<StoreFd>> {
+    return StoreResult.error('invalid argument');
   }
 
   async rename(

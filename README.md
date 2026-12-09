@@ -214,10 +214,26 @@ gateway 使用 WebSocket，路径 `/ws`，一条消息一个帧：
 {"kind":"call","id":"1","credential":{"uid":"","token":"..."},"request":{...}}
 ```
 
+服务端还会主动推送 watch 事件：
+
+```json
+{
+  "kind": "event",
+  "watch": "<fd>",
+  "event": {
+    "kind": "created",
+    "path": "/group/<gid>/messages/<mid>",
+    "at": 0,
+    "seq": 1
+  }
+}
+```
+
 - 默认地址 `ws://127.0.0.1:3081/ws`；
 - `credential` 可选；没带就用这条连接缓存的身份，再没有就用空身份；
 - gateway 不判断权限，只把 Credential 补进 `open` / `rename` / `unlink` / `getattr` /
-  `mkdir` / `rmdir` 的第一个参数，其余原样转发；
+  `mkdir` / `rmdir` / `watch` 的第一个参数，其余原样转发；
+- gateway 维护 `watch fd → WebSocket 连接`，只把事件发给订阅的连接；
 - 捕获 `/account/token` 的 read，记住游客 token；
 - 捕获 `/account/continue/uid` / `token` 的 read，缓存 `{ uid, token }`；
 - register / login 的 write 成功时标记 `promoted`；
@@ -233,6 +249,7 @@ gateway 使用 WebSocket，路径 `/ws`，一条消息一个帧：
 - 数据一律 `Uint8Array`，文本由调用方编解码；
 - 路径是 `StorePath`：`relative` 给业务看，`absolute` 给路由和 fd 用；
 - `open` 拿 `fd`，`read` / `write` / `readdir` 用 `fd`，`close` 释放；
+- `watch` 拿订阅 fd；Store 在变更后调用 `kernel.publish(store, event)`，Kernel 负责路径匹配和 `event` 帧；
 - `read` 用 `ReadOptions`（字节片）；`readdir` 用独立的 `ReadDirOptions`（offset/limit 分页）；
 - `ReadDirOptions.all` 读全部，`ReadDirOptions.page(offset, limit)` 读一页；
 - 身份是 `Credential`（uid + token）；`StoreHandle` 保存 open 时的 Credential；

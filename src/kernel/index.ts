@@ -34,6 +34,11 @@ export type {
   StoreRoute,
   StoreCallError,
   WireBytes,
+  StoreEvent,
+  WatchEvent,
+  WatchEventKind,
+  WatchOptions,
+  KernelWatchSink,
 } from './store-utils';
 export {
   StoreHandle,

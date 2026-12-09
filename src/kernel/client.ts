@@ -2,8 +2,15 @@ import net from 'node:net';
 import {
   StoreCallRequest,
   StoreCallResult,
+  StoreFd,
   StoreNetFrame,
+  WatchEvent,
 } from './store-utils';
+
+export type KernelEventListener = (
+  watch: StoreFd,
+  event: WatchEvent,
+) => void;
 
 /**
  * 另一个进程里对 kernel 的把手：把 NDJSON 帧收发伪装成 invoke。
@@ -19,6 +26,7 @@ export class KernelClient {
   >();
   private buffer = '';
   private sequence = 0;
+  private readonly listeners = new Set<KernelEventListener>();
 
   private constructor(socket: net.Socket) {
     this.socket = socket;
@@ -41,7 +49,15 @@ export class KernelClient {
   }
 
   close(): void {
+    this.listeners.clear();
     this.socket.end();
+  }
+
+  onEvent(listener: KernelEventListener): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
   }
 
   invoke(request: StoreCallRequest): Promise<StoreCallResult> {
@@ -80,6 +96,11 @@ export class KernelClient {
   private dispatch(line: string): void {
     try {
       const frame = StoreNetFrame.fromWire(JSON.parse(line));
+      if (frame.kind === 'event') {
+        for (const listener of this.listeners)
+          listener(frame.watch, frame.event);
+        return;
+      }
       if (frame.kind !== 'return') return;
       this.pending.get(frame.id)?.(frame.result);
     } catch {

@@ -1,4 +1,10 @@
-import type { Credential, StoreCallRequest, StoreCallResult } from '@kernel';
+import type {
+  Credential,
+  StoreCallRequest,
+  StoreCallResult,
+  StoreFd,
+  WatchEvent,
+} from '@kernel';
 
 /**
  * 客户端请求：参数里没有开头的 Credential。
@@ -31,4 +37,9 @@ export type ServerFrame =
       readonly kind: 'return';
       readonly id: string;
       readonly result: StoreCallResult;
+    }
+  | {
+      readonly kind: 'event';
+      readonly watch: StoreFd;
+      readonly event: WatchEvent;
     };

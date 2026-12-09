@@ -42,6 +42,8 @@ const AUTH_PATHS = [
 export type GatewayIo = {
   readonly lines: AsyncIterable<string>;
   send(frame: ServerFrame): void;
+  registerWatch(fd: StoreFd): void;
+  unregisterWatch(fd: StoreFd): void;
   close(): void;
 };
 
@@ -59,6 +61,7 @@ export async function serveConnection(
   const continueTokenFds = new Set<StoreFd>();
   const promotionFds = new Set<StoreFd>();
   const logoutFds = new Set<StoreFd>();
+  const watchFds = new Set<StoreFd>();
 
   try {
     for await (const line of io.lines) {
@@ -107,7 +110,13 @@ export async function serveConnection(
           promotionFds,
           logoutFds,
         });
-      else if (frame.request.name === 'read') {
+      else if (frame.request.name === 'watch') {
+        const fd = readFd(result);
+        if (fd !== undefined) {
+          watchFds.add(fd);
+          io.registerWatch(fd);
+        }
+      } else if (frame.request.name === 'read') {
         const fd = frame.request.args[0];
         if (tokenFds.has(fd)) {
           const token = readToken(result);
@@ -140,11 +149,22 @@ export async function serveConnection(
         continueTokenFds.delete(fd);
         promotionFds.delete(fd);
         logoutFds.delete(fd);
+        if (watchFds.delete(fd)) io.unregisterWatch(fd);
       }
 
       io.send({ kind: 'return', id: frame.id, result });
     }
   } finally {
+    for (const fd of watchFds) {
+      io.unregisterWatch(fd);
+      try {
+        await client.invoke({ name: 'close', args: [fd] });
+      } catch {
+        /* 断连清理失败就算了 */
+      }
+    }
+    watchFds.clear();
+
     if (guest !== undefined && !promoted)
       try {
         await revokeGuest(client, guest);
@@ -206,6 +226,7 @@ function requestPaths(request: ClientCallRequest): string[] {
     case 'unlink':
     case 'rmdir':
     case 'mkdir':
+    case 'watch':
       return pathOf(request.args[0]);
     case 'rename':
       return [...pathOf(request.args[0]), ...pathOf(request.args[1])];
@@ -292,6 +313,12 @@ function succeeded(result: StoreCallResult): boolean {
 
 function readToken(result: StoreCallResult): string | undefined {
   return readBytes(result, tokenOf);
+}
+
+function readFd(result: StoreCallResult): StoreFd | undefined {
+  if (!result.ok || !result.value.ok) return undefined;
+  const value = result.value.value;
+  return typeof value === 'string' ? value : undefined;
 }
 
 function readBytes<T>(

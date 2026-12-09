@@ -24,6 +24,7 @@ import {
   StoreRouter,
   StoreStat,
   StoreType,
+  WatchOptions,
   WriteOptions,
 } from '@kernel';
 
@@ -1010,6 +1011,14 @@ export class AccountStore implements Store {
   async close(fd: StoreFd): Promise<StoreResult<void>> {
     this.pendingTokens.delete(fd);
     return this.registry.unregisterHandle(fd);
+  }
+
+  async watch(
+    _cred: Credential,
+    _path: StorePath,
+    _options: WatchOptions,
+  ): Promise<StoreResult<StoreFd>> {
+    return StoreResult.error('invalid argument');
   }
 
   async mkdir(_cred: Credential, _path: StorePath): Promise<StoreResult<void>> {

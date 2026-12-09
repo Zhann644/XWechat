@@ -87,6 +87,9 @@
 | `/group/<gid>/messages/<mid>/body`      | f    | 正文 bytes                               | 拒绝                                              |
 | `/group/<gid>/messages/<mid>/sender`    | f    | sender uid 文本                          | 拒绝                                              |
 | `/group/<gid>/messages/<mid>/createdAt` | f    | 毫秒时间戳文本                           | 拒绝                                              |
+
+`watch /group/<gid>/messages` 可订阅新消息；Kernel 会主动推
+`{ kind: 'created', path: '/group/<gid>/messages/<mid>' }` 事件。
 | `/group/<gid>/invites`                  | d    | readdir code；write 后 read 得 code 文本 | 创建邀请                                          |
 | `/group/<gid>/invites/<code>`           | d    | readdir createdBy/expiresAt              | write 兑换邀请；unlink 撤销                       |
 | `/group/<gid>/invites/<code>/createdBy` | f    | uid 文本                                 | 拒绝                                              |

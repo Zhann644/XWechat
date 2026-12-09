@@ -296,6 +296,35 @@ export const ReadDirOptions = {
   },
 };
 
+// ----- watch
+
+export type WatchEventKind = 'created' | 'updated' | 'deleted' | 'renamed';
+
+/** Store 发布的相对事件；Kernel 补成绝对路径并加 seq。 */
+export type StoreEvent = {
+  readonly kind: WatchEventKind;
+  readonly path: string;
+  readonly from?: string;
+  readonly at: number;
+};
+
+/** 对外可见的事件：path 是绝对路径。 */
+export type WatchEvent = {
+  readonly kind: WatchEventKind;
+  readonly path: string;
+  readonly from?: string;
+  readonly at: number;
+  readonly seq: number;
+};
+
+export type WatchOptions = {
+  /** 默认 false：只监听 path 自身和直接子项。 */
+  readonly recursive?: boolean;
+};
+
+/** KernelServer 写到 kernel 连接的 sink。 */
+export type KernelWatchSink = (watch: StoreFd, event: WatchEvent) => void;
+
 /** 按 offset/limit 切名字列表。 */
 export function readdirPage<T>(
   items: readonly T[],
@@ -336,6 +365,11 @@ export type StoreNetFrame =
       readonly kind: 'return';
       readonly id: string;
       readonly result: StoreCallResult;
+    }
+  | {
+      readonly kind: 'event';
+      readonly watch: StoreFd;
+      readonly event: WatchEvent;
     };
 
 function isUint8Array(v: unknown): v is Uint8Array {

@@ -14,6 +14,7 @@ import {
   StorePath,
   StoreResult,
   StoreStat,
+  WatchOptions,
   WriteOptions,
 } from '@kernel';
 
@@ -183,6 +184,20 @@ export class FsStore implements Store {
     if (route === undefined) return this.registry.unregisterHandle(fd);
 
     return route.store.close(fd);
+  }
+
+  async watch(
+    cred: Credential,
+    path: StorePath,
+    options: WatchOptions,
+  ): Promise<StoreResult<StoreFd>> {
+    const route = this.resolve(path.absolute);
+    if (route === undefined) return StoreResult.error('not found');
+    return route.store.watch(
+      cred,
+      this.storePath(path.absolute, route.prefix),
+      options,
+    );
   }
 
   // ----- 目录

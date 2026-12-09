@@ -1,7 +1,7 @@
 import http from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Socket } from 'node:net';
-import type { KernelClient } from '@kernel';
+import type { KernelClient, StoreFd } from '@kernel';
 import { toWire } from '@kernel';
 import type { GatewayIo } from './connection';
 import { serveConnection } from './connection';
@@ -23,10 +23,17 @@ export class GatewayServer {
   private readonly server: http.Server;
   private readonly client: KernelClient;
   private readonly connections = new Set<WebSocketConnection>();
+  private readonly watchOwners = new Map<StoreFd, WebSocketConnection>();
+  private readonly unsubscribeEvents: () => void;
 
   private constructor(server: http.Server, client: KernelClient) {
     this.server = server;
     this.client = client;
+    this.unsubscribeEvents = client.onEvent((watch, event) => {
+      const connection = this.watchOwners.get(watch);
+      if (connection !== undefined)
+        connection.sendJson(toWire({ kind: 'event', watch, event }));
+    });
   }
 
   static create(options: GatewayOptions): Promise<GatewayServer | string> {
@@ -64,6 +71,8 @@ export class GatewayServer {
   }
 
   close(): void {
+    this.unsubscribeEvents();
+    this.watchOwners.clear();
     for (const connection of this.connections) connection.close();
     this.connections.clear();
     this.server.close();
@@ -101,6 +110,11 @@ export class GatewayServer {
     const io: GatewayIo = {
       lines,
       send: (frame: ServerFrame) => connection.sendJson(toWire(frame)),
+      registerWatch: (fd) => this.watchOwners.set(fd, connection),
+      unregisterWatch: (fd) => {
+        if (this.watchOwners.get(fd) === connection)
+          this.watchOwners.delete(fd);
+      },
       close: () => connection.close(),
     };
 

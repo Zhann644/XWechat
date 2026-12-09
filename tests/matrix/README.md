@@ -17,6 +17,7 @@ tests/matrix/
     owner-delete.test.ts  群主删号继承/解散
     store-router.test.ts  StoreRouter 匹配
     gateway.test.ts       gateway verify / uid=0 / WebSocket
+    watch-push.test.ts    watch → gateway event 主动推送
   probe.ts         生成 tests/matrix/.generated/ 报告（gitignore）
 ```
 

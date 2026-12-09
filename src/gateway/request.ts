@@ -25,6 +25,8 @@ export function withCredential(
       return { name: 'mkdir', args: [credential, ...request.args] };
     case 'rmdir':
       return { name: 'rmdir', args: [credential, ...request.args] };
+    case 'watch':
+      return { name: 'watch', args: [credential, ...request.args] };
     default:
       // read / write / readdir / close 只用 fd。
       return request;

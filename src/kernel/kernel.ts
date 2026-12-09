@@ -1,6 +1,26 @@
 import { IOEmitter } from '@utils/io-emitter';
+import { Path } from './path';
 import { Registry } from './registry';
-import { StoreCallRequest, StoreCallResult, StoreResult } from './store-utils';
+import type { Store } from './store';
+import {
+  KernelWatchSink,
+  StoreCallRequest,
+  StoreCallResult,
+  StoreEvent,
+  StoreFd,
+  StoreResult,
+  WatchEvent,
+} from './store-utils';
+
+type WatchRequest = Extract<StoreCallRequest, { readonly name: 'watch' }>;
+
+type WatchRecord = {
+  readonly fd: StoreFd;
+  readonly path: Path;
+  readonly recursive: boolean;
+  readonly sink: KernelWatchSink;
+  seq: number;
+};
 
 /**
  * 内核：一个 registry + 一条串行队列，是 store 调用的唯一入口。
@@ -15,6 +35,7 @@ export class Kernel {
   readonly logger = new IOEmitter();
 
   private tail: Promise<unknown> = Promise.resolve();
+  private readonly watches = new Map<StoreFd, WatchRecord>();
 
   constructor(registry: Registry) {
     this.registry = registry;
@@ -68,5 +89,93 @@ export class Kernel {
       );
       return StoreCallResult.error('call failed');
     }
+  }
+
+  // ----- watch
+
+  /**
+   * 注册一个 watch。store.watch 仍走普通 invoke；成功后 Kernel 记住
+   * fd → sink，后续由 Store 调 publish 推事件。
+   */
+  async watch(
+    request: WatchRequest,
+    sink: KernelWatchSink,
+  ): Promise<StoreCallResult> {
+    const result = await this.invoke(request);
+    if (!result.ok || !result.value.ok) return result;
+
+    const fd = result.value.value;
+    if (typeof fd !== 'string') return StoreCallResult.error('call failed');
+    if (this.watches.has(fd)) return StoreCallResult.error('call failed');
+
+    const path = request.args[1].absolute;
+    this.watches.set(fd, {
+      fd,
+      path,
+      recursive: request.args[2].recursive ?? false,
+      sink,
+      seq: 0,
+    });
+    return result;
+  }
+
+  /** 先删订阅，再关 store fd；关闭失败也保持“已取消订阅”。 */
+  closeWatch(fd: StoreFd): Promise<StoreCallResult> {
+    this.watches.delete(fd);
+    return this.invoke({ name: 'close', args: [fd] });
+  }
+
+  /**
+   * Store 业务变更后发布相对事件；Kernel 负责补挂载前缀、匹配 watch、
+   * 生成 seq，并调用对应连接的 sink。
+   */
+  publish(store: Store, event: StoreEvent): void {
+    const prefix = this.prefixOf(store);
+    const relative = Path.from(event.path);
+    if (prefix === undefined || relative === undefined) return;
+
+    const absolute = prefix.join(relative);
+    if (absolute === undefined) return;
+    const fromRelative =
+      event.from === undefined ? undefined : Path.from(event.from);
+    const from =
+      fromRelative === undefined ? undefined : prefix.join(fromRelative);
+
+    for (const watch of [...this.watches.values()]) {
+      if (!this.matches(watch, absolute)) continue;
+      watch.seq += 1;
+      const payload: WatchEvent = {
+        kind: event.kind,
+        path: absolute.toString(),
+        at: event.at,
+        seq: watch.seq,
+        ...(from === undefined ? {} : { from: from.toString() }),
+      };
+      try {
+        watch.sink(watch.fd, payload);
+      } catch (error) {
+        this.watches.delete(watch.fd);
+        this.logger.emit(
+          'log',
+          'warn',
+          `watch sink failed: ${String(error)}`,
+        );
+      }
+    }
+  }
+
+  private prefixOf(store: Store): Path | undefined {
+    for (const [key, candidate] of this.registry.list()) {
+      if (candidate !== store) continue;
+      return Path.from(key);
+    }
+    return undefined;
+  }
+
+  private matches(watch: WatchRecord, path: Path): boolean {
+    if (path.equals(watch.path)) return true;
+    if (!path.startsWith(watch.path)) return false;
+    if (watch.recursive) return true;
+    return path.rest(watch.path.length).length === 1;
   }
 }

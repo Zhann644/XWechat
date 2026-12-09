@@ -23,6 +23,7 @@ import {
   StoreRouter,
   StoreStat,
   StoreType,
+  WatchOptions,
   WriteOptions,
 } from '@kernel';
 
@@ -1016,6 +1017,11 @@ export class GroupStore implements Store {
       db.prepare(
         'INSERT INTO messages (mid, sender, body, created_at) VALUES (?, ?, ?, ?)',
       ).run(mid, sender, Buffer.from(data), Date.now());
+      this.kernel.publish(this, {
+        kind: 'created',
+        path: `${gid}/messages/${mid}`,
+        at: Date.now(),
+      });
       return StoreResult.ok(mid);
     } catch {
       return StoreResult.error('invalid argument');
@@ -2687,6 +2693,33 @@ export class GroupStore implements Store {
     this.pendingInvites.delete(fd);
     this.pendingMessages.delete(fd);
     return this.registry.unregisterHandle(fd);
+  }
+
+  async watch(
+    cred: Credential,
+    storePath: StorePath,
+    _options: WatchOptions,
+  ): Promise<StoreResult<StoreFd>> {
+    const relative = storePath.relative.toString().replace(/^\/+/, '');
+    const gid = relative.split('/').filter(Boolean)[0];
+    if (gid === undefined || this.group(gid) === undefined)
+      return StoreResult.error('not found');
+    if (
+      relative !== `${gid}/messages` &&
+      !relative.startsWith(`${gid}/messages/`)
+    )
+      return StoreResult.error('invalid argument');
+    if (!this.can(gid, cred.uid, 'messages.read'))
+      return StoreResult.error('permission denied');
+
+    const handle = await StoreHandle.create(
+      this.registry,
+      'f',
+      storePath,
+      StoreOptions.read,
+      cred,
+    );
+    return handle.ok ? StoreResult.ok(handle.value.fd) : handle;
   }
 
   async getattr(

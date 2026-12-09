@@ -10,6 +10,7 @@ import {
   StoreOptions,
   StorePath,
   StoreResult,
+  WatchOptions,
   WriteOptions,
 } from './store-utils';
 
@@ -38,6 +39,11 @@ export interface Store {
   ): Promise<StoreResult<void>>;
   readdir(fd: StoreFd, options: ReadDirOptions): Promise<StoreResult<string[]>>;
   close(fd: StoreFd): Promise<StoreResult<void>>;
+  watch(
+    cred: Credential,
+    path: StorePath,
+    options: WatchOptions,
+  ): Promise<StoreResult<StoreFd>>;
 
   rename(
     cred: Credential,

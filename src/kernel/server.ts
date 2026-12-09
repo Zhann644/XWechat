@@ -2,6 +2,7 @@ import net from 'node:net';
 import fs from 'node:fs';
 import { IOEmitter } from '@utils/io-emitter';
 import { StoreNetFrame } from './store-utils';
+import type { StoreCallResult, StoreFd } from './store-utils';
 import { Kernel } from './kernel';
 
 /**
@@ -76,6 +77,7 @@ export class KernelServer {
   private accept(socket: net.Socket): void {
     socket.setEncoding('utf8');
     let buffer = '';
+    const watches = new Set<StoreFd>();
 
     socket.on('data', (chunk: string) => {
       buffer += chunk;
@@ -84,8 +86,13 @@ export class KernelServer {
         if (index === -1) return;
         const line = buffer.slice(0, index);
         buffer = buffer.slice(index + 1);
-        if (line.trim() !== '') void this.dispatch(socket, line);
+        if (line.trim() !== '') void this.dispatch(socket, line, watches);
       }
+    });
+
+    socket.on('close', () => {
+      for (const fd of watches) void this.kernel.closeWatch(fd);
+      watches.clear();
     });
 
     socket.on('error', (error) =>
@@ -93,7 +100,11 @@ export class KernelServer {
     );
   }
 
-  private async dispatch(socket: net.Socket, line: string): Promise<void> {
+  private async dispatch(
+    socket: net.Socket,
+    line: string,
+    watches: Set<StoreFd>,
+  ): Promise<void> {
     const frame = parseFrame(line);
     if (frame === undefined) return;
 
@@ -105,8 +116,25 @@ export class KernelServer {
     }
     if (frame.kind !== 'call') return;
 
-    // invoke 自己会把 store 的异常收成 StoreCallResult，这里不用再包一层。
-    const result = await this.kernel.invoke(frame.request);
+    let result: StoreCallResult;
+    if (frame.request.name === 'watch') {
+      result = await this.kernel.watch(frame.request, (watch, event) => {
+        if (socket.destroyed || !watches.has(watch)) return;
+        socket.write(
+          `${JSON.stringify(
+            StoreNetFrame.toWire({ kind: 'event', watch, event }),
+          )}\n`,
+        );
+      });
+      const fd = watchFd(result);
+      if (fd !== undefined) watches.add(fd);
+    } else if (frame.request.name === 'close') {
+      const fd = frame.request.args[0];
+      watches.delete(fd);
+      result = await this.kernel.closeWatch(fd);
+    } else
+      // invoke 自己会把 store 的异常收成 StoreCallResult，这里不用再包一层。
+      result = await this.kernel.invoke(frame.request);
 
     // 必须带换行：对面按行扫描，少了这个分隔符会一直等下去。
     socket.write(
@@ -119,6 +147,12 @@ export class KernelServer {
       )}\n`,
     );
   }
+}
+
+function watchFd(result: StoreCallResult): StoreFd | undefined {
+  if (!result.ok || !result.value.ok) return undefined;
+  const value = result.value.value;
+  return typeof value === 'string' ? value : undefined;
 }
 
 function parseFrame(line: string): StoreNetFrame | undefined {
