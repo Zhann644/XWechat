@@ -5,7 +5,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { DatabaseSync } from '@kernel/sqlite';
 import { ulid } from 'ulid';
-import { accountDbPath } from './paths';
+import { fd as fdTable, root, storesConfig } from '@stores/runtime';
 import {
   Bytes,
   Credential,
@@ -14,7 +14,6 @@ import {
   ReadDirOptions,
   ReadOptions,
   readdirPage,
-  Registry,
   Store,
   StoreFd,
   StoreHandle,
@@ -144,19 +143,13 @@ function removeSession(entry: AccountEntry, tokenHash: string): void {
 }
 
 export class AccountStore implements Store {
-  readonly registry: Registry;
-  readonly kernel: Kernel;
-
   private readonly db: DatabaseSync;
   private data: Database;
   private readonly pendingTokens = new Map<StoreFd, string>();
   private readonly router = new StoreRouter();
 
-  constructor(registry: Registry, kernel: Kernel, dbPath?: string) {
-    this.registry = registry;
-    this.kernel = kernel;
-
-    const location = dbPath ?? accountDbPath();
+  constructor(_kernel: Kernel) {
+    const location = storesConfig().accountDb;
     if (location !== ':memory:')
       mkdirSync(path.dirname(location), { recursive: true });
     this.db = new DatabaseSync(location);
@@ -508,12 +501,12 @@ export class AccountStore implements Store {
   private async cleanupGroups(uid: string): Promise<void> {
     const prefix = Path.from('/group');
     if (prefix === undefined) return;
-    const store = this.registry.get(prefix);
+    const store = root.get(prefix);
     if (store === undefined) return;
 
     const credential = Credential.create(uid);
-    const root = StorePath.of(prefix, Path.root);
-    const listed = await this.readdirAt(store, credential, root);
+    const storeRoot = StorePath.of(prefix, Path.root);
+    const listed = await this.readdirAt(store, credential, storeRoot);
     if (listed === undefined) return;
 
     for (const gid of listed) {
@@ -655,8 +648,7 @@ export class AccountStore implements Store {
     options: StoreOptions,
     credential: Credential,
   ): Promise<StoreResult<StoreFd>> {
-    const handle = await StoreHandle.create(
-      this.registry,
+    const handle = StoreHandle.create(fdTable,
       type,
       storePath,
       options,
@@ -669,7 +661,7 @@ export class AccountStore implements Store {
     fd: StoreFd,
     fn: (handle: StoreHandle) => StoreResult<T> | Promise<StoreResult<T>>,
   ): Promise<StoreResult<T>> {
-    const handle = this.registry.getHandle(fd);
+    const handle = fdTable.get(fd);
     if (handle === undefined) return StoreResult.error('fd not exists');
     return fn(handle);
   }
@@ -971,7 +963,7 @@ export class AccountStore implements Store {
   }
 
   async read(fd: StoreFd, options: ReadOptions): Promise<StoreResult<Bytes>> {
-    const handle = this.registry.getHandle(fd);
+    const handle = fdTable.get(fd);
     if (handle === undefined) return StoreResult.error('fd not exists');
     if (!handle.options.read) return StoreResult.error('permission denied');
     return this.router.invoke('read', handle.path.relative, [
@@ -985,7 +977,7 @@ export class AccountStore implements Store {
     data: Bytes,
     options: WriteOptions,
   ): Promise<StoreResult<void>> {
-    const handle = this.registry.getHandle(fd);
+    const handle = fdTable.get(fd);
     if (handle === undefined) return StoreResult.error('fd not exists');
     if (!handle.options.write) return StoreResult.error('permission denied');
     return this.router.invoke('write', handle.path.relative, [
@@ -999,7 +991,7 @@ export class AccountStore implements Store {
     fd: StoreFd,
     options: ReadDirOptions,
   ): Promise<StoreResult<string[]>> {
-    const handle = this.registry.getHandle(fd);
+    const handle = fdTable.get(fd);
     if (handle === undefined) return StoreResult.error('fd not exists');
     if (!handle.options.read) return StoreResult.error('permission denied');
     return this.router.invoke('readdir', handle.path.relative, [
@@ -1010,7 +1002,7 @@ export class AccountStore implements Store {
 
   async close(fd: StoreFd): Promise<StoreResult<void>> {
     this.pendingTokens.delete(fd);
-    return this.registry.unregisterHandle(fd);
+    return fdTable.remove(fd);
   }
 
   async watch(

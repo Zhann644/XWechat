@@ -1,17 +1,12 @@
 import { ulid } from 'ulid';
 import { MethodName, MethodUnion } from '@utils/method';
-import { Credential } from '@utils/cred';
 import { Path } from '@utils/path';
 import { Kernel } from './kernel';
-import type { Registry } from '@std/registry';
 import { Store } from './store';
 
 // ----- constructor
 
-export type StoreConstructor = new (
-  registry: Registry,
-  kernel: Kernel,
-) => Store;
+export type StoreConstructor = new (kernel: Kernel) => Store;
 
 // ----- stat
 
@@ -59,58 +54,6 @@ export const StoreFd = {
     return ulid() as StoreFd;
   },
 };
-
-export class StoreHandle {
-  readonly fd: StoreFd;
-  readonly type: StoreType;
-  readonly path: StorePath;
-  readonly options: StoreOptions;
-  /** open 时的身份快照：continue / logout 这类节点靠它拿 uid / token。 */
-  readonly credential: Credential;
-
-  private constructor(
-    fd: StoreFd,
-    type: StoreType,
-    path: StorePath,
-    options: StoreOptions,
-    credential: Credential,
-  ) {
-    this.fd = fd;
-    this.type = type;
-    this.path = path;
-    this.options = options;
-    this.credential = credential;
-  }
-
-  /**
-   * 只在 Store 内部使用：调用方已经在一次 kernel.invoke 里，这里再进一次
-   * kernel 只会自我串行，所以直接操作注册表。
-   */
-  static async create(
-    registry: Registry,
-    type: StoreType,
-    path: StorePath,
-    options: StoreOptions,
-    credential: Credential,
-  ): Promise<StoreResult<StoreHandle>> {
-    const handle = new StoreHandle(
-      StoreFd.generate(),
-      type,
-      path,
-      options,
-      credential,
-    );
-    const result = registry.registerHandle(handle);
-    if (!result.ok) return result;
-    return StoreResult.ok(handle);
-  }
-
-  can(options: StoreOptions): boolean {
-    if (options.read && !this.options.read) return false;
-    if (options.write && !this.options.write) return false;
-    return true;
-  }
-}
 
 // ----- error/result
 

@@ -8,13 +8,14 @@ import {
   Kernel,
   Path,
   ReadOptions,
-  Registry,
   StoreOptions,
   StorePath,
   WriteOptions,
 } from '@kernel';
+import type { MountStore } from '@std/mount';
 import { AccountStore } from '@stores/account';
 import { GroupStore } from '@stores/group';
+import { configureStores, root as storeRoot } from '@stores/runtime';
 
 export type AccountActor =
   'anon' | 'guest' | 'alice' | 'bob' | 'loginAlice' | 'gateway';
@@ -24,6 +25,8 @@ export type GroupActor =
 
 export type AccountFixture = {
   readonly store: AccountStore;
+  readonly root: MountStore;
+  readonly kernel: Kernel;
   readonly actors: Readonly<Record<AccountActor, Credential>>;
   readonly aliceUid: string;
   readonly aliceUxid: string;
@@ -153,9 +156,11 @@ async function register(
 }
 
 export async function createAccountFixture(): Promise<AccountFixture> {
-  const registry = new Registry();
-  const kernel = new Kernel(registry);
-  const store = new AccountStore(registry, kernel, ':memory:');
+  configureStores({ accountDb: ':memory:' });
+  const kernel = new Kernel(storeRoot);
+  storeRoot.attachKernel(kernel);
+  const store = new AccountStore(kernel);
+  storeRoot.mount(Path.from('/account') as Path, store);
 
   const aliceUxid = 'alice_uxid01';
   const alice = await register(store, 'secret', aliceUxid);
@@ -174,11 +179,16 @@ export async function createAccountFixture(): Promise<AccountFixture> {
 
   return {
     store,
+    root: storeRoot,
+    kernel,
     actors,
     aliceUid: alice.uid,
     aliceUxid,
     bobUid: bob.uid,
-    dispose: () => store.dispose(),
+    dispose: () => {
+      storeRoot.unmount(Path.from('/account') as Path);
+      store.dispose();
+    },
   };
 }
 
@@ -349,9 +359,11 @@ async function inviteMember(
 
 export async function createGroupFixture(): Promise<GroupFixture> {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'xwechat-matrix-'));
-  const registry = new Registry();
-  const kernel = new Kernel(registry);
-  const store = new GroupStore(registry, kernel, root);
+  configureStores({ groupsDir: root });
+  const kernel = new Kernel(storeRoot);
+  storeRoot.attachKernel(kernel);
+  const store = new GroupStore(kernel);
+  storeRoot.mount(Path.from('/group') as Path, store);
 
   const owners: Record<GroupActor, string> = {
     owner: 'u-owner',
@@ -417,6 +429,7 @@ export async function createGroupFixture(): Promise<GroupFixture> {
     root,
     groups,
     dispose: () => {
+      storeRoot.unmount(Path.from('/group') as Path);
       fs.rmSync(root, { recursive: true, force: true });
     },
   };

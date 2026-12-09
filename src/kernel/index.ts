@@ -41,7 +41,6 @@ export type {
   KernelWatchSink,
 } from './store-utils';
 export {
-  StoreHandle,
   StoreFd,
   StoreResult,
   StoreCallResult,
@@ -56,6 +55,8 @@ export {
   toWire,
   fromWire,
 } from './store-utils';
+
+export { StoreHandle } from '@std/fd';
 
 // ----- 日志（Kernel.logger 的类型）
 

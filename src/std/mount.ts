@@ -1,15 +1,13 @@
 import {
   Bytes,
   Credential,
+  Kernel,
   Path,
   ReadDirOptions,
   ReadOptions,
-  Registry,
-  Kernel,
   readdirPage,
   Store,
   StoreFd,
-  StoreHandle,
   StoreOptions,
   StorePath,
   StoreResult,
@@ -17,75 +15,88 @@ import {
   WatchOptions,
   WriteOptions,
 } from '@kernel';
+import { FdTable, StoreHandle } from './fd';
 
-/**
- * 前缀路由 store：自己不留数据，只把调用分发给 registry 里挂得更深的 store。
- *
- * - 挂在根上时它就是 master，是 kernel.invoke 的入口；
- * - 只做最长前缀匹配与路径切分，权限与业务语义全部在具体 store 里；
- * - fd 不带任何本地状态：句柄里留着 StorePath.absolute，回来时按它重新路由；
- * - 挂载点本身由它合成为目录（根、以及更深挂载点的祖先），所以 `ls /` 能看到
- *   下面挂了什么，`stat /` 也有结果。
- */
-
-/** 一次路由的结果：命中的挂载前缀 + 那个 store。 */
 type Route = {
   readonly prefix: Path;
   readonly store: Store;
 };
 
-export class FsStore implements Store {
-  readonly registry: Registry;
-  readonly kernel: Kernel;
+type Mount = {
+  readonly prefix: Path;
+  readonly store: Store;
+};
 
-  constructor(registry: Registry, kernel: Kernel) {
-    this.registry = registry;
-    this.kernel = kernel;
+/**
+ * 根挂载表。host 创建它并交给 Kernel 作为 root Store。
+ * 不是 Kernel 的一部分，也不注入 Store 构造器。
+ */
+export class MountStore implements Store {
+  private readonly fd: FdTable;
+  private readonly mounts = new Map<string, Mount>();
+  private kernel: Kernel | undefined;
+
+  constructor(fd: FdTable) {
+    this.fd = fd;
   }
 
-  // ----- 路由
+  attachKernel(kernel: Kernel): void {
+    this.kernel = kernel;
+    for (const mount of this.mounts.values())
+      kernel.bindWatchPath(mount.store, mount.prefix);
+  }
 
-  /** 最长前缀匹配；自己不算候选，否则会无限自调用。 */
+  mount(prefix: Path, store: Store): StoreResult<void> {
+    const key = prefix.key();
+    if (this.mounts.has(key)) return StoreResult.error('already exists');
+    this.mounts.set(key, { prefix, store });
+    this.kernel?.bindWatchPath(store, prefix);
+    return StoreResult.ok();
+  }
+
+  unmount(prefix: Path): StoreResult<number> {
+    const mount = this.mounts.get(prefix.key());
+    if (mount === undefined) return StoreResult.error('not found');
+    this.mounts.delete(prefix.key());
+    const dropped = this.fd.drop(prefix);
+    if (this.kernel !== undefined) void this.kernel.closeWatches(mount.store);
+    return StoreResult.ok(dropped);
+  }
+
+  list(): readonly Mount[] {
+    return [...this.mounts.values()];
+  }
+
+  get(prefix: Path): Store | undefined {
+    return this.mounts.get(prefix.key())?.store;
+  }
+
   private resolve(path: Path): Route | undefined {
     let best: Route | undefined;
-
-    for (const [key, store] of this.registry.list()) {
-      if (store === this) continue;
-
-      const prefix = Path.from(key) as Path;
-      if (!path.startsWith(prefix)) continue;
-      if (best === undefined || prefix.length > best.prefix.length)
-        best = { prefix, store };
+    for (const mount of this.mounts.values()) {
+      if (!path.startsWith(mount.prefix)) continue;
+      if (best === undefined || mount.prefix.length > best.prefix.length)
+        best = mount;
     }
-
     return best;
   }
 
-  /**
-   * 挂在这个位置下面的子项，用来把挂载点拼成目录项。
-   * 只看「下一段」而不是只看直接子目录：`/a/b` 挂上 store 时，`/` 也要能看到 `a`。
-   */
   private mountChildren(path: Path): string[] {
     const names: string[] = [];
-
-    for (const [key] of this.registry.list()) {
-      const prefix = Path.from(key) as Path;
+    for (const mount of this.mounts.values()) {
+      const prefix = mount.prefix;
       if (prefix.isRoot || prefix.length <= path.length) continue;
       if (!prefix.startsWith(path)) continue;
-
       const name = prefix.at(path.length) as string;
       if (!names.includes(name)) names.push(name);
     }
-
     return names.sort();
   }
 
-  /** 这个路径本身是合成目录吗：根，或者某个挂载点还没到（的祖先）。 */
   private isMountDir(path: Path): boolean {
     return path.isRoot || this.mountChildren(path).length > 0;
   }
 
-  /** 切成目标 store 看到的路径：relative 相对它自己的挂载点。 */
   private storePath(absolute: Path, prefix: Path): StorePath {
     return StorePath.of(absolute, absolute.rest(prefix.length));
   }
@@ -94,31 +105,19 @@ export class FsStore implements Store {
     return { type: 'd', size: 0 };
   }
 
-  // ----- 文件
-
   async open(
     cred: Credential,
     path: StorePath,
     options: StoreOptions,
   ): Promise<StoreResult<StoreFd>> {
     const route = this.resolve(path.absolute);
-
-    // 没有 store 落在这一层：合成目录只用来过渡，能列不能写。
     if (route === undefined) {
       if (!this.isMountDir(path.absolute))
         return StoreResult.error('not found');
       if (options.write) return StoreResult.error('is a directory');
-
-      const handle = await StoreHandle.create(
-        this.registry,
-        'd',
-        path,
-        options,
-        cred,
-      );
+      const handle = StoreHandle.create(this.fd, 'd', path, options, cred);
       return handle.ok ? StoreResult.ok(handle.value.fd) : handle;
     }
-
     return route.store.open(
       cred,
       this.storePath(path.absolute, route.prefix),
@@ -127,12 +126,10 @@ export class FsStore implements Store {
   }
 
   async read(fd: StoreFd, options: ReadOptions): Promise<StoreResult<Bytes>> {
-    const handle = this.registry.getHandle(fd);
+    const handle = this.fd.get(fd);
     if (handle === undefined) return StoreResult.error('fd not exists');
-
     const route = this.resolve(handle.path.absolute);
     if (route === undefined) return StoreResult.error('is a directory');
-
     return route.store.read(fd, options);
   }
 
@@ -141,12 +138,10 @@ export class FsStore implements Store {
     data: Bytes,
     options: WriteOptions,
   ): Promise<StoreResult<void>> {
-    const handle = this.registry.getHandle(fd);
+    const handle = this.fd.get(fd);
     if (handle === undefined) return StoreResult.error('fd not exists');
-
     const route = this.resolve(handle.path.absolute);
     if (route === undefined) return StoreResult.error('is a directory');
-
     return route.store.write(fd, data, options);
   }
 
@@ -154,35 +149,28 @@ export class FsStore implements Store {
     fd: StoreFd,
     options: ReadDirOptions,
   ): Promise<StoreResult<string[]>> {
-    const handle = this.registry.getHandle(fd);
+    const handle = this.fd.get(fd);
     if (handle === undefined) return StoreResult.error('fd not exists');
-
     const absolute = handle.path.absolute;
     const mounted = this.mountChildren(absolute);
     const route = this.resolve(absolute);
-
     if (route === undefined) {
       if (!this.isMountDir(absolute))
         return StoreResult.error('not a directory');
       return StoreResult.ok(readdirPage(mounted, options));
     }
-
-    // 真实目录的内容 + 挂在它下面的子 store，合成一份列表。
     const listed = await route.store.readdir(fd, options);
     if (!listed.ok) return listed;
-
     const names = [...listed.value];
     for (const name of mounted) if (!names.includes(name)) names.push(name);
     return StoreResult.ok(readdirPage(names, options));
   }
 
   async close(fd: StoreFd): Promise<StoreResult<void>> {
-    const handle = this.registry.getHandle(fd);
+    const handle = this.fd.get(fd);
     if (handle === undefined) return StoreResult.error('fd not exists');
-
     const route = this.resolve(handle.path.absolute);
-    if (route === undefined) return this.registry.unregisterHandle(fd);
-
+    if (route === undefined) return this.fd.remove(fd);
     return route.store.close(fd);
   }
 
@@ -200,8 +188,6 @@ export class FsStore implements Store {
     );
   }
 
-  // ----- 目录
-
   async rename(
     cred: Credential,
     from: StorePath,
@@ -211,10 +197,8 @@ export class FsStore implements Store {
     const target = this.resolve(to.absolute);
     if (source === undefined || target === undefined)
       return StoreResult.error('not found');
-
     if (source.prefix.key() !== target.prefix.key())
       return StoreResult.error('invalid argument');
-
     return source.store.rename(
       cred,
       this.storePath(from.absolute, source.prefix),
@@ -225,7 +209,6 @@ export class FsStore implements Store {
   async unlink(cred: Credential, path: StorePath): Promise<StoreResult<void>> {
     const route = this.resolve(path.absolute);
     if (route === undefined) return StoreResult.error('not found');
-
     return route.store.unlink(
       cred,
       this.storePath(path.absolute, route.prefix),
@@ -237,13 +220,11 @@ export class FsStore implements Store {
     path: StorePath,
   ): Promise<StoreResult<StoreStat>> {
     const route = this.resolve(path.absolute);
-
     if (route === undefined) {
       if (!this.isMountDir(path.absolute))
         return StoreResult.error('not found');
       return StoreResult.ok(this.statOfDir());
     }
-
     return route.store.getattr(
       cred,
       this.storePath(path.absolute, route.prefix),
@@ -251,17 +232,20 @@ export class FsStore implements Store {
   }
 
   async mkdir(cred: Credential, path: StorePath): Promise<StoreResult<void>> {
-    // 挂载点是内核命令挂的，这里不能凭空建。
     const route = this.resolve(path.absolute);
     if (route === undefined) return StoreResult.error('not found');
-
-    return route.store.mkdir(cred, this.storePath(path.absolute, route.prefix));
+    return route.store.mkdir(
+      cred,
+      this.storePath(path.absolute, route.prefix),
+    );
   }
 
   async rmdir(cred: Credential, path: StorePath): Promise<StoreResult<void>> {
     const route = this.resolve(path.absolute);
     if (route === undefined) return StoreResult.error('not found');
-
-    return route.store.rmdir(cred, this.storePath(path.absolute, route.prefix));
+    return route.store.rmdir(
+      cred,
+      this.storePath(path.absolute, route.prefix),
+    );
   }
 }

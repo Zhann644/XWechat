@@ -11,7 +11,6 @@ import { monotonicFactory, ulid } from 'ulid';
 import { ModuleGraph, ModuleExports } from '@utils/module-graph';
 
 import { Kernel } from '@kernel/kernel';
-import { Registry } from '@std/registry';
 import { Path } from '@utils/path';
 import { DatabaseSync } from './sqlite';
 import { KernelServer } from '@transport/server';
@@ -21,9 +20,10 @@ import { initLogger } from './cli';
 import * as credModule from '@utils/cred';
 import * as kernelModule from '@kernel/kernel';
 import * as pathModule from '@utils/path';
-import * as registryModule from '@std/registry';
 import * as storeRouterModule from '@std/route';
 import * as storeUtils from '@kernel/store-utils';
+import { StoreHandle } from '@std/fd';
+import * as storesRuntime from '@stores/runtime';
 
 /**
  * 可执行入口：交互终端 + unix socket 服务端 + stores 热重载。
@@ -38,11 +38,12 @@ const storeExternals = new Map<string, ModuleExports>([
       ...credModule,
       ...kernelModule,
       ...pathModule,
-      ...registryModule,
       ...storeRouterModule,
       ...storeUtils,
+      StoreHandle,
     },
   ],
+  ['@stores/runtime', storesRuntime],
   ['ulid', { ulid, monotonicFactory }],
   // stores 里用到的 Node 内置模块：esbuild 会把 node:xxx 归一成裸名，
   // vm 的模块图只认这里显式提供的键。
@@ -55,8 +56,8 @@ const storeExternals = new Map<string, ModuleExports>([
   ['@kernel/sqlite', { DatabaseSync }],
 ]);
 
-const storeRegistry = new Registry();
-const storeKernel = new Kernel(storeRegistry);
+const storeKernel = new Kernel(storesRuntime.root);
+storesRuntime.root.attachKernel(storeKernel);
 
 const logger = storeKernel.logger;
 
@@ -102,26 +103,23 @@ function remount(stores: readonly StoreConstructor[]): string[] {
   );
   const notes: string[] = [];
 
-  for (const [prefix, store] of [...storeRegistry.list()]) {
-    const prefixPath = Path.from(prefix) || Path.root;
+  for (const mount of storesRuntime.root.list()) {
+    const prefixPath = mount.prefix;
+    const store = mount.store;
     const name = store.constructor.name;
     const StoreClass = byName.get(name);
 
     if (StoreClass === undefined) {
       disposeStore(store);
-      storeRegistry.unregister(prefixPath);
-      storeRegistry.dropHandles(prefixPath);
+      storesRuntime.root.unmount(prefixPath);
       notes.push(`-${prefixPath.toString()} (${name} gone)`);
       continue;
     }
 
     // 旧句柄指向旧实例的语义，换代码后一律作废。
     disposeStore(store);
-    storeRegistry.dropHandles(prefixPath);
-    storeRegistry.register(
-      prefixPath,
-      new StoreClass(storeRegistry, storeKernel),
-    );
+    storesRuntime.root.unmount(prefixPath);
+    storesRuntime.root.mount(prefixPath, new StoreClass(storeKernel));
     notes.push(`${prefixPath.toString()} (${name})`);
   }
 
@@ -180,13 +178,10 @@ async function runCommand(cmd: string, args: string[]) {
       }
       // 挂载是结构变更：走 commit，等在途调用收尾后再换 registry，避免半截状态。
       const failure = await storeKernel.commit(() => {
-        if (storeRegistry.get(prefix) !== undefined)
+        if (storesRuntime.root.get(prefix) !== undefined)
           return `${prefix.toString()} is already mounted, rmst it first`;
 
-        storeRegistry.register(
-          prefix,
-          new StoreClass(storeRegistry, storeKernel),
-        );
+        storesRuntime.root.mount(prefix, new StoreClass(storeKernel));
         return undefined;
       });
       if (failure !== undefined) {
@@ -208,10 +203,10 @@ async function runCommand(cmd: string, args: string[]) {
       {
         // 只有 prefix 看不出挂的是什么，带上 store 类名。
         const mounts: string[] = [];
-        for (const [prefix, store] of storeRegistry.list()) {
-          const name = '/' + prefix;
-          mounts.push(`${name}\t${store.constructor.name}`);
-        }
+        for (const mount of storesRuntime.root.list())
+          mounts.push(
+            `${mount.prefix.toString()}\t${mount.store.constructor.name}`,
+          );
         logger.emit(
           'result',
           'info',
@@ -231,14 +226,16 @@ async function runCommand(cmd: string, args: string[]) {
       }
       // 卸载同样是结构变更；顺便把该前缀名下的句柄一起作废。
       const report = await storeKernel.commit(() => {
-        const mounted = storeRegistry.get(prefix);
+        const mounted = storesRuntime.root.get(prefix);
         if (mounted === undefined)
           return { failure: `${prefix.toString()} is not mounted` };
 
         disposeStore(mounted);
-        storeRegistry.unregister(prefix);
-        const dropped = storeRegistry.dropHandles(prefix);
-        return { failure: undefined, dropped };
+        const removed = storesRuntime.root.unmount(prefix);
+        return {
+          failure: removed.ok ? undefined : removed.error,
+          dropped: removed.ok ? removed.value : 0,
+        };
       });
       if (report.failure !== undefined) {
         logger.emit('result', 'fatal', report.failure);

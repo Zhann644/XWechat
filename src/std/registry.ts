@@ -1,5 +1,6 @@
 import { Store } from '@kernel/store';
-import { StoreFd, StoreHandle, StoreResult } from '@kernel/store-utils';
+import { StoreFd, StoreResult } from '@kernel/store-utils';
+import { StoreHandle } from './fd';
 import { Path } from '@utils/path';
 
 export class Registry {

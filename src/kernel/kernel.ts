@@ -1,6 +1,5 @@
 import { IOEmitter } from '@utils/io-emitter';
 import { Path } from '@utils/path';
-import { Registry } from '@std/registry';
 import type { Store } from './store';
 import {
   KernelWatchSink,
@@ -22,26 +21,16 @@ type WatchRecord = {
   seq: number;
 };
 
-/**
- * 内核：一个 registry + 一条串行队列，是 store 调用的唯一入口。
- *
- * - commit：结构变更（挂载/卸载/热重载）按登记顺序串行执行；
- * - invoke：外部 store 调用，不排队，直接落到 master store。
- *
- * 进程边界在 server.ts / client.ts，这里不区分调用来自本地还是另一个进程。
- */
+/** Kernel 只管调用和 watch，不持有 fd/mount/route/registry。 */
 export class Kernel {
-  readonly registry: Registry;
   readonly logger = new IOEmitter();
 
   private tail: Promise<unknown> = Promise.resolve();
   private readonly watches = new Map<StoreFd, WatchRecord>();
+  private readonly watchPaths = new Map<Store, Path>();
 
-  constructor(registry: Registry) {
-    this.registry = registry;
-  }
+  constructor(private readonly root: Store) {}
 
-  /** 结构变更串行执行；前面的 commit 失败不会卡住后面的。 */
   commit<T>(fn: () => T | Promise<T>): Promise<T> {
     const run = this.tail.then(() => fn());
     this.tail = this.settle(run);
@@ -56,32 +45,16 @@ export class Kernel {
     }
   }
 
-  // ----- 向内
-
-  /**
-   * 接受外部调用：按方法名索引 store，结果原样回帧。
-   *
-   * 不排队。结构变更与在途调用之间没有隔离——卸载时被 drop 的句柄会让
-   * 那次调用后续的 read/write 返回 'fd not exists'，调用方要能接受。
-   */
   async invoke(call: StoreCallRequest): Promise<StoreCallResult> {
-    const master = this.registry.getMaster();
-    if (master === undefined)
-      return StoreCallResult.error('master store not exists');
-
-    // 必须带接收者调用：store 都是类实例，方法里要用 this.registry / this.xxx。
-    const method: unknown = master[call.name];
+    const method: unknown = this.root[call.name];
     if (typeof method !== 'function')
       return StoreCallResult.error('store method not exists');
 
     const fn = method as (...args: unknown[]) => Promise<StoreResult<unknown>>;
     try {
-      // 接收者和参数都要给：store 方法里要用 this.registry / this.xxx。
-      const result = await fn.apply(master, [...call.args]);
-      // 外层只表示“传输成功”，业务结果原样放进 value。
+      const result = await fn.apply(this.root, [...call.args]);
       return StoreCallResult.ok(result);
     } catch (error) {
-      // 静默吞掉的话，调用方只看到 EIO，查不出是哪一步炸的。
       this.logger.emit(
         'log',
         'warn',
@@ -91,12 +64,6 @@ export class Kernel {
     }
   }
 
-  // ----- watch
-
-  /**
-   * 注册一个 watch。store.watch 仍走普通 invoke；成功后 Kernel 记住
-   * fd → sink，后续由 Store 调 publish 推事件。
-   */
   async watch(
     request: WatchRequest,
     sink: KernelWatchSink,
@@ -108,10 +75,9 @@ export class Kernel {
     if (typeof fd !== 'string') return StoreCallResult.error('call failed');
     if (this.watches.has(fd)) return StoreCallResult.error('call failed');
 
-    const path = request.args[1].absolute;
     this.watches.set(fd, {
       fd,
-      path,
+      path: request.args[1].absolute,
       recursive: request.args[2].recursive ?? false,
       sink,
       seq: 0,
@@ -119,18 +85,27 @@ export class Kernel {
     return result;
   }
 
-  /** 先删订阅，再关 store fd；关闭失败也保持“已取消订阅”。 */
   closeWatch(fd: StoreFd): Promise<StoreCallResult> {
     this.watches.delete(fd);
     return this.invoke({ name: 'close', args: [fd] });
   }
 
-  /**
-   * Store 业务变更后发布相对事件；Kernel 负责补挂载前缀、匹配 watch、
-   * 生成 seq，并调用对应连接的 sink。
-   */
+  bindWatchPath(store: Store, prefix: Path): void {
+    this.watchPaths.set(store, prefix);
+  }
+
+  async closeWatches(store: Store): Promise<void> {
+    const prefix = this.watchPaths.get(store);
+    this.watchPaths.delete(store);
+    if (prefix === undefined) return;
+    for (const watch of [...this.watches.values()]) {
+      if (!watch.path.startsWith(prefix)) continue;
+      await this.closeWatch(watch.fd);
+    }
+  }
+
   publish(store: Store, event: StoreEvent): void {
-    const prefix = this.prefixOf(store);
+    const prefix = this.watchPaths.get(store);
     const relative = Path.from(event.path);
     if (prefix === undefined || relative === undefined) return;
 
@@ -162,14 +137,6 @@ export class Kernel {
         );
       }
     }
-  }
-
-  private prefixOf(store: Store): Path | undefined {
-    for (const [key, candidate] of this.registry.list()) {
-      if (candidate !== store) continue;
-      return Path.from(key);
-    }
-    return undefined;
   }
 
   private matches(watch: WatchRecord, path: Path): boolean {

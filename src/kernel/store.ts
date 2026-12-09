@@ -1,6 +1,4 @@
 import { Credential } from '@utils/cred';
-import type { Registry } from '@std/registry';
-import { Kernel } from './kernel';
 import {
   Bytes,
   ReadDirOptions,
@@ -23,9 +21,6 @@ import {
  * 权限由各个 Store 按自己的业务规则判定（谁能碰哪些节点），路由层不管。
  */
 export interface Store {
-  readonly registry: Registry;
-  readonly kernel: Kernel;
-
   open(
     cred: Credential,
     path: StorePath,

@@ -12,6 +12,7 @@ import {
   WriteOptions,
 } from '@kernel';
 import { GroupStore } from '@stores/group';
+import { configureStores } from '@stores/runtime';
 import { createAccountFixture } from '@matrix/fixtures';
 
 function storePath(value: string): StorePath {
@@ -23,12 +24,9 @@ function storePath(value: string): StorePath {
 test('群主删号：admin 继承，无 admin 解散', async () => {
   const fixture = await createAccountFixture();
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'xwechat-owner-'));
-  const groups = new GroupStore(
-    fixture.store.registry,
-    fixture.store.kernel,
-    path.join(root, 'groups'),
-  );
-  fixture.store.registry.register(Path.of('group') ?? Path.root, groups);
+  configureStores({ groupsDir: path.join(root, 'groups') });
+  const groups = new GroupStore(fixture.kernel);
+  fixture.root.mount(Path.from('/group') as Path, groups);
 
   try {
     const owner = fixture.actors.alice;

@@ -11,7 +11,7 @@ export type KernelProcess = {
 };
 
 /**
- * 起一个真的 dist/kernel.js，等 socket 就绪，挂上 FsStore、AccountStore 和 GroupStore。
+ * 起一个真的 dist/kernel.js，等 socket 就绪，挂上 AccountStore 和 GroupStore。
  * 调用方负责在结束时 stop() 并删掉 socket 所在目录。
  */
 export async function startKernel(
@@ -50,7 +50,6 @@ export async function startKernel(
   });
 
   await waitFor(() => fs.existsSync(socketPath), 'kernel socket');
-  child.stdin.write('mkst FsStore /\n');
   child.stdin.write('mkst AccountStore /account\n');
   child.stdin.write('mkst GroupStore /group\n');
   await waitFor(

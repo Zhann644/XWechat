@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from '@kernel/sqlite';
 import { monotonicFactory } from 'ulid';
-import { groupsDir } from './paths';
+import { fd as fdTable, storesConfig } from '@stores/runtime';
 import {
   Bytes,
   Credential,
@@ -13,7 +13,6 @@ import {
   ReadDirOptions,
   ReadOptions,
   readdirPage,
-  Registry,
   Store,
   StoreFd,
   StoreHandle,
@@ -176,9 +175,6 @@ CREATE TABLE IF NOT EXISTS messages (
 `;
 
 export class GroupStore implements Store {
-  readonly registry: Registry;
-  readonly kernel: Kernel;
-
   private readonly root: string;
   private readonly index: DatabaseSync;
   private readonly pendingCreates = new Map<StoreFd, string>();
@@ -186,10 +182,8 @@ export class GroupStore implements Store {
   private readonly pendingMessages = new Map<StoreFd, string>();
   private readonly router = new StoreRouter();
 
-  constructor(registry: Registry, kernel: Kernel, rootDir?: string) {
-    this.registry = registry;
-    this.kernel = kernel;
-    this.root = rootDir ?? groupsDir();
+  constructor(private readonly kernel: Kernel) {
+    this.root = storesConfig().groupsDir;
 
     mkdirSync(this.root, { recursive: true });
     this.index = new DatabaseSync(path.join(this.root, 'index.db'));
@@ -574,8 +568,8 @@ export class GroupStore implements Store {
     options: StoreOptions,
     credential: Credential,
   ): Promise<StoreResult<StoreFd>> {
-    const handle = await StoreHandle.create(
-      this.registry,
+    const handle = StoreHandle.create(
+      fdTable,
       type,
       storePath,
       options,
@@ -619,7 +613,7 @@ export class GroupStore implements Store {
     fd: StoreFd,
     fn: (handle: StoreHandle) => StoreResult<T> | Promise<StoreResult<T>>,
   ): Promise<StoreResult<T>> {
-    const handle = this.registry.getHandle(fd);
+    const handle = fdTable.get(fd);
     if (handle === undefined) return StoreResult.error('fd not exists');
     return fn(handle);
   }
@@ -1654,7 +1648,7 @@ export class GroupStore implements Store {
       StoreResult.error('is a directory'),
     );
     router.addRoute('read', 'create', async (fd, options) => {
-      const handle = this.registry.getHandle(fd);
+      const handle = fdTable.get(fd);
       if (handle === undefined) return StoreResult.error('fd not exists');
       let gid = this.pendingCreates.get(fd);
       if (gid === undefined) {
@@ -2042,7 +2036,7 @@ export class GroupStore implements Store {
       StoreResult.error('not a directory'),
     );
     router.addRoute('readdir', '<gid>', async (fd, options, gid) => {
-      const handle = this.registry.getHandle(fd);
+      const handle = fdTable.get(fd);
       if (handle === undefined) return StoreResult.error('fd not exists');
       if (this.group(gid) === undefined) return StoreResult.error('not found');
 
@@ -2066,7 +2060,7 @@ export class GroupStore implements Store {
       );
     });
     router.addRoute('readdir', '<gid>/settings', async (fd, options, gid) => {
-      const handle = this.registry.getHandle(fd);
+      const handle = fdTable.get(fd);
       if (handle === undefined) return StoreResult.error('fd not exists');
       if (this.group(gid) === undefined) return StoreResult.error('not found');
 
@@ -2090,7 +2084,7 @@ export class GroupStore implements Store {
       'readdir',
       '<gid>/settings/roles',
       async (fd, options, gid) => {
-        const handle = this.registry.getHandle(fd);
+        const handle = fdTable.get(fd);
         if (handle === undefined) return StoreResult.error('fd not exists');
         if (this.group(gid) === undefined)
           return StoreResult.error('not found');
@@ -2107,7 +2101,7 @@ export class GroupStore implements Store {
       'readdir',
       '<gid>/settings/roles/<name>',
       async (fd, options, gid, name) => {
-        const handle = this.registry.getHandle(fd);
+        const handle = fdTable.get(fd);
         if (handle === undefined) return StoreResult.error('fd not exists');
         if (this.group(gid) === undefined)
           return StoreResult.error('not found');
@@ -2125,7 +2119,7 @@ export class GroupStore implements Store {
       'readdir',
       '<gid>/settings/roles/<name>/permissions',
       async (fd, options, gid, name) => {
-        const handle = this.registry.getHandle(fd);
+        const handle = fdTable.get(fd);
         if (handle === undefined) return StoreResult.error('fd not exists');
         if (this.group(gid) === undefined)
           return StoreResult.error('not found');
@@ -2141,7 +2135,7 @@ export class GroupStore implements Store {
       },
     );
     router.addRoute('readdir', '<gid>/members', async (fd, options, gid) => {
-      const handle = this.registry.getHandle(fd);
+      const handle = fdTable.get(fd);
       if (handle === undefined) return StoreResult.error('fd not exists');
       if (this.group(gid) === undefined) return StoreResult.error('not found');
 
@@ -2159,7 +2153,7 @@ export class GroupStore implements Store {
       );
     });
     router.addRoute('readdir', '<gid>/messages', async (fd, options, gid) => {
-      const handle = this.registry.getHandle(fd);
+      const handle = fdTable.get(fd);
       if (handle === undefined) return StoreResult.error('fd not exists');
       if (this.group(gid) === undefined) return StoreResult.error('not found');
 
@@ -2186,7 +2180,7 @@ export class GroupStore implements Store {
       'readdir',
       '<gid>/messages/<mid>',
       async (fd, options, gid, mid) => {
-        const handle = this.registry.getHandle(fd);
+        const handle = fdTable.get(fd);
         if (handle === undefined) return StoreResult.error('fd not exists');
         if (this.group(gid) === undefined)
           return StoreResult.error('not found');
@@ -2203,7 +2197,7 @@ export class GroupStore implements Store {
       },
     );
     router.addRoute('readdir', '<gid>/invites', async (fd, options, gid) => {
-      const handle = this.registry.getHandle(fd);
+      const handle = fdTable.get(fd);
       if (handle === undefined) return StoreResult.error('fd not exists');
       if (this.group(gid) === undefined) return StoreResult.error('not found');
 
@@ -2225,7 +2219,7 @@ export class GroupStore implements Store {
       'readdir',
       '<gid>/invites/<code>',
       async (fd, options, gid, code) => {
-        const handle = this.registry.getHandle(fd);
+        const handle = fdTable.get(fd);
         if (handle === undefined) return StoreResult.error('fd not exists');
         if (this.group(gid) === undefined)
           return StoreResult.error('not found');
@@ -2243,7 +2237,7 @@ export class GroupStore implements Store {
       'readdir',
       '<gid>/applications',
       async (fd, options, gid) => {
-        const handle = this.registry.getHandle(fd);
+        const handle = fdTable.get(fd);
         if (handle === undefined) return StoreResult.error('fd not exists');
         if (this.group(gid) === undefined)
           return StoreResult.error('not found');
@@ -2651,7 +2645,7 @@ export class GroupStore implements Store {
   }
 
   async read(fd: StoreFd, options: ReadOptions): Promise<StoreResult<Bytes>> {
-    const handle = this.registry.getHandle(fd);
+    const handle = fdTable.get(fd);
     if (handle === undefined) return StoreResult.error('fd not exists');
     if (!handle.options.read) return StoreResult.error('permission denied');
     return this.router.invoke('read', handle.path.relative, [
@@ -2665,7 +2659,7 @@ export class GroupStore implements Store {
     data: Bytes,
     options: WriteOptions,
   ): Promise<StoreResult<void>> {
-    const handle = this.registry.getHandle(fd);
+    const handle = fdTable.get(fd);
     if (handle === undefined) return StoreResult.error('fd not exists');
     if (!handle.options.write) return StoreResult.error('permission denied');
     return this.router.invoke('write', handle.path.relative, [
@@ -2679,7 +2673,7 @@ export class GroupStore implements Store {
     fd: StoreFd,
     options: ReadDirOptions,
   ): Promise<StoreResult<string[]>> {
-    const handle = this.registry.getHandle(fd);
+    const handle = fdTable.get(fd);
     if (handle === undefined) return StoreResult.error('fd not exists');
     if (!handle.options.read) return StoreResult.error('permission denied');
     return this.router.invoke('readdir', handle.path.relative, [
@@ -2692,7 +2686,7 @@ export class GroupStore implements Store {
     this.pendingCreates.delete(fd);
     this.pendingInvites.delete(fd);
     this.pendingMessages.delete(fd);
-    return this.registry.unregisterHandle(fd);
+    return fdTable.remove(fd);
   }
 
   async watch(
@@ -2712,8 +2706,8 @@ export class GroupStore implements Store {
     if (!this.can(gid, cred.uid, 'messages.read'))
       return StoreResult.error('permission denied');
 
-    const handle = await StoreHandle.create(
-      this.registry,
+    const handle = StoreHandle.create(
+      fdTable,
       'f',
       storePath,
       StoreOptions.read,
