@@ -14,6 +14,7 @@
     "build": "tsup && tsc -p web/tsconfig.build-client.json",
     "build:kernel": "BUILD_ENTRY=kernel tsup",
     "build:gateway": "BUILD_ENTRY=gateway tsup",
+    "build:gateway-console": "BUILD_ENTRY=gateway-console tsup",
     "build:stores": "BUILD_ENTRY=stores tsup",
     "build:web": "tsc -p web/tsconfig.build-client.json && BUILD_ENTRY=web tsup",
     "typecheck": "tsc --noEmit && tsc -p web/tsconfig.json --noEmit",
@@ -25,6 +26,7 @@
     "format": "eslint --fix src tests web && prettier --write .",
     "start:kernel": "node --experimental-vm-modules --no-warnings=ExperimentalWarning dist/kernel.js",
     "start:gateway": "node dist/gateway.js",
+    "start:gateway-console": "node dist/gateway-console.js",
     "start:web": "node dist/web.js",
     "dev:web": "npm run build:web && node --import tsx web/server/main.ts"
   },
@@ -45,7 +47,6 @@
     "esbuild@0.28.2": true
   },
   "dependencies": {
-    "chokidar": "^6.0.0",
     "ulid": "^3.0.2"
   }
 }

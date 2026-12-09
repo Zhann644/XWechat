@@ -30,6 +30,7 @@
       "@std/*": ["./src/std/*"],
       "@transport/*": ["./src/transport/*"],
       "@host/*": ["./src/host/*"],
+      "@control/*": ["./src/control/*"],
       "@stores/*": ["./src/stores/*"],
       "@utils/*": ["./src/utils/*"],
       "@helpers/*": ["./tests/helpers/*"],

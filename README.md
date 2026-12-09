@@ -10,11 +10,13 @@
 
 | 路径                   | 作用                                                                                                   |
 | ---------------------- | ------------------------------------------------------------------------------------------------------ |
-| `src/kernel/`          | 内核：路径、registry、fd 句柄、并发排序、CLI、socket 服务端/客户端                                     |
-| `src/kernel/main.ts`   | 内核入口，构建成 `dist/kernel.js`；`index.ts` 是纯库出口                                               |
-| `src/kernel/sqlite.ts` | 给 vm 里的 store 提供 `DatabaseSync`（`@kernel/sqlite`）                                               |
-| `src/gateway/`         | WebSocket 客户端网关：转发 `call`，捕获游客 token 与 continue                                          |
-| `src/stores/`          | `FsStore`（前缀路由）、`AccountStore`（账号 / 游客 token / session）、`GroupStore`（群 / 成员 / 消息） |
+| `src/kernel/`          | Store 契约、Kernel 调度、内建 watch                                                                    |
+| `src/std/`             | FdTable、MountStore、StoreRouter 管理器                                                                |
+| `src/transport/`       | KernelServer / KernelClient 与帧协议                                                                   |
+| `src/host/`            | kernel daemon 入口、SQLite 适配                                                                        |
+| `src/control/`         | control socket 与 run(file) 脚本执行                                                                   |
+| `src/gateway/`         | WebSocket 数据网关 + gateway-console                                                                  |
+| `src/stores/`          | AccountStore、GroupStore、runtime（fd/root）                                                          |
 | `web/`                 | Web 客户端：浏览器 UI、静态服务、web 测试                                                              |
 | `docs/`                | 数据模型说明与伪代码                                                                                   |
 | `tests/`               | `node:test` 单测与端到端测试                                                                           |
@@ -39,25 +41,43 @@ npm run build
 npm run start:kernel
 ```
 
-内核终端里挂上 store：
+kernel 启动后只打印 data/control socket，不进入交互终端，也不自动挂载：
 
-```
-> mkst FsStore /
-mounted FsStore at /
-> mkst AccountStore /account
-mounted AccountStore at /account
-> mkst GroupStore /group
-mounted GroupStore at /group
+```text
+kernel data socket: /tmp/xwechat-kernel.sock
+kernel control socket: /tmp/xwechat-control.sock
 ```
 
-另开一个终端：
+另开一个终端启动数据网关：
 
 ```sh
 npm run start:gateway
 # gateway listening on 127.0.0.1:3081
 ```
 
-另开一个终端：
+再开一个终端启动管理控制台：
+
+```sh
+npm run start:gateway-console
+# kernel control: /tmp/xwechat-control.sock
+control> run ./bootstrap.js
+```
+
+`bootstrap.js` 自己完成挂载：
+
+```js
+const account = new stores.AccountStore(kernel);
+stores.root.mount(Path.from('/account'), account);
+
+const group = new stores.GroupStore(kernel);
+stores.root.mount(Path.from('/group'), group);
+
+return 'mounted';
+```
+
+控制台只有 `run <file>`、`help`、`exit`，没有 list/mount/unmount/status。
+
+Web 客户端另开终端：
 
 ```sh
 npm run start:web
@@ -282,6 +302,7 @@ probe 报告只写 `tests/matrix/.generated/`，不进 git。
 | 变量                     | 作用                                                          |
 | ------------------------ | ------------------------------------------------------------- |
 | `XWECHAT_SOCKET`         | kernel unix socket 路径，默认 `/tmp/xwechat-kernel.sock`      |
+| `XWECHAT_CONTROL_SOCKET` | kernel control socket，默认 `/tmp/xwechat-control.sock`       |
 | `XWECHAT_DATA_DIR`       | 数据根目录，默认 `./data`                                     |
 | `XWECHAT_DB`             | AccountStore 的 SQLite 路径，默认 `<data>/accounts.db`        |
 | `XWECHAT_GROUPS_DIR`     | GroupStore 的根目录，默认 `<data>/groups`                     |
@@ -298,13 +319,13 @@ probe 报告只写 `tests/matrix/.generated/`，不进 git。
 | 脚本                                               | 作用                                                            |
 | -------------------------------------------------- | --------------------------------------------------------------- |
 | `build`                                            | 构建 kernel/gateway/web 入口与 `dist/stores.js`，再编译浏览器端 |
-| `build:kernel` / `build:gateway` / `build:stores`  | 单入口构建                                                      |
+| `build:kernel` / `build:gateway` / `build:gateway-console` / `build:stores` | 单入口构建                                      |
 | `build:web`                                        | 构建 `dist/web.js` 和 `web/dist/client`                         |
 | `typecheck`                                        | 根 `tsc --noEmit` + `web/tsconfig.json`                         |
 | `lint`                                             | `eslint src tests web`                                          |
 | `test` / `test:matrix` / `test:web` / `test:probe` | 全量测试 / 矩阵测试 / 静态服务+直连 gateway 测试 / probe        |
 | `format`                                           | prettier                                                        |
-| `start:kernel` / `start:gateway` / `start:web`     | 运行对应入口（web 静态服务默认 <http://127.0.0.1:3082>）        |
+| `start:kernel` / `start:gateway` / `start:gateway-console` / `start:web` | 运行对应入口（web 静态服务默认 <http://127.0.0.1:3082>） |
 | `dev:web`                                          | 构建浏览器端后用 tsx 运行静态服务                               |
 
 ## 当前限制

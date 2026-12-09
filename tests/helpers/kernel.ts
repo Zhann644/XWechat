@@ -1,18 +1,21 @@
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
+import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { ControlClient } from '@control/client';
 import { waitFor } from './time';
 
 export type KernelProcess = {
   readonly child: ChildProcess;
   readonly output: () => string;
+  readonly controlSocket: string;
   stop(): void;
 };
 
 /**
- * 起一个真的 dist/kernel.js，等 socket 就绪，挂上 AccountStore 和 GroupStore。
- * 调用方负责在结束时 stop() 并删掉 socket 所在目录。
+ * 起一个真的 dist/kernel.js，等 data/control socket 就绪，
+ * 再通过 control run 脚本挂上 AccountStore 和 GroupStore。
  */
 export async function startKernel(
   repoRoot: string,
@@ -20,7 +23,22 @@ export async function startKernel(
   dbPath?: string,
 ): Promise<KernelProcess> {
   let output = '';
-  const groupsDir = path.join(path.dirname(dbPath ?? socketPath), 'groups');
+  const dir = path.dirname(dbPath ?? socketPath);
+  const groupsDir = path.join(dir, 'groups');
+  const controlSocket = path.join(dir, 'control.sock');
+  const bootstrap = path.join(dir, 'bootstrap.js');
+
+  fs.writeFileSync(
+    bootstrap,
+    [
+      "const account = new stores.AccountStore(kernel);",
+      "stores.root.mount(Path.from('/account'), account);",
+      "const group = new stores.GroupStore(kernel);",
+      "stores.root.mount(Path.from('/group'), group);",
+      'return "mounted";',
+      '',
+    ].join('\n'),
+  );
 
   const child = spawn(
     process.execPath,
@@ -34,10 +52,11 @@ export async function startKernel(
       env: {
         ...process.env,
         XWECHAT_SOCKET: socketPath,
+        XWECHAT_CONTROL_SOCKET: controlSocket,
         ...(dbPath === undefined ? {} : { XWECHAT_DB: dbPath }),
         XWECHAT_GROUPS_DIR: groupsDir,
       },
-      stdio: ['pipe', 'pipe', 'pipe'],
+      stdio: ['ignore', 'pipe', 'pipe'],
     },
   );
   child.stdout.setEncoding('utf8');
@@ -50,18 +69,24 @@ export async function startKernel(
   });
 
   await waitFor(() => fs.existsSync(socketPath), 'kernel socket');
-  child.stdin.write('mkst AccountStore /account\n');
-  child.stdin.write('mkst GroupStore /group\n');
   await waitFor(
-    () =>
-      output.includes('mounted AccountStore at /account') &&
-      output.includes('mounted GroupStore at /group'),
-    'stores mounted',
+    () => fs.existsSync(controlSocket),
+    'kernel control socket',
   );
+
+  const client = await ControlClient.connect(controlSocket);
+  if (typeof client === 'string') assert.fail(client);
+  try {
+    const result = await client.run(bootstrap);
+    if (!result.ok) assert.fail(`bootstrap failed: ${result.error}`);
+  } finally {
+    client.close();
+  }
 
   return {
     child,
     output: () => output,
+    controlSocket,
     stop: () => child.kill('SIGKILL'),
   };
 }
