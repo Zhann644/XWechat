@@ -41,7 +41,9 @@ export class GatewayServer {
     return new Promise((resolve) => {
       const server = http.createServer(
         (_request: IncomingMessage, response: ServerResponse) => {
-          response.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+          response.writeHead(404, {
+            'Content-Type': 'text/plain; charset=utf-8',
+          });
           response.end('not found\n');
         },
       );
@@ -80,11 +82,7 @@ export class GatewayServer {
     this.server.closeAllConnections();
   }
 
-  private accept(
-    request: IncomingMessage,
-    socket: Socket,
-    head: Buffer,
-  ): void {
+  private accept(request: IncomingMessage, socket: Socket, head: Buffer): void {
     const url = request.url ?? '';
     const pathname = url.split('?', 1)[0] ?? '';
     if (pathname !== '/ws') {

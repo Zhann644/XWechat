@@ -5,8 +5,7 @@ import { ControlClient } from '@control/client';
 const DEFAULT_SOCKET = '/tmp/xwechat-control.sock';
 
 async function main(): Promise<number> {
-  const socketPath =
-    process.env['XWECHAT_CONTROL_SOCKET'] ?? DEFAULT_SOCKET;
+  const socketPath = process.env['XWECHAT_CONTROL_SOCKET'] ?? DEFAULT_SOCKET;
   const client = await ControlClient.connect(socketPath);
   if (typeof client === 'string') {
     process.stderr.write(`cannot connect to control socket: ${client}\n`);

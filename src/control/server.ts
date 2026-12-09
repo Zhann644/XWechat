@@ -140,18 +140,18 @@ export class ControlServer {
     });
 
     try {
-      const run = vm.runInContext(
-        `(async () => {\n${source}\n})()`,
-        sandbox,
-        { timeout: 5000, filename: path.basename(file) },
-      );
+      const run = vm.runInContext(`(async () => {\n${source}\n})()`, sandbox, {
+        timeout: 5000,
+        filename: path.basename(file),
+      });
       const value = await Promise.race([
         Promise.resolve(run),
         new Promise<typeof SCRIPT_TIMEOUT>((resolve) =>
           setTimeout(() => resolve(SCRIPT_TIMEOUT), 5000),
         ),
       ]);
-      if (value === SCRIPT_TIMEOUT) return { ok: false, error: 'script timeout' };
+      if (value === SCRIPT_TIMEOUT)
+        return { ok: false, error: 'script timeout' };
       return { ok: true, value: jsonValue(value) };
     } catch (error) {
       return { ok: false, error: String(error) };

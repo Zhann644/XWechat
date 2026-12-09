@@ -8,18 +8,18 @@
 
 ## 目录
 
-| 路径                   | 作用                                                                                                   |
-| ---------------------- | ------------------------------------------------------------------------------------------------------ |
-| `src/kernel/`          | Store 契约、Kernel 调度、内建 watch                                                                    |
-| `src/std/`             | FdTable、MountStore、StoreRouter 管理器                                                                |
-| `src/transport/`       | KernelServer / KernelClient 与帧协议                                                                   |
-| `src/host/`            | kernel daemon 入口、SQLite 适配                                                                        |
-| `src/control/`         | control socket 与 run(file) 脚本执行                                                                   |
-| `src/gateway/`         | WebSocket 数据网关 + gateway-console                                                                  |
-| `src/stores/`          | AccountStore、GroupStore、runtime（fd/root）                                                          |
-| `web/`                 | Web 客户端：浏览器 UI、静态服务、web 测试                                                              |
-| `docs/`                | 数据模型说明与伪代码                                                                                   |
-| `tests/`               | `node:test` 单测与端到端测试                                                                           |
+| 路径             | 作用                                         |
+| ---------------- | -------------------------------------------- |
+| `src/kernel/`    | Store 契约、Kernel 调度、内建 watch          |
+| `src/std/`       | FdTable、MountStore、StoreRouter 管理器      |
+| `src/transport/` | KernelServer / KernelClient 与帧协议         |
+| `src/host/`      | kernel daemon 入口、SQLite 适配              |
+| `src/control/`   | control socket 与 run(file) 脚本执行         |
+| `src/gateway/`   | WebSocket 数据网关 + gateway-console         |
+| `src/stores/`    | AccountStore、GroupStore、runtime（fd/root） |
+| `web/`           | Web 客户端：浏览器 UI、静态服务、web 测试    |
+| `docs/`          | 数据模型说明与伪代码                         |
+| `tests/`         | `node:test` 单测与端到端测试                 |
 
 设计文档：
 
@@ -316,17 +316,17 @@ probe 报告只写 `tests/matrix/.generated/`，不进 git。
 
 ## 脚本
 
-| 脚本                                               | 作用                                                            |
-| -------------------------------------------------- | --------------------------------------------------------------- |
-| `build`                                            | 构建 kernel/gateway/web 入口与 `dist/stores.js`，再编译浏览器端 |
-| `build:kernel` / `build:gateway` / `build:gateway-console` / `build:stores` | 单入口构建                                      |
-| `build:web`                                        | 构建 `dist/web.js` 和 `web/dist/client`                         |
-| `typecheck`                                        | 根 `tsc --noEmit` + `web/tsconfig.json`                         |
-| `lint`                                             | `eslint src tests web`                                          |
-| `test` / `test:matrix` / `test:web` / `test:probe` | 全量测试 / 矩阵测试 / 静态服务+直连 gateway 测试 / probe        |
-| `format`                                           | prettier                                                        |
-| `start:kernel` / `start:gateway` / `start:gateway-console` / `start:web` | 运行对应入口（web 静态服务默认 <http://127.0.0.1:3082>） |
-| `dev:web`                                          | 构建浏览器端后用 tsx 运行静态服务                               |
+| 脚本                                                                        | 作用                                                            |
+| --------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `build`                                                                     | 构建 kernel/gateway/web 入口与 `dist/stores.js`，再编译浏览器端 |
+| `build:kernel` / `build:gateway` / `build:gateway-console` / `build:stores` | 单入口构建                                                      |
+| `build:web`                                                                 | 构建 `dist/web.js` 和 `web/dist/client`                         |
+| `typecheck`                                                                 | 根 `tsc --noEmit` + `web/tsconfig.json`                         |
+| `lint`                                                                      | `eslint src tests web`                                          |
+| `test` / `test:matrix` / `test:web` / `test:probe`                          | 全量测试 / 矩阵测试 / 静态服务+直连 gateway 测试 / probe        |
+| `format`                                                                    | prettier                                                        |
+| `start:kernel` / `start:gateway` / `start:gateway-console` / `start:web`    | 运行对应入口（web 静态服务默认 <http://127.0.0.1:3082>）        |
+| `dev:web`                                                                   | 构建浏览器端后用 tsx 运行静态服务                               |
 
 ## 当前限制
 

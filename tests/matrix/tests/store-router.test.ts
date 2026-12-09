@@ -9,10 +9,14 @@ test('StoreRouter：精确路径优先并提取 string 参数', async () => {
   const calls: string[] = [];
   let params: readonly string[] = [];
 
-  router.addRoute('read', '<gid>/messages/<mid>/body', async (_fd, _options, gid, mid) => {
-    params = [gid, mid];
-    return StoreResult.ok(new Uint8Array());
-  });
+  router.addRoute(
+    'read',
+    '<gid>/messages/<mid>/body',
+    async (_fd, _options, gid, mid) => {
+      params = [gid, mid];
+      return StoreResult.ok(new Uint8Array());
+    },
+  );
   router.addRoute('read', 'token', async () => {
     calls.push('exact');
     return StoreResult.ok(new Uint8Array());

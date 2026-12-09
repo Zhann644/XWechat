@@ -7,10 +7,7 @@ import {
   WatchEvent,
 } from '@kernel/store-utils';
 
-export type KernelEventListener = (
-  watch: StoreFd,
-  event: WatchEvent,
-) => void;
+export type KernelEventListener = (watch: StoreFd, event: WatchEvent) => void;
 
 /**
  * 另一个进程里对 kernel 的把手：把 NDJSON 帧收发伪装成 invoke。

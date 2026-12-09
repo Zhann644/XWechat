@@ -69,33 +69,33 @@
 
 ### 3.1 顶层与群基础节点
 
-| 路径                                    | 类型 | 读                                       | 写 / 其他                                         |
-| --------------------------------------- | ---- | ---------------------------------------- | ------------------------------------------------- |
-| `/group`                                | d    | readdir 我加入的群                       | 拒绝                                              |
-| `/group/create`                         | f    | write 后 read 得 gid 文本                | 创建群                                            |
-| `/group/discover`                       | d    | readdir public 群                        | 拒绝                                              |
-| `/group/gidof/<gxid>`                   | f    | gid 文本                                 | 拒绝                                              |
-| `/group/<gid>`                          | d    | 群根                                     | rmdir 解散                                        |
-| `/group/<gid>/name`                     | f    | 群名文本                                 | 有权限时写文本                                    |
-| `/group/<gid>/gxid`                     | f    | gxid 文本                                | 有权限时写文本                                    |
-| `/group/<gid>/owner`                    | f    | owner uid 文本                           | 写 uid 文本；owner 转让                           |
-| `/group/<gid>/settings`                 | d    | readdir 设置字段                         | 子字段写，见 3.2                                  |
-| `/group/<gid>/members`                  | d    | readdir 成员 uid                         | 拒绝                                              |
-| `/group/<gid>/members/<uid>`            | f    | role 文本                                | 写 role 文本；unlink 退出/移除                    |
-| `/group/<gid>/messages`                 | d    | readdir mid；write 后 read 得 mid 文本   | 写消息正文创建消息                                |
-| `/group/<gid>/messages/<mid>`           | d    | readdir body/sender/createdAt            | 拒绝                                              |
-| `/group/<gid>/messages/<mid>/body`      | f    | 正文 bytes                               | 拒绝                                              |
-| `/group/<gid>/messages/<mid>/sender`    | f    | sender uid 文本                          | 拒绝                                              |
-| `/group/<gid>/messages/<mid>/createdAt` | f    | 毫秒时间戳文本                           | 拒绝                                              |
+| 路径                                    | 类型 | 读                                     | 写 / 其他                      |
+| --------------------------------------- | ---- | -------------------------------------- | ------------------------------ |
+| `/group`                                | d    | readdir 我加入的群                     | 拒绝                           |
+| `/group/create`                         | f    | write 后 read 得 gid 文本              | 创建群                         |
+| `/group/discover`                       | d    | readdir public 群                      | 拒绝                           |
+| `/group/gidof/<gxid>`                   | f    | gid 文本                               | 拒绝                           |
+| `/group/<gid>`                          | d    | 群根                                   | rmdir 解散                     |
+| `/group/<gid>/name`                     | f    | 群名文本                               | 有权限时写文本                 |
+| `/group/<gid>/gxid`                     | f    | gxid 文本                              | 有权限时写文本                 |
+| `/group/<gid>/owner`                    | f    | owner uid 文本                         | 写 uid 文本；owner 转让        |
+| `/group/<gid>/settings`                 | d    | readdir 设置字段                       | 子字段写，见 3.2               |
+| `/group/<gid>/members`                  | d    | readdir 成员 uid                       | 拒绝                           |
+| `/group/<gid>/members/<uid>`            | f    | role 文本                              | 写 role 文本；unlink 退出/移除 |
+| `/group/<gid>/messages`                 | d    | readdir mid；write 后 read 得 mid 文本 | 写消息正文创建消息             |
+| `/group/<gid>/messages/<mid>`           | d    | readdir body/sender/createdAt          | 拒绝                           |
+| `/group/<gid>/messages/<mid>/body`      | f    | 正文 bytes                             | 拒绝                           |
+| `/group/<gid>/messages/<mid>/sender`    | f    | sender uid 文本                        | 拒绝                           |
+| `/group/<gid>/messages/<mid>/createdAt` | f    | 毫秒时间戳文本                         | 拒绝                           |
 
 `watch /group/<gid>/messages` 可订阅新消息；Kernel 会主动推
 `{ kind: 'created', path: '/group/<gid>/messages/<mid>' }` 事件。
-| `/group/<gid>/invites`                  | d    | readdir code；write 后 read 得 code 文本 | 创建邀请                                          |
-| `/group/<gid>/invites/<code>`           | d    | readdir createdBy/expiresAt              | write 兑换邀请；unlink 撤销                       |
-| `/group/<gid>/invites/<code>/createdBy` | f    | uid 文本                                 | 拒绝                                              |
-| `/group/<gid>/invites/<code>/expiresAt` | f    | 毫秒时间戳文本                           | 拒绝                                              |
-| `/group/<gid>/applications`             | d    | readdir 申请人 uid                       | 拒绝                                              |
-| `/group/<gid>/applications/<uid>`       | f    | 状态文本                                 | 本人写申请；管理写 approved/rejected；unlink 撤回 |
+| `/group/<gid>/invites` | d | readdir code；write 后 read 得 code 文本 | 创建邀请 |
+| `/group/<gid>/invites/<code>` | d | readdir createdBy/expiresAt | write 兑换邀请；unlink 撤销 |
+| `/group/<gid>/invites/<code>/createdBy` | f | uid 文本 | 拒绝 |
+| `/group/<gid>/invites/<code>/expiresAt` | f | 毫秒时间戳文本 | 拒绝 |
+| `/group/<gid>/applications` | d | readdir 申请人 uid | 拒绝 |
+| `/group/<gid>/applications/<uid>` | f | 状态文本 | 本人写申请；管理写 approved/rejected；unlink 撤回 |
 
 - `/group/<gid>/invites/<code>` 从单文件改成目录；`code` 直接来自路径，不再重复返回。
 - `/group/<gid>/messages/<mid>` 从“正文文件”改成目录；正文移动 `body`。

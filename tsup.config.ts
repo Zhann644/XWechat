@@ -15,7 +15,12 @@ const storesEntry = { stores: 'src/stores/index.ts' };
  * 必须保持 external：这样它在 vm 里拿到的是**宿主那一份** @kernel，
  * 类和单例都同一个，instanceof / 共享 Map 才成立。
  */
-const STORES_EXTERNALS = ['@kernel', '@kernel/sqlite', '@stores/runtime', 'ulid'];
+const STORES_EXTERNALS = [
+  '@kernel',
+  '@kernel/sqlite',
+  '@stores/runtime',
+  'ulid',
+];
 
 function build(
   entry: Record<string, string>,

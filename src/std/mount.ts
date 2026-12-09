@@ -234,18 +234,12 @@ export class MountStore implements Store {
   async mkdir(cred: Credential, path: StorePath): Promise<StoreResult<void>> {
     const route = this.resolve(path.absolute);
     if (route === undefined) return StoreResult.error('not found');
-    return route.store.mkdir(
-      cred,
-      this.storePath(path.absolute, route.prefix),
-    );
+    return route.store.mkdir(cred, this.storePath(path.absolute, route.prefix));
   }
 
   async rmdir(cred: Credential, path: StorePath): Promise<StoreResult<void>> {
     const route = this.resolve(path.absolute);
     if (route === undefined) return StoreResult.error('not found');
-    return route.store.rmdir(
-      cred,
-      this.storePath(path.absolute, route.prefix),
-    );
+    return route.store.rmdir(cred, this.storePath(path.absolute, route.prefix));
   }
 }

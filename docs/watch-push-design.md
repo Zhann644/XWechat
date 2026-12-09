@@ -39,11 +39,7 @@ Store (GroupStore / AccountStore / ...)
 
 ```ts
 export type WatchEventKind =
-  | 'created'
-  | 'updated'
-  | 'deleted'
-  | 'renamed'
-  | 'overflow';
+  'created' | 'updated' | 'deleted' | 'renamed' | 'overflow';
 
 export type StoreEvent = {
   readonly kind: WatchEventKind;
@@ -116,10 +112,7 @@ Kernel 负责：
 ### 4.2 给 KernelServer：注册 watch
 
 ```ts
-type KernelWatchSink = (
-  watch: StoreFd,
-  event: WatchEvent,
-) => void;
+type KernelWatchSink = (watch: StoreFd, event: WatchEvent) => void;
 
 class Kernel {
   watch(request: WatchRequest, sink: KernelWatchSink): Promise<StoreCallResult>;
@@ -136,7 +129,7 @@ Kernel 内部维护：
 ```ts
 type WatchRecord = {
   fd: StoreFd;
-  path: string;      // absolute
+  path: string; // absolute
   recursive: boolean;
   sink: KernelWatchSink;
   seq: number;
@@ -220,14 +213,14 @@ watch /group/<gid>/messages
 
 后续可扩展：
 
-| 路径 | 事件 |
-| --- | --- |
-| `/group/<gid>/messages` | 消息 created |
-| `/group/<gid>/members` | 成员 created/deleted/updated |
-| `/group/<gid>/settings` | settings updated |
-| `/group/<gid>/invites` | 邀请 created/deleted |
-| `/group/<gid>/applications` | 申请 created/deleted |
-| `/account/<uid>` | 资料 updated |
+| 路径                        | 事件                         |
+| --------------------------- | ---------------------------- |
+| `/group/<gid>/messages`     | 消息 created                 |
+| `/group/<gid>/members`      | 成员 created/deleted/updated |
+| `/group/<gid>/settings`     | settings updated             |
+| `/group/<gid>/invites`      | 邀请 created/deleted         |
+| `/group/<gid>/applications` | 申请 created/deleted         |
+| `/account/<uid>`            | 资料 updated                 |
 
 权限：
 
@@ -387,4 +380,3 @@ yield 方案**可以实现**，但不会减少跨进程协议，也不会消除 
 - 事件生命周期由 fd 管理，和现有句柄模型一致。
 
 如果未来要做“同进程消费 watch 流”，可以在 KernelClient 之上再提供 async iterator 适配层，而不是改 Store 契约。
-

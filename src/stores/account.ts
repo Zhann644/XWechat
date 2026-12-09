@@ -519,10 +519,7 @@ export class AccountStore implements Store {
 
       const admins = await this.groupAdmins(store, credential, gid);
       if (admins.length === 0) {
-        await store.rmdir(
-          credential,
-          this.groupPath(`/group/${gid}`, gid),
-        );
+        await store.rmdir(credential, this.groupPath(`/group/${gid}`, gid));
         continue;
       }
 
@@ -648,7 +645,8 @@ export class AccountStore implements Store {
     options: StoreOptions,
     credential: Credential,
   ): Promise<StoreResult<StoreFd>> {
-    const handle = StoreHandle.create(fdTable,
+    const handle = StoreHandle.create(
+      fdTable,
       type,
       storePath,
       options,

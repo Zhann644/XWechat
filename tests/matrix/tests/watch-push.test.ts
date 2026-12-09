@@ -199,7 +199,10 @@ test('gateway watch：消息变更主动推 event', { timeout: 60000 }, async (t
   assert.ok(eventFrame.event);
   if (eventFrame.event) {
     assert.equal(eventFrame.event.kind, 'created');
-    assert.equal(eventFrame.event.path.startsWith(`/group/${gid}/messages/`), true);
+    assert.equal(
+      eventFrame.event.path.startsWith(`/group/${gid}/messages/`),
+      true,
+    );
   }
 
   await call(socket, 'message-close', {

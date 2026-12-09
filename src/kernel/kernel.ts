@@ -130,11 +130,7 @@ export class Kernel {
         watch.sink(watch.fd, payload);
       } catch (error) {
         this.watches.delete(watch.fd);
-        this.logger.emit(
-          'log',
-          'warn',
-          `watch sink failed: ${String(error)}`,
-        );
+        this.logger.emit('log', 'warn', `watch sink failed: ${String(error)}`);
       }
     }
   }

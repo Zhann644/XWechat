@@ -34,7 +34,11 @@ test('群主删号：admin 继承，无 admin 解散', async () => {
     const account = fixture.store;
 
     const createGroup = async (): Promise<string> => {
-      const fd = await groups.open(owner, storePath('/create'), StoreOptions.read);
+      const fd = await groups.open(
+        owner,
+        storePath('/create'),
+        StoreOptions.read,
+      );
       assert.ok(fd.ok);
       if (!fd.ok) assert.fail('create failed');
       const read = await groups.read(fd.value, ReadOptions.all);

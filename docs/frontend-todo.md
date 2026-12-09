@@ -414,12 +414,12 @@
 
 ## 测试现状（与缺口对照）
 
-| 测试文件 / 名称 | 已覆盖 | 未覆盖 |
-| --- | --- | --- |
-| `web/test/static-server.test.ts` / `静态服务：页面、配置、CSP 与 /ws 不代理` | 静态页面、`/api/config`、CSP、`/ws` 404、404 | HEAD/405、路径穿越、配置异常、缺失目录 |
-| `web/test/gateway-ws.test.ts` / `浏览器/Node WebSocket 直连 gateway，静态服务只提供配置` | 配置直连、游客 token、注册、continue、非法帧、回环跨端口 101、非回环 403 | 真实浏览器 Origin 行为、重连、心跳 |
-| `web/test/client-flow.test.ts` / `web client flow：账号、群、角色、邀请、消息、申请与删除` | 账号/资料/登录/continue、群、角色、邀请、消息、申请、转让/解散、删号 | UI 事件、权限预判、分页/搜索、竞态 |
-| `web/test/client-boundary.test.ts` / 三条边界测试 | 禁止 store import、sessionStorage、DOM id 一致性 | 运行时 XSS/ARIA/移动端/加载态 |
+| 测试文件 / 名称                                                                            | 已覆盖                                                                   | 未覆盖                                 |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------ | -------------------------------------- |
+| `web/test/static-server.test.ts` / `静态服务：页面、配置、CSP 与 /ws 不代理`               | 静态页面、`/api/config`、CSP、`/ws` 404、404                             | HEAD/405、路径穿越、配置异常、缺失目录 |
+| `web/test/gateway-ws.test.ts` / `浏览器/Node WebSocket 直连 gateway，静态服务只提供配置`   | 配置直连、游客 token、注册、continue、非法帧、回环跨端口 101、非回环 403 | 真实浏览器 Origin 行为、重连、心跳     |
+| `web/test/client-flow.test.ts` / `web client flow：账号、群、角色、邀请、消息、申请与删除` | 账号/资料/登录/continue、群、角色、邀请、消息、申请、转让/解散、删号     | UI 事件、权限预判、分页/搜索、竞态     |
+| `web/test/client-boundary.test.ts` / 三条边界测试                                          | 禁止 store import、sessionStorage、DOM id 一致性                         | 运行时 XSS/ARIA/移动端/加载态          |
 
 ## 附：本次未改动的范围
 

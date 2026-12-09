@@ -31,9 +31,9 @@ export async function startKernel(
   fs.writeFileSync(
     bootstrap,
     [
-      "const account = new stores.AccountStore(kernel);",
+      'const account = new stores.AccountStore(kernel);',
       "stores.root.mount(Path.from('/account'), account);",
-      "const group = new stores.GroupStore(kernel);",
+      'const group = new stores.GroupStore(kernel);',
       "stores.root.mount(Path.from('/group'), group);",
       'return "mounted";',
       '',
@@ -69,10 +69,7 @@ export async function startKernel(
   });
 
   await waitFor(() => fs.existsSync(socketPath), 'kernel socket');
-  await waitFor(
-    () => fs.existsSync(controlSocket),
-    'kernel control socket',
-  );
+  await waitFor(() => fs.existsSync(controlSocket), 'kernel control socket');
 
   const client = await ControlClient.connect(controlSocket);
   if (typeof client === 'string') assert.fail(client);
