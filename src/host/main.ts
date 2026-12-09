@@ -10,20 +10,20 @@ import chokidar from 'chokidar';
 import { monotonicFactory, ulid } from 'ulid';
 import { ModuleGraph, ModuleExports } from '@utils/module-graph';
 
-import { Kernel } from './kernel';
-import { Registry } from './registry';
-import { Path } from './path';
+import { Kernel } from '@kernel/kernel';
+import { Registry } from '@std/registry';
+import { Path } from '@utils/path';
 import { DatabaseSync } from './sqlite';
-import { KernelServer } from './server';
-import { StoreConstructor } from './store-utils';
-import type { Store } from './store';
+import { KernelServer } from '@transport/server';
+import { StoreConstructor } from '@kernel/store-utils';
+import type { Store } from '@kernel/store';
 import { initLogger } from './cli';
-import * as credModule from './cred';
-import * as kernelModule from './kernel';
-import * as pathModule from './path';
-import * as registryModule from './registry';
-import * as storeRouterModule from './store-router';
-import * as storeUtils from './store-utils';
+import * as credModule from '@utils/cred';
+import * as kernelModule from '@kernel/kernel';
+import * as pathModule from '@utils/path';
+import * as registryModule from '@std/registry';
+import * as storeRouterModule from '@std/route';
+import * as storeUtils from '@kernel/store-utils';
 
 /**
  * 可执行入口：交互终端 + unix socket 服务端 + stores 热重载。

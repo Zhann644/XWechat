@@ -1,5 +1,5 @@
-import { Credential } from './cred';
-import { Registry } from './registry';
+import { Credential } from '@utils/cred';
+import type { Registry } from '@std/registry';
 import { Kernel } from './kernel';
 import {
   Bytes,

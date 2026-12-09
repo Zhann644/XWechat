@@ -1,6 +1,6 @@
 import { IOEmitter } from '@utils/io-emitter';
-import { Path } from './path';
-import { Registry } from './registry';
+import { Path } from '@utils/path';
+import { Registry } from '@std/registry';
 import type { Store } from './store';
 import {
   KernelWatchSink,

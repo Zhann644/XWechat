@@ -7,17 +7,17 @@
 // ----- 内核
 
 export { Kernel } from './kernel';
-export { Registry } from './registry';
-export { KernelServer } from './server';
-export { KernelClient } from './client';
-export { StoreRouter } from './store-router';
-export type { StoreRouteMatch } from './store-router';
-export { initLogger } from './cli';
+export { Registry } from '@std/registry';
+export { KernelServer } from '@transport/server';
+export { KernelClient } from '@transport/client';
+export { StoreRouter } from '@std/route';
+export type { StoreRouteMatch } from '@std/route';
+export { initLogger } from '@host/cli';
 
 // ----- 路径与身份
 
-export { Path } from './path';
-export { Credential } from './cred';
+export { Path } from '@utils/path';
+export { Credential } from '@utils/cred';
 
 // ----- store 契约
 

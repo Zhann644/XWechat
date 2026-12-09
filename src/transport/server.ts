@@ -1,9 +1,9 @@
 import net from 'node:net';
 import fs from 'node:fs';
 import { IOEmitter } from '@utils/io-emitter';
-import { StoreNetFrame } from './store-utils';
-import type { StoreCallResult, StoreFd } from './store-utils';
-import { Kernel } from './kernel';
+import { StoreNetFrame } from '@kernel/store-utils';
+import type { StoreCallResult, StoreFd } from '@kernel/store-utils';
+import { Kernel } from '@kernel/kernel';
 
 /**
  * 给另一个进程用的调用通道：把 NDJSON 帧收发伪装成 invoke，形状与 Kernel 的

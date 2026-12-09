@@ -3,7 +3,7 @@ import { defineConfig, type Options } from 'tsup';
 
 /** 可执行入口：kernel 服务端、gateway WebSocket 网关、Web 静态服务。 */
 const hostEntry = {
-  kernel: 'src/kernel/main.ts',
+  kernel: 'src/host/main.ts',
   gateway: 'src/gateway/index.ts',
   web: 'web/server/main.ts',
 };

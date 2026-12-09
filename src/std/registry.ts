@@ -1,6 +1,6 @@
-import { Store } from './store';
-import { StoreFd, StoreHandle, StoreResult } from './store-utils';
-import { Path } from './path';
+import { Store } from '@kernel/store';
+import { StoreFd, StoreHandle, StoreResult } from '@kernel/store-utils';
+import { Path } from '@utils/path';
 
 export class Registry {
   /** 按 Path.key() 索引：Path 是每段独立的实例，用对象本身当键永远查不到。 */

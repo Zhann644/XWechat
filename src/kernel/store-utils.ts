@@ -1,9 +1,9 @@
 import { ulid } from 'ulid';
 import { MethodName, MethodUnion } from '@utils/method';
-import { Credential } from './cred';
-import { Path } from './path';
+import { Credential } from '@utils/cred';
+import { Path } from '@utils/path';
 import { Kernel } from './kernel';
-import { Registry } from './registry';
+import type { Registry } from '@std/registry';
 import { Store } from './store';
 
 // ----- constructor

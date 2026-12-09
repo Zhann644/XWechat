@@ -5,7 +5,7 @@ import {
   StoreFd,
   StoreNetFrame,
   WatchEvent,
-} from './store-utils';
+} from '@kernel/store-utils';
 
 export type KernelEventListener = (
   watch: StoreFd,

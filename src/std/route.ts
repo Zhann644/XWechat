@@ -1,10 +1,10 @@
-import { Path } from './path';
+import { Path } from '@utils/path';
 import {
   StoreResult,
   type StoreCallFn,
   type StoreRoute,
   type StoreRouteHandler,
-} from './store-utils';
+} from '@kernel/store-utils';
 
 type CompiledRoute = {
   readonly route: StoreRoute;
