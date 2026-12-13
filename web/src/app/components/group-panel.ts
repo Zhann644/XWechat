@@ -85,10 +85,18 @@ export class GroupPanelComponent extends ColumnComponent {
 
     this.buildChildren(() => {
       const dialog = Column({ space: 0 }, () => {
-        const head = Row({ space: 8 }, () => {
-          Text(() => this.#store.activeConversation?.name ?? '群信息')
-            .fontSize(15)
-            .className('xw-group-title');
+        const head = Row({ space: 10 }, () => {
+          Avatar(
+            () => this.#store.activeConversation?.initials ?? '·',
+            'md',
+          );
+
+          const heading = Column({ space: 2 }, () => {
+            Text(() => this.#store.activeConversation?.name ?? '群信息')
+              .className('xw-group-title');
+            Text('群信息与权限').className('xw-group-subtitle');
+          });
+          heading.className('xw-group-heading');
 
           closeButton = AppIconButton('close', '关闭群信息');
           closeButton.onClick(() => {
@@ -115,7 +123,9 @@ export class GroupPanelComponent extends ColumnComponent {
           body = Column({ space: 0 });
           body.className('xw-group-body');
         });
-        layout.className('xw-group-layout');
+        layout
+          .className('xw-group-layout')
+          .style('align-items', 'stretch');
       });
       dialog.className('xw-group-dialog');
     });
@@ -218,13 +228,15 @@ export class GroupPanelComponent extends ColumnComponent {
         Avatar(conversation.initials, 'lg');
         const info = Column({ space: 4 }, () => {
           Text(conversation.name).className('xw-group-name');
-          Text(`${conversation.memberCount} 位成员`).className(
-            'xw-group-meta',
-          );
+          Text(
+            `${conversation.memberCount} 位成员 · 私有群`,
+          ).className('xw-group-meta');
         });
         info.className('xw-group-profile-info');
       });
       profile.className('xw-group-profile');
+
+      Text('基本信息').className('xw-group-section-title');
 
       const rows = Column({ space: 0 }, () => {
         this.infoRow('群名称', conversation.name);

@@ -49,6 +49,18 @@ export {
 } from './empty-state.js';
 export { Icon, IconComponent } from './icon.js';
 export {
+  SegmentedControl,
+  SegmentedControlComponent,
+  type SegmentedControlOptions,
+  type SegmentedOption,
+} from './segmented-control.js';
+export {
+  SettingRow,
+  SettingRowComponent,
+  type SettingRowOptions,
+  SettingsSection,
+} from './settings-controls.js';
+export {
   GroupPanel,
   GroupPanelComponent,
 } from './group-panel.js';
@@ -67,3 +79,8 @@ export {
   SettingsPanelComponent,
 } from './settings-panel.js';
 export { Sidebar, SidebarComponent } from './sidebar.js';
+export {
+  Switch,
+  SwitchComponent,
+  type SwitchOptions,
+} from './switch.js';

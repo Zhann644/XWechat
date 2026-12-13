@@ -135,17 +135,33 @@ test('登录后解锁输入和新建群，并更新账号面板状态', async (t
   assert.equal(panel.style.display, 'flex');
   assert.equal(app.ui.panel.value, 'account');
   assert.equal(
-    query(panel, '[data-testid="account-login"]').textContent,
+    query(panel, '[data-testid="account-mode-login"]').textContent,
     '登录',
   );
+  assert.ok(query(panel, '[data-testid="account-email"]'));
+  assert.ok(query(panel, '[data-testid="account-password"]'));
 
+  const email = query<HTMLInputElement>(
+    panel,
+    '[data-testid="account-email"]',
+  );
+  const password = query<HTMLInputElement>(
+    panel,
+    '[data-testid="account-password"]',
+  );
+  email.value = 'demo@xwechat.local';
+  password.value = 'demo123';
   query<HTMLButtonElement>(
     panel,
-    '[data-testid="account-login"]',
+    '[data-testid="account-submit"]',
   ).click();
   await tick();
 
   assert.equal(app.store.auth.value.status, 'signed-in');
+  assert.equal(
+    query(appElement, '.xw-auth-form').style.display,
+    'none',
+  );
   assert.equal(
     query<HTMLTextAreaElement>(
       appElement,
@@ -160,7 +176,110 @@ test('登录后解锁输入和新建群，并更新账号面板状态', async (t
     ).disabled,
     false,
   );
-  assert.ok(query(panel, '[data-testid="account-logout"]'));
+  const logout = query<HTMLButtonElement>(
+    panel,
+    '[data-testid="account-logout"]',
+  );
+  assert.equal(document.activeElement, logout);
+
+  logout.click();
+  await tick();
+  assert.equal(app.store.auth.value.status, 'signed-out');
+  assert.equal(
+    document.activeElement,
+    query(panel, '[data-testid="account-email"]'),
+  );
+});
+
+test('账号表单校验、注册模式和登录错误态', async (t) => {
+  const failed = await mountApp({ loginError: '邮箱或密码错误' });
+  const registered = await mountApp();
+  t.after(() => {
+    failed.app.dispose();
+    failed.parent.remove();
+    registered.app.dispose();
+    registered.parent.remove();
+  });
+
+  const failedPanel = query(
+    failed.app.element,
+    '[data-testid="account-panel"]',
+  );
+  query(
+    failed.app.element,
+    '[data-testid="rail-account"]',
+  ).click();
+  query<HTMLButtonElement>(
+    failedPanel,
+    '[data-testid="account-submit"]',
+  ).click();
+  assert.equal(
+    query(failedPanel, '[data-testid="account-error"]').textContent,
+    '请填写邮箱。',
+  );
+
+  query<HTMLInputElement>(
+    failedPanel,
+    '[data-testid="account-email"]',
+  ).value = 'demo@xwechat.local';
+  query<HTMLInputElement>(
+    failedPanel,
+    '[data-testid="account-password"]',
+  ).value = 'demo123';
+  query<HTMLButtonElement>(
+    failedPanel,
+    '[data-testid="account-submit"]',
+  ).click();
+  await tick();
+  assert.equal(failed.app.store.auth.value.status, 'error');
+  assert.equal(
+    query(failedPanel, '[data-testid="account-error"]').textContent,
+    '邮箱或密码错误',
+  );
+  assert.equal(
+    query(failedPanel, '.xw-auth-form').style.display,
+    'flex',
+  );
+
+  const registerPanel = query(
+    registered.app.element,
+    '[data-testid="account-panel"]',
+  );
+  query(
+    registered.app.element,
+    '[data-testid="rail-account"]',
+  ).click();
+  query<HTMLButtonElement>(
+    registerPanel,
+    '[data-testid="account-mode-register"]',
+  ).click();
+  assert.equal(
+    query(registerPanel, '[data-testid="account-display-name"]')
+      .parentElement?.style.display,
+    'flex',
+  );
+  query<HTMLInputElement>(
+    registerPanel,
+    '[data-testid="account-display-name"]',
+  ).value = '新同学';
+  query<HTMLInputElement>(
+    registerPanel,
+    '[data-testid="account-email"]',
+  ).value = 'new@xwechat.local';
+  query<HTMLInputElement>(
+    registerPanel,
+    '[data-testid="account-password"]',
+  ).value = 'demo123';
+  query<HTMLButtonElement>(
+    registerPanel,
+    '[data-testid="account-submit"]',
+  ).click();
+  await tick();
+  assert.equal(registered.app.store.auth.value.status, 'signed-in');
+  assert.equal(
+    registered.app.store.auth.value.session?.displayName,
+    '新同学',
+  );
 });
 
 test('切换会话加载消息，空会话显示空状态且 CTA 聚焦输入框', async (t) => {
@@ -367,6 +486,26 @@ test('设置、账号和群信息弹窗互斥，并保留焦点归还', async (t
     document.activeElement?.getAttribute('aria-label'),
     '关闭设置',
   );
+  assert.deepEqual(
+    queryAll(settingsPanel, '.xw-settings-section-title').map(
+      (item) => item.textContent,
+    ),
+    ['通知', '消息', '外观', '连接', '关于'],
+  );
+  const notificationSwitch = query<HTMLButtonElement>(
+    settingsPanel,
+    '.xw-switch',
+  );
+  assert.equal(app.settings.desktopNotifications.value, true);
+  notificationSwitch.click();
+  assert.equal(app.settings.desktopNotifications.value, false);
+  const densityItems = queryAll(
+    settingsPanel,
+    '.xw-segmented-item',
+  );
+  densityItems[1]?.click();
+  assert.equal(app.settings.density.value, 'compact');
+  assert.ok(appElement.classList.contains('xw-compact'));
   document.dispatchEvent(createKeyboardEvent('keydown', { key: 'Escape' }));
   assert.equal(app.ui.panel.value, 'none');
   assert.equal(document.activeElement, settings);
@@ -385,6 +524,14 @@ test('设置、账号和群信息弹窗互斥，并保留焦点归还', async (t
   const groupPanel = query(appElement, '[data-testid="group-panel"]');
   assert.equal(app.ui.panel.value, 'group');
   assert.equal(groupPanel.style.display, 'flex');
+  assert.equal(
+    query(groupPanel, '.xw-group-layout').style.alignItems,
+    'stretch',
+  );
+  assert.equal(
+    query(groupPanel, '.xw-group-subtitle').textContent,
+    '群信息与权限',
+  );
   assert.ok(query(groupPanel, '[data-testid="group-tab-roles"]'));
 
   query<HTMLButtonElement>(

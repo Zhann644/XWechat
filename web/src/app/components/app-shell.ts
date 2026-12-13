@@ -2,6 +2,7 @@ import { ColumnComponent, Row } from '../../index.js';
 import { registerChild } from '../../component.js';
 import type { ChatStore } from '../store.js';
 import type { UiStore } from '../store/ui-store.js';
+import type { SettingsStore } from '../store/settings-store.js';
 import type { PanelId } from '../model/index.js';
 import {
   AccountPanel,
@@ -45,7 +46,11 @@ export class AppShellComponent extends ColumnComponent {
 
   #openPanel: PanelId = 'none';
 
-  constructor(store: ChatStore, ui: UiStore) {
+  constructor(
+    store: ChatStore,
+    ui: UiStore,
+    settings: SettingsStore,
+  ) {
     super();
     this.store = store;
     this.#ui = ui;
@@ -69,7 +74,7 @@ export class AppShellComponent extends ColumnComponent {
         .attr('data-testid', 'workspace')
         .style('align-items', 'stretch');
 
-      settingsPanel = SettingsPanel(store);
+      settingsPanel = SettingsPanel(store, settings);
       accountPanel = AccountPanel(store);
       groupPanel = GroupPanel(store, ui);
     });
@@ -146,9 +151,16 @@ export class AppShellComponent extends ColumnComponent {
       ui.panel.subscribe((panel) => {
         this.syncPanel(panel);
       }),
+      settings.density.subscribe((density) => {
+        this.toggleClass('xw-compact', density === 'compact');
+      }),
     );
 
     this.#rail.setActive(ui.activeModule.value);
+    this.toggleClass(
+      'xw-compact',
+      settings.density.value === 'compact',
+    );
     this.syncPanel(ui.panel.value);
 
     this.listen(document, 'keydown', (event) => {
@@ -222,8 +234,9 @@ export class AppShellComponent extends ColumnComponent {
 export function AppShell(
   store: ChatStore,
   ui: UiStore,
+  settings: SettingsStore,
 ): AppShellComponent {
-  const app = new AppShellComponent(store, ui);
+  const app = new AppShellComponent(store, ui, settings);
   registerChild(app);
   return app;
 }

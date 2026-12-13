@@ -433,6 +433,17 @@ export class ChatStore {
     this.sendError.value = null;
   }
 
+  clearAuthError(): void {
+    if (this.auth.value.status !== 'error') {
+      return;
+    }
+    this.auth.value = {
+      status: 'signed-out',
+      session: this.auth.value.session,
+      error: null,
+    };
+  }
+
   dispose(): void {
     if (this.#disposed) return;
     this.#disposed = true;

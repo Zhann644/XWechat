@@ -29,12 +29,16 @@ const GUEST_SESSION: AuthSession = {
   initials: '游',
 };
 
-const USER_SESSION: AuthSession = {
-  userId: 'me',
-  kind: 'user',
-  displayName: '我',
-  initials: '我',
-};
+function userSession(name: string, email: string): AuthSession {
+  const fallback = email.split('@')[0] ?? '我';
+  const displayName = name.trim() === '' ? fallback : name.trim();
+  return {
+    userId: 'me',
+    kind: 'user',
+    displayName,
+    initials: displayName.slice(0, 1),
+  };
+}
 
 export interface MockChatGatewayOptions extends ChatGatewayOptions {
   readonly seed?: MockSeed;
@@ -46,6 +50,10 @@ export interface MockChatGatewayOptions extends ChatGatewayOptions {
   readonly sendError?: string;
   /** 让 connect 失败，用于重连/离线状态。 */
   readonly connectError?: string;
+  /** 让登录失败，用于账号错误态。 */
+  readonly loginError?: string;
+  /** 让注册失败，用于账号错误态。 */
+  readonly registerError?: string;
 }
 
 function authState(
@@ -69,6 +77,8 @@ export class MockChatGateway implements ChatGateway {
   readonly #messagesError: string | undefined;
   readonly #sendError: string | undefined;
   readonly #connectError: string | undefined;
+  readonly #loginError: string | undefined;
+  readonly #registerError: string | undefined;
   readonly #listeners = new Set<(event: GatewayEvent) => void>();
 
   #auth: AuthState;
@@ -87,6 +97,8 @@ export class MockChatGateway implements ChatGateway {
     this.#messagesError = options.messagesError;
     this.#sendError = options.sendError;
     this.#connectError = options.connectError;
+    this.#loginError = options.loginError;
+    this.#registerError = options.registerError;
     this.#conversations = [...this.#seed.conversations];
     for (const [id, messages] of Object.entries(
       this.#seed.messagesByConversation,
@@ -125,17 +137,32 @@ export class MockChatGateway implements ChatGateway {
     return this.#auth;
   }
 
-  async login(_input: LoginInput): Promise<AuthState> {
+  async login(input: LoginInput): Promise<AuthState> {
     this.#setAuth(authState('signing-in', null));
     await Promise.resolve();
-    this.#setAuth(authState('signed-in', USER_SESSION));
+    if (this.#loginError !== undefined) {
+      this.#setAuth(authState('error', null, this.#loginError));
+      throw new Error(this.#loginError);
+    }
+    this.#setAuth(
+      authState('signed-in', userSession('', input.email)),
+    );
     return this.#auth;
   }
 
-  async register(_input: RegisterInput): Promise<AuthState> {
+  async register(input: RegisterInput): Promise<AuthState> {
     this.#setAuth(authState('registering', null));
     await Promise.resolve();
-    this.#setAuth(authState('signed-in', USER_SESSION));
+    if (this.#registerError !== undefined) {
+      this.#setAuth(authState('error', null, this.#registerError));
+      throw new Error(this.#registerError);
+    }
+    this.#setAuth(
+      authState(
+        'signed-in',
+        userSession(input.displayName, input.email),
+      ),
+    );
     return this.#auth;
   }
 

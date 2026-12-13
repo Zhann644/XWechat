@@ -3,7 +3,10 @@ import {
   Column,
   ColumnComponent,
   FontWeight,
+  Input,
+  InputComponent,
   Row,
+  Signal,
   Text,
 } from '../../index.js';
 import { registerChild } from '../../component.js';
@@ -13,6 +16,8 @@ import {
   AppIconButton,
   type AppIconButtonComponent,
 } from './app-icon-button.js';
+
+type AuthMode = 'login' | 'register';
 
 function authTitle(status: AuthStatus, name: string | null): string {
   switch (status) {
@@ -45,19 +50,28 @@ function authDescription(store: ChatStore): string {
     return '已登录，可以使用完整功能。';
   }
   if (state.status === 'error') {
-    return state.error ?? '请重新登录。';
+    return '请检查邮箱和密码后重试。';
   }
   return '请稍候…';
 }
 
-/** 账号弹窗：展示游客/登录中/已登录等状态，并提供 mock 登录动作。 */
+/** 账号弹窗：游客态显示登录/注册表单，已登录态显示身份与退出。 */
 export class AccountPanelComponent extends ColumnComponent {
+  readonly #store: ChatStore;
   readonly #closeButton: AppIconButtonComponent;
-  readonly #unsubscribe: () => void;
+  readonly #emailInput: InputComponent;
+  readonly #passwordInput: InputComponent;
+  readonly #displayNameInput: InputComponent;
+  readonly #mode = new Signal<AuthMode>('login');
+  readonly #formError = new Signal<string | null>(null);
+  readonly #unsubscribers: Array<() => void> = [];
   #onClose: (() => void) | null = null;
+  #open = false;
+  #lastStatus: AuthStatus | null = null;
 
   constructor(store: ChatStore) {
     super();
+    this.#store = store;
     this.className('xw-account-overlay is-hidden')
       .attr('data-testid', 'account-panel')
       .attr('role', 'dialog')
@@ -74,10 +88,17 @@ export class AccountPanelComponent extends ColumnComponent {
     });
 
     let closeButton!: AppIconButtonComponent;
-    let loginButton!: ReturnType<typeof Button>;
-    let registerButton!: ReturnType<typeof Button>;
+    let form!: ColumnComponent;
+    let displayNameField!: ColumnComponent;
+    let emailInput!: InputComponent;
+    let passwordInput!: InputComponent;
+    let displayNameInput!: InputComponent;
+    let loginModeButton!: ReturnType<typeof Button>;
+    let registerModeButton!: ReturnType<typeof Button>;
+    let submitButton!: ReturnType<typeof Button>;
     let guestButton!: ReturnType<typeof Button>;
     let logoutButton!: ReturnType<typeof Button>;
+    let actions!: ReturnType<typeof Row>;
 
     this.buildChildren(() => {
       const dialog = Column({ space: 0 }, () => {
@@ -117,31 +138,93 @@ export class AccountPanelComponent extends ColumnComponent {
         });
         profile.className('xw-account-profile');
 
-        const actions = Row({ space: 8 }, () => {
-          loginButton = Button('登录');
-          loginButton
-            .className('xw-account-primary')
-            .attr('data-testid', 'account-login');
-          loginButton.onClick(() => {
-            void store.login({
-              email: 'demo@xwechat.local',
-              password: 'demo',
+        form = Column({ space: 12 }, () => {
+          const modes = Row({ space: 4 }, () => {
+            loginModeButton = Button('登录');
+            loginModeButton
+              .className('xw-auth-mode')
+              .attr('data-testid', 'account-mode-login');
+            loginModeButton.onClick(() => {
+              this.setMode('login');
+            });
+
+            registerModeButton = Button('注册');
+            registerModeButton
+              .className('xw-auth-mode')
+              .attr('data-testid', 'account-mode-register');
+            registerModeButton.onClick(() => {
+              this.setMode('register');
             });
           });
+          modes.className('xw-auth-modes');
 
-          registerButton = Button('注册');
-          registerButton
-            .className('xw-account-secondary')
-            .attr('data-testid', 'account-register');
-          registerButton.onClick(() => {
-            void store.register({
-              displayName: '新用户',
-              email: 'demo@xwechat.local',
-              password: 'demo',
+          displayNameField = Column({ space: 6 }, () => {
+            this.fieldLabel('昵称');
+            displayNameInput = Input({
+              placeholder: '你的昵称',
             });
+            displayNameInput
+              .className('xw-auth-input')
+              .attr('data-testid', 'account-display-name')
+              .attr('aria-label', '昵称')
+              .attr('autocomplete', 'nickname');
+            this.bindEnter(displayNameInput);
           });
+          displayNameField.className('xw-field');
 
-          guestButton = Button('游客浏览');
+          const emailField = Column({ space: 6 }, () => {
+            this.fieldLabel('邮箱');
+            emailInput = Input({
+              placeholder: 'you@example.com',
+              type: 'email',
+            });
+            emailInput
+              .className('xw-auth-input')
+              .attr('data-testid', 'account-email')
+              .attr('aria-label', '邮箱')
+              .attr('autocomplete', 'email');
+            this.bindEnter(emailInput);
+          });
+          emailField.className('xw-field');
+
+          const passwordField = Column({ space: 6 }, () => {
+            this.fieldLabel('密码');
+            passwordInput = Input({
+              placeholder: '至少 6 位',
+              type: 'password',
+            });
+            passwordInput
+              .className('xw-auth-input')
+              .attr('data-testid', 'account-password')
+              .attr('aria-label', '密码')
+              .attr('autocomplete', 'current-password');
+            this.bindEnter(passwordInput);
+          });
+          passwordField.className('xw-field');
+
+          Text(
+            () =>
+              this.#formError.value ??
+              store.auth.value.error ??
+              '',
+          )
+            .className('xw-auth-error')
+            .attr('data-testid', 'account-error')
+            .attr('role', 'alert')
+            .attr('aria-live', 'assertive');
+
+          submitButton = Button('登录');
+          submitButton
+            .className('xw-account-primary xw-auth-submit')
+            .attr('data-testid', 'account-submit');
+          submitButton.onClick(() => {
+            void this.submitForm();
+          });
+        });
+        form.className('xw-auth-form');
+
+        actions = Row({ space: 8 }, () => {
+          guestButton = Button('以游客身份浏览');
           guestButton
             .className('xw-account-secondary')
             .attr('data-testid', 'account-guest');
@@ -163,36 +246,78 @@ export class AccountPanelComponent extends ColumnComponent {
     });
 
     this.#closeButton = closeButton;
+    this.#emailInput = emailInput;
+    this.#passwordInput = passwordInput;
+    this.#displayNameInput = displayNameInput;
 
     const sync = (): void => {
       const status = store.auth.value.status;
+      const signedIn = status === 'signed-in';
       const busy = status === 'signing-in' || status === 'registering';
-      loginButton.style(
+      const disabled = busy || status === 'booting';
+      const mode = this.#mode.value;
+
+      form.style('display', signedIn ? 'none' : 'flex');
+      displayNameField.style(
         'display',
-        status === 'signed-in' ? 'none' : 'inline-flex',
+        mode === 'register' && !signedIn ? 'flex' : 'none',
       );
-      registerButton.style(
-        'display',
-        status === 'signed-in' ? 'none' : 'inline-flex',
+      loginModeButton.toggleClass('is-active', mode === 'login');
+      registerModeButton.toggleClass('is-active', mode === 'register');
+      loginModeButton.attr(
+        'aria-pressed',
+        String(mode === 'login'),
       );
+      registerModeButton.attr(
+        'aria-pressed',
+        String(mode === 'register'),
+      );
+
+      submitButton.buttonElement.textContent = busy
+        ? status === 'signing-in'
+          ? '登录中…'
+          : '注册中…'
+        : mode === 'login'
+          ? '登录'
+          : '创建账号';
+      submitButton.buttonElement.disabled = disabled;
+      emailInput.inputElement.disabled = disabled;
+      passwordInput.inputElement.disabled = disabled;
+      displayNameInput.inputElement.disabled = disabled;
+
       guestButton.style(
         'display',
         status === 'signed-out' ? 'inline-flex' : 'none',
       );
       logoutButton.style(
         'display',
-        status === 'signed-in' ? 'inline-flex' : 'none',
+        signedIn ? 'inline-flex' : 'none',
       );
-      for (const button of [
-        loginButton,
-        registerButton,
-        guestButton,
-        logoutButton,
-      ]) {
-        button.buttonElement.disabled = busy;
+      actions.style(
+        'display',
+        status === 'signed-in' || status === 'signed-out'
+          ? 'flex'
+          : 'none',
+      );
+
+      guestButton.buttonElement.disabled = busy;
+      logoutButton.buttonElement.disabled = busy;
+
+      const previousStatus = this.#lastStatus;
+      this.#lastStatus = status;
+      if (this.#open && previousStatus !== status) {
+        if (signedIn) {
+          logoutButton.buttonElement.focus();
+        } else if (previousStatus === 'signed-in') {
+          emailInput.inputElement.focus();
+        }
       }
     };
-    this.#unsubscribe = store.auth.subscribe(sync);
+
+    this.#unsubscribers.push(
+      store.auth.subscribe(sync),
+      this.#mode.subscribe(sync),
+    );
     sync();
   }
 
@@ -206,6 +331,7 @@ export class AccountPanelComponent extends ColumnComponent {
   }
 
   setOpen(open: boolean): void {
+    this.#open = open;
     if (!open) {
       const active = document.activeElement;
       if (active !== null && this.element.contains(active)) {
@@ -225,7 +351,73 @@ export class AccountPanelComponent extends ColumnComponent {
   }
 
   protected override onDispose(): void {
-    this.#unsubscribe();
+    for (const unsubscribe of this.#unsubscribers) {
+      unsubscribe();
+    }
+    this.#unsubscribers.length = 0;
+  }
+
+  private setMode(mode: AuthMode): void {
+    this.#mode.value = mode;
+    this.#formError.value = null;
+    this.#store.clearAuthError();
+  }
+
+  private bindEnter(input: InputComponent): void {
+    input.on('keydown', (event) => {
+      if ((event as KeyboardEvent).key === 'Enter') {
+        event.preventDefault();
+        void this.submitForm();
+      }
+    });
+  }
+
+  private async submitForm(): Promise<void> {
+    const status = this.#store.auth.value.status;
+    if (status === 'signing-in' || status === 'registering') {
+      return;
+    }
+
+    const mode = this.#mode.value;
+    const email = this.#emailInput.value.trim();
+    const password = this.#passwordInput.value;
+    const displayName = this.#displayNameInput.value.trim();
+
+    if (email === '') {
+      this.#formError.value = '请填写邮箱。';
+      return;
+    }
+    if (!email.includes('@')) {
+      this.#formError.value = '请输入有效的邮箱地址。';
+      return;
+    }
+    if (password.length < 6) {
+      this.#formError.value = '密码至少 6 位。';
+      return;
+    }
+    if (mode === 'register' && displayName === '') {
+      this.#formError.value = '请填写昵称。';
+      return;
+    }
+
+    this.#formError.value = null;
+    if (mode === 'login') {
+      await this.#store.login({ email, password });
+    } else {
+      await this.#store.register({
+        displayName,
+        email,
+        password,
+      });
+    }
+
+    if (this.#store.auth.value.status === 'signed-in') {
+      this.#passwordInput.value = '';
+    }
+  }
+
+  private fieldLabel(label: string): void {
+    Text(label).className('xw-field-label');
   }
 }
 
