@@ -112,3 +112,122 @@ test('UiStore 维护模块、弹层、群页签和抽屉', () => {
   ui.closePanel();
   assert.equal(ui.panel.value, 'none');
 });
+
+test('群设置按会话加载，游客只读，登录后可保存', async (t) => {
+  const store = new ChatStore(new MockChatGateway());
+  t.after(() => store.dispose());
+
+  await store.start();
+  const settings = await store.loadGroupSettings('design');
+  assert.ok(settings !== null);
+  if (settings === null) return;
+  assert.equal(settings.name, 'XWechat 设计群');
+  assert.equal(settings.visibility, 'private');
+  assert.equal(settings.gxid, '');
+
+  const guestSave = await store.saveGroupSettings('design', {
+    ...settings,
+    name: '游客改名',
+  });
+  assert.equal(guestSave, null);
+  assert.match(store.groupSettingsError.value ?? '', /游客/);
+
+  await store.login({ email: 'demo@xwechat.local', password: 'demo' });
+  const saved = await store.saveGroupSettings('design', {
+    ...settings,
+    name: '新设计群',
+    gxid: 'xwechat-design-01',
+    visibility: 'public',
+  });
+  assert.ok(saved !== null);
+  assert.equal(saved?.name, '新设计群');
+  assert.equal(store.groupSettings.value['design']?.visibility, 'public');
+  assert.equal(
+    store.groupSettings.value['design']?.gxid,
+    'xwechat-design-01',
+  );
+  assert.equal(
+    store.conversations.value.find((item) => item.id === 'design')?.name,
+    '新设计群',
+  );
+});
+
+test('角色权限按会话加载，游客只读，登录后可保存', async (t) => {
+  const store = new ChatStore(new MockChatGateway());
+  t.after(() => store.dispose());
+
+  await store.start();
+  const roles = await store.loadGroupRoles('design');
+  assert.ok(roles !== null);
+  if (roles === null) return;
+  assert.equal(roles.roles['owner']?.rank, 1000);
+  assert.equal(roles.roles['admin']?.rank, 100);
+  assert.equal(roles.roles['member']?.rank, 10);
+  assert.equal(roles.roles['visitor']?.rank, 0);
+  assert.equal(roles.roles['owner']?.permissions.length, 18);
+
+  const guestSave = await store.saveGroupRoles('design', roles);
+  assert.equal(guestSave, null);
+  assert.match(store.groupRolesError.value ?? '', /游客/);
+
+  await store.login({ email: 'demo@xwechat.local', password: 'demo' });
+  const admin = roles.roles['admin'];
+  assert.ok(admin !== undefined);
+  if (admin === undefined) return;
+  const saved = await store.saveGroupRoles('design', {
+    ...roles,
+    roles: {
+      ...roles.roles,
+      admin: {
+        ...admin,
+        permissions: [...admin.permissions, 'group.dissolve'],
+      },
+    },
+  });
+  assert.ok(saved !== null);
+  assert.ok(
+    store.groupRoles.value['design']?.roles['admin']?.permissions.includes(
+      'group.dissolve',
+    ),
+  );
+});
+
+test('成员角色和角色创建/删除/绑定走 Store 端口', async (t) => {
+  const store = new ChatStore(new MockChatGateway());
+  t.after(() => store.dispose());
+
+  await store.start();
+  await store.login({ email: 'demo@xwechat.local', password: 'demo' });
+
+  const members = await store.loadGroupMembers('design');
+  assert.ok(members !== null);
+  assert.equal(members?.length, 6);
+  assert.equal(members?.[0]?.role, 'owner');
+
+  const updated = await store.updateMemberRole(
+    'design',
+    'member-2',
+    'member',
+  );
+  assert.equal(updated?.role, 'member');
+
+  const created = await store.createGroupRole('design', '版主', 50);
+  assert.ok(created !== null);
+  assert.equal(created?.roles['版主']?.rank, 50);
+
+  const deleted = await store.deleteGroupRole('design', '版主');
+  assert.ok(deleted !== null);
+  assert.equal(deleted?.roles['版主'], undefined);
+
+  const bound = await store.updateGroupRoleBindings('design', {
+    memberRole: 'admin',
+    nonMemberRole: 'visitor',
+    formerOwnerRole: 'member',
+  });
+  assert.ok(bound !== null);
+  assert.equal(bound?.memberRole, 'admin');
+
+  const denied = await store.deleteGroupRole('design', 'admin');
+  assert.equal(denied, null);
+  assert.match(store.groupRolesError.value ?? '', /正在被/);
+});

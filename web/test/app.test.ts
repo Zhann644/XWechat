@@ -487,7 +487,7 @@ test('设置、账号和群信息弹窗互斥，并保留焦点归还', async (t
     '关闭设置',
   );
   assert.deepEqual(
-    queryAll(settingsPanel, '.xw-settings-section-title').map(
+    queryAll(settingsPanel, '.xw-settings-page-tab').map(
       (item) => item.textContent,
     ),
     ['通知', '消息', '外观', '连接', '关于'],
@@ -499,6 +499,11 @@ test('设置、账号和群信息弹窗互斥，并保留焦点归还', async (t
   assert.equal(app.settings.desktopNotifications.value, true);
   notificationSwitch.click();
   assert.equal(app.settings.desktopNotifications.value, false);
+
+  query<HTMLButtonElement>(
+    settingsPanel,
+    '[data-testid="settings-page-appearance"]',
+  ).click();
   const densityItems = queryAll(
     settingsPanel,
     '.xw-segmented-item',
@@ -506,6 +511,41 @@ test('设置、账号和群信息弹窗互斥，并保留焦点归还', async (t
   densityItems[1]?.click();
   assert.equal(app.settings.density.value, 'compact');
   assert.ok(appElement.classList.contains('xw-compact'));
+
+  const settingsSearch = query<HTMLInputElement>(
+    settingsPanel,
+    '[data-testid="settings-search-input"]',
+  );
+  typeInto(settingsSearch, '声音');
+  const result = query(
+    settingsPanel,
+    '[data-testid="settings-result-messageSound"]',
+  );
+  assert.match(
+    result.textContent ?? '',
+    /设置 \/ 通知 \/ 消息声音/,
+  );
+  const soundSwitch = query<HTMLButtonElement>(result, '.xw-switch');
+  assert.equal(app.settings.messageSound.value, true);
+  soundSwitch.click();
+  assert.equal(app.settings.messageSound.value, false);
+  assert.equal(settingsSearch.value, '声音');
+  assert.equal(app.ui.panel.value, 'settings');
+
+  typeInto(settingsSearch, '');
+  assert.equal(
+    settingsPanel.querySelector(
+      '[data-testid="settings-result-messageSound"]',
+    ),
+    null,
+  );
+  assert.equal(
+    query(
+      settingsPanel,
+      '[data-testid="settings-page-content-appearance"]',
+    ).style.display,
+    'flex',
+  );
   document.dispatchEvent(createKeyboardEvent('keydown', { key: 'Escape' }));
   assert.equal(app.ui.panel.value, 'none');
   assert.equal(document.activeElement, settings);
@@ -538,10 +578,45 @@ test('设置、账号和群信息弹窗互斥，并保留焦点归还', async (t
     groupPanel,
     '[data-testid="group-tab-roles"]',
   ).click();
+  await tick();
   assert.equal(app.ui.groupTab.value, 'roles');
-  assert.ok(
-    queryAll(groupPanel, '.xw-role-row').length >= 4,
+  assert.ok(query(groupPanel, '[data-testid="role-item-admin"]'));
+  assert.equal(
+    queryAll(groupPanel, '[data-testid^="role-item-"]').length,
+    4,
   );
+  assert.equal(
+    query<HTMLButtonElement>(
+      groupPanel,
+      '[data-testid="group-permission-messages.write"]',
+    ).disabled,
+    true,
+  );
+
+  query<HTMLButtonElement>(
+    groupPanel,
+    '[data-testid="group-tab-invites"]',
+  ).click();
+  await tick();
+  assert.equal(
+    queryAll(groupPanel, '[data-testid^="group-invite-"]').length,
+    2,
+  );
+  assert.match(groupPanel.textContent ?? '', /7K2Q/);
+
+  query<HTMLButtonElement>(
+    groupPanel,
+    '[data-testid="group-tab-applications"]',
+  ).click();
+  await tick();
+  assert.equal(
+    queryAll(
+      groupPanel,
+      '[data-testid^="group-application-"]',
+    ).length,
+    3,
+  );
+  assert.match(groupPanel.textContent ?? '', /前端界面设计/);
   document.dispatchEvent(createKeyboardEvent('keydown', { key: 'Escape' }));
   assert.equal(app.ui.panel.value, 'none');
   assert.equal(
@@ -667,4 +742,306 @@ test('dispose 清空界面并释放 store', async (t) => {
   assert.equal(parent.children.length, 0);
   parent.remove();
   t.diagnostic('dispose 后没有残留根节点');
+});
+
+test('群设置支持编辑保存，游客保持只读', async (t) => {
+  const guest = await mountApp();
+  const signed = await mountApp();
+  t.after(() => {
+    guest.app.dispose();
+    guest.parent.remove();
+    signed.app.dispose();
+    signed.parent.remove();
+  });
+
+  query<HTMLButtonElement>(
+    guest.app.element,
+    '[data-testid="chat-info-button"]',
+  ).click();
+  query<HTMLButtonElement>(
+    guest.app.element,
+    '[data-testid="group-tab-settings"]',
+  ).click();
+  await tick();
+
+  const guestName = query<HTMLInputElement>(
+    guest.app.element,
+    '[data-testid="group-settings-name"]',
+  );
+  assert.equal(guestName.disabled, true);
+  assert.equal(
+    query<HTMLButtonElement>(
+      guest.app.element,
+      '[data-testid="group-settings-save"]',
+    ).disabled,
+    true,
+  );
+  assert.match(
+    query(guest.app.element, '.xw-group-settings-status').textContent ?? '',
+    /游客/,
+  );
+
+  await signIn(signed.app);
+  const appElement = signed.app.element;
+  query<HTMLButtonElement>(
+    appElement,
+    '[data-testid="chat-info-button"]',
+  ).click();
+  query<HTMLButtonElement>(
+    appElement,
+    '[data-testid="group-tab-settings"]',
+  ).click();
+  await tick();
+
+  const name = query<HTMLInputElement>(
+    appElement,
+    '[data-testid="group-settings-name"]',
+  );
+  const gxid = query<HTMLInputElement>(
+    appElement,
+    '[data-testid="group-settings-gxid"]',
+  );
+  assert.equal(name.disabled, false);
+  typeInto(name, '设计协作群');
+  typeInto(gxid, 'xwechat-design-01');
+
+  queryAll(
+    query(appElement, '[data-testid="group-settings-visibility"]'),
+    '.xw-segmented-item',
+  )[1]?.click();
+
+  const save = query<HTMLButtonElement>(
+    appElement,
+    '[data-testid="group-settings-save"]',
+  );
+  assert.equal(save.disabled, false);
+  save.click();
+  await tick();
+
+  assert.equal(
+    query(appElement, '.xw-group-settings-status').textContent,
+    '已保存',
+  );
+  assert.equal(
+    query(appElement, '[data-testid="chat-title"]').textContent,
+    '设计协作群',
+  );
+  assert.equal(
+    signed.app.store.conversations.value.find(
+      (item) => item.id === 'design',
+    )?.name,
+    '设计协作群',
+  );
+  assert.equal(
+    signed.app.store.groupSettings.value['design']?.visibility,
+    'public',
+  );
+  assert.equal(
+    signed.app.store.groupSettings.value['design']?.gxid,
+    'xwechat-design-01',
+  );
+});
+
+test('角色权限支持选择角色、编辑权限并保存', async (t) => {
+  const { app, parent } = await mountApp();
+  t.after(() => {
+    app.dispose();
+    parent.remove();
+  });
+  await signIn(app);
+
+  const appElement = app.element;
+  query<HTMLButtonElement>(
+    appElement,
+    '[data-testid="chat-info-button"]',
+  ).click();
+  query<HTMLButtonElement>(
+    appElement,
+    '[data-testid="group-tab-roles"]',
+  ).click();
+  await tick();
+
+  const panel = query(appElement, '[data-testid="group-panel"]');
+  assert.equal(
+    queryAll(panel, '[data-testid^="group-permission-"]').length,
+    18,
+  );
+  assert.ok(query(panel, '[data-testid="role-item-owner"]'));
+  assert.ok(query(panel, '[data-testid="role-item-admin"]'));
+
+  const permission = query<HTMLButtonElement>(
+    panel,
+    '[data-testid="group-permission-group.dissolve"]',
+  );
+  assert.equal(permission.disabled, false);
+  permission.click();
+
+  const save = query<HTMLButtonElement>(
+    panel,
+    '[data-testid="group-roles-save"]',
+  );
+  assert.equal(save.disabled, false);
+  save.click();
+  await tick();
+
+  assert.equal(
+    query(panel, '.xw-group-settings-status').textContent,
+    '已保存',
+  );
+  assert.ok(
+    app.store.groupRoles.value['design']?.roles['admin']?.permissions.includes(
+      'group.dissolve',
+    ),
+  );
+
+  query<HTMLButtonElement>(
+    panel,
+    '[data-testid="role-item-member"]',
+  ).click();
+  assert.ok(
+    query(panel, '[data-testid="role-item-member"]').classList.contains(
+      'is-active',
+    ),
+  );
+  assert.ok(
+    query(panel, '[data-testid="group-role-rank"]'),
+  );
+});
+
+test('成员列表可以给成员切换角色', async (t) => {
+  const { app, parent } = await mountApp();
+  t.after(() => {
+    app.dispose();
+    parent.remove();
+  });
+  await signIn(app);
+
+  const appElement = app.element;
+  query<HTMLButtonElement>(
+    appElement,
+    '[data-testid="chat-info-button"]',
+  ).click();
+  query<HTMLButtonElement>(
+    appElement,
+    '[data-testid="group-tab-members"]',
+  ).click();
+  await tick();
+
+  const rows = queryAll(appElement, '[data-testid^="group-member-"]');
+  assert.equal(rows.length, 6);
+  assert.ok(
+    query(appElement, '[data-testid="group-member-me"]').textContent,
+  );
+  assert.match(
+    query(appElement, '[data-testid="group-member-me"]').textContent ?? '',
+    /群主/,
+  );
+
+  const selector = query<HTMLButtonElement>(
+    appElement,
+    '[data-testid="member-role-member-2"]',
+  );
+  selector.click();
+  query<HTMLButtonElement>(
+    document.body,
+    '[data-testid="member-role-member-2-option-member"]',
+  ).click();
+  await tick();
+
+  assert.equal(
+    app.store.groupMembers.value['design']?.find(
+      (member) => member.userId === 'member-2',
+    )?.role,
+    'member',
+  );
+});
+
+test('角色可以新建、删除和切换默认绑定，使用中的角色不可删除', async (t) => {
+  const { app, parent } = await mountApp();
+  t.after(() => {
+    app.dispose();
+    parent.remove();
+  });
+  await signIn(app);
+
+  const appElement = app.element;
+  query<HTMLButtonElement>(
+    appElement,
+    '[data-testid="chat-info-button"]',
+  ).click();
+  query<HTMLButtonElement>(
+    appElement,
+    '[data-testid="group-tab-roles"]',
+  ).click();
+  await tick();
+
+  assert.equal(
+    query<HTMLButtonElement>(
+      appElement,
+      '[data-testid="group-role-delete"]',
+    ).disabled,
+    true,
+  );
+
+  query<HTMLButtonElement>(
+    appElement,
+    '[data-testid="group-role-create"]',
+  ).click();
+  query<HTMLInputElement>(
+    appElement,
+    '[data-testid="group-role-create-name"]',
+  ).value = '版主';
+  query<HTMLInputElement>(
+    appElement,
+    '[data-testid="group-role-create-rank"]',
+  ).value = '50';
+  query<HTMLButtonElement>(
+    appElement,
+    '[data-testid="group-role-create-submit"]',
+  ).click();
+  await tick();
+
+  assert.ok(
+    query(appElement, '[data-testid="role-item-版主"]'),
+  );
+  assert.ok(
+    Object.prototype.hasOwnProperty.call(
+      app.store.groupRoles.value['design']?.roles,
+      '版主',
+    ),
+  );
+
+  query<HTMLButtonElement>(
+    appElement,
+    '[data-testid="group-role-delete"]',
+  ).click();
+  await tick();
+  assert.equal(
+    app.store.groupRoles.value['design']?.roles['版主'],
+    undefined,
+  );
+
+  query<HTMLButtonElement>(
+    appElement,
+    '[data-testid="role-item-admin"]',
+  ).click();
+  const binding = query<HTMLButtonElement>(
+    appElement,
+    '[data-testid="group-role-binding-member-role"]',
+  );
+  binding.click();
+  query<HTMLButtonElement>(
+    document.body,
+    '[data-testid="group-role-binding-member-role-option-admin"]',
+  ).click();
+  query<HTMLButtonElement>(
+    appElement,
+    '[data-testid="group-roles-save"]',
+  ).click();
+  await tick();
+
+  assert.equal(
+    app.store.groupRoles.value['design']?.memberRole,
+    'admin',
+  );
 });
