@@ -10,9 +10,105 @@
 
 ---
 
+## 0. 重写后架构（当前）
+
+### 0.1 目录
+
+```text
+web/src/
+├── core/
+│   ├── component.ts
+│   ├── signal.ts
+│   ├── style.ts
+│   └── components/        # Column/Row/Text/Button/Input/TextArea
+├── ui/theme.ts            # 只放 tokens/reset
+├── app/
+│   ├── model/
+│   ├── gateway/
+│   ├── stores/
+│   │   ├── session.ts
+│   │   ├── chat.ts
+│   │   ├── group.ts
+│   │   ├── settings.ts
+│   │   └── ui.ts
+│   ├── ui/
+│   │   ├── primitives.ts  # Icon/Avatar/Badge/EmptyState/ModalFrame
+│   │   ├── controls.ts    # Switch/Segmented/Dropdown/SearchField/SettingRow
+│   │   └── action-menu.ts
+│   ├── features/
+│   │   ├── shell/
+│   │   ├── chat/
+│   │   ├── account/
+│   │   ├── settings/
+│   │   └── group/
+│   ├── controller.ts
+│   └── app.ts
+└── main.ts
+```
+
+### 0.2 样式模型
+
+- 全局只剩 `ui/theme.ts` 的 tokens/reset。
+- 每个元件在模块内调用 `registerStyle(key, css)`。
+- 样式按 key 只注入一次。
+- class 名带元件前缀，不使用父组件后代选择器改子组件。
+- 布局使用 class 和 CSS 变量，不再用 inline `display` 作为主要布局手段。
+- 支持 hover/focus/媒体查询/keyframes。
+
+### 0.3 统一弹窗
+
+`ModalFrame` 统一处理：
+
+- overlay、dialog、`aria-modal`、`inert`
+- `md / lg / xl`
+- 外部点击关闭
+- 打开/关闭动画（opacity + translate + scale）
+- 移动端铺满
+
+账号、设置、群信息、加入群聊是不同业务弹窗，共享壳和 `DialogHeader`，不共享业务状态。
+
+### 0.4 状态边界
+
+| Store | 职责 |
+|---|---|
+| `SessionStore` | auth、connection、canWrite |
+| `ChatStore` | conversations、messages、send、createGroup |
+| `GroupStore` | group settings/roles/members/invites/apps |
+| `SettingsStore` | 客户端偏好 |
+| `UiStore` | module、panel、groupTab、sidebar |
+
+`AppController` 只组装和启动。
+
+### 0.5 群角色页
+
+- 左栏角色列表独立 `overflow-y`。
+- 右栏角色详情独立 `overflow-y`。
+- 父级群信息 body 在 roles 页签下不滚动（`.is-roles`）。
+- 支持 rank、18 权限、默认角色绑定、新建、删除。
+- 角色删除仍由 gateway 校验成员使用和默认绑定。
+
+### 0.6 验证
+
+```text
+npm run typecheck  ✅
+npm test           ✅ 7/7
+npm run build      ✅
+dist/main.js       203,327 bytes
+```
+
+### 0.7 仍未完成
+
+- 没有真实后端；加入群聊只提交 UI 状态。
+- 设置了 owner/admin 权限子集限制尚未完整实现。
+- 设置偏好只保存在内存。
+- 只有深色主题。
+- 邀请/申请没有创建和审批动作。
+
+---
+
 ## 1. 重写前规模
 
-截至重写前：
+重写前：
 
 | 文件 | 行数 | 说明 |
 |---|---:|---|
