@@ -24,10 +24,12 @@
       }
 
       #app {
-        width: min(32rem, calc(100vw - 2rem));
+        width: min(34rem, calc(100vw - 2rem));
       }
 
-      .hello {
+      .demo-card {
+        display: grid;
+        gap: 0.85rem;
         padding: 1.5rem;
         border: 1px solid #d0d7de;
         border-radius: 12px;
@@ -35,12 +37,26 @@
         box-shadow: 0 8px 24px rgb(0 0 0 / 8%);
       }
 
-      .hello h1 {
-        margin-top: 0;
+      .demo-card h1 {
+        margin: 0;
         font-size: 1.5rem;
       }
 
-      .hello button {
+      .demo-card p {
+        margin: 0;
+      }
+
+      .demo-card input {
+        padding: 0.55rem 0.7rem;
+        border: 1px solid #d0d7de;
+        border-radius: 8px;
+        background: #fff;
+        color: inherit;
+        font: inherit;
+      }
+
+      .demo-card button {
+        justify-self: start;
         padding: 0.5rem 0.9rem;
         border: 0;
         border-radius: 8px;
@@ -50,12 +66,12 @@
         cursor: pointer;
       }
 
-      .hello button:hover {
+      .demo-card button:hover {
         background: #0757b8;
       }
 
-      .counter {
-        margin-bottom: 0;
+      .demo-message {
+        min-height: 1.5em;
         color: #57606a;
       }
 
@@ -65,13 +81,18 @@
           color: #e6edf3;
         }
 
-        .hello {
+        .demo-card {
           border-color: #30363d;
           background: #161b22;
           box-shadow: none;
         }
 
-        .counter {
+        .demo-card input {
+          border-color: #30363d;
+          background: #0d1117;
+        }
+
+        .demo-message {
           color: #8b949e;
         }
       }

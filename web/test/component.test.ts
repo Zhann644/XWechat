@@ -1,115 +1,175 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { Window } from 'happy-dom';
-
+import { createEvent } from './dom.js';
 import { Component } from '../src/component.js';
-import { HelloComponent } from '../src/components/hello.js';
 
-// happy-dom 只用于测试环境；浏览器运行时直接使用原生 DOM。
-const browserWindow = new Window();
-Object.assign(globalThis, {
-  window: browserWindow,
-  document: browserWindow.document,
-  HTMLElement: browserWindow.HTMLElement,
-});
+test('声明式描述生成 HTMLElement、属性和子节点', () => {
+  const child = new Component({ tag: 'strong', children: 'world' });
+  const component = new Component({
+    tag: 'article',
+    attributes: {
+      id: 'card',
+      'data-count': 2,
+      hidden: false,
+      'data-active': true,
+    },
+    props: { className: 'card' },
+    children: ['hello ', child, 0],
+  });
 
-class TestComponent extends Component {
-  renderCount = 0;
-
-  protected override render(): HTMLElement {
-    this.renderCount += 1;
-    const element = document.createElement('div');
-    element.textContent = 'test-component';
-    return element;
-  }
-}
-
-test('createElement 生成并缓存 HTMLElement', () => {
-  const component = new TestComponent();
-
-  const element = component.createElement();
+  const element = component.element;
 
   assert.ok(element instanceof HTMLElement);
-  assert.equal(element.textContent, 'test-component');
+  assert.equal(element.tagName, 'ARTICLE');
+  assert.equal(element.id, 'card');
+  assert.equal(element.getAttribute('data-count'), '2');
+  assert.equal(element.hasAttribute('hidden'), false);
+  assert.equal(element.getAttribute('data-active'), '');
+  assert.equal(element.className, 'card');
+  assert.equal(element.textContent, 'hello world0');
   assert.equal(component.createElement(), element);
-  assert.equal(component.renderCount, 1);
-  assert.equal(element.parentNode, null);
-  assert.equal(component.isMounted, false);
-  assert.equal(component.parent, null);
 });
 
-test('mount 把元件挂到指定父节点且不会重复插入', () => {
+test('mount/unmount 幂等、移除节点并复用根元素', () => {
   const parent = document.createElement('div');
-  const component = new TestComponent();
+  const component = new Component({ tag: 'div', children: 'content' });
 
   component.mount(parent);
-
+  const element = component.element;
   assert.equal(parent.childNodes.length, 1);
-  assert.equal(parent.firstElementChild, component.element);
   assert.equal(component.isMounted, true);
   assert.equal(component.parent, parent);
 
   component.mount(parent);
-
   assert.equal(parent.childNodes.length, 1);
-});
-
-test('unmount 移除节点、可重复调用并支持重新挂载', () => {
-  const parent = document.createElement('div');
-  const component = new TestComponent().mount(parent);
-  const element = component.element;
 
   component.unmount();
-
   assert.equal(parent.childNodes.length, 0);
   assert.equal(component.isMounted, false);
   assert.equal(component.parent, null);
 
   component.unmount();
-  assert.equal(parent.childNodes.length, 0);
-
   component.mount(parent);
-
   assert.equal(parent.firstElementChild, element);
-  assert.equal(component.renderCount, 1);
 });
 
 test('已挂载到其他父节点时拒绝重复挂载', () => {
   const first = document.createElement('div');
   const second = document.createElement('div');
-  const component = new TestComponent().mount(first);
+  const component = new Component().mount(first);
 
   assert.throws(() => component.mount(second), /已挂载/);
-
   assert.equal(first.childNodes.length, 1);
   assert.equal(second.childNodes.length, 0);
   assert.equal(component.parent, first);
 });
 
-test('mount 默认挂到 document.body', () => {
-  const component = new TestComponent();
+test('on() 返回 unsubscribe，unmount 自动解绑，重新 mount 只绑定一次', () => {
+  const parent = document.createElement('div');
+  let clicks = 0;
+  const component = new Component({ tag: 'button' });
+  const unsubscribe = component.on('click', () => {
+    clicks += 1;
+  });
 
-  component.mount();
+  component.mount(parent);
+  component.element.click();
+  assert.equal(clicks, 1);
 
-  assert.equal(component.parent, document.body);
-  assert.ok(document.body.contains(component.element));
+  component.mount(parent);
+  component.element.click();
+  assert.equal(clicks, 2);
 
   component.unmount();
-  assert.equal(document.body.childNodes.length, 0);
+  component.element.click();
+  assert.equal(clicks, 2);
+
+  component.mount(parent);
+  component.element.click();
+  assert.equal(clicks, 3);
+
+  unsubscribe();
+  component.element.click();
+  assert.equal(clicks, 3);
 });
 
-test('HelloComponent 能生成、挂载并响应点击', () => {
+test('listen() 管理外部 EventTarget 监听并在 unmount 时清理', () => {
   const parent = document.createElement('div');
-  const component = new HelloComponent().mount(parent);
+  const target = document.createElement('div');
+  let pings = 0;
+  const component = new Component();
+  component.listen(target, 'ping', () => {
+    pings += 1;
+  });
 
-  assert.ok(component.element instanceof HTMLElement);
-  assert.equal(component.element.getAttribute('data-component'), 'hello');
+  component.mount(parent);
+  target.dispatchEvent(createEvent('ping'));
+  assert.equal(pings, 1);
 
-  const button = component.element.querySelector('button');
-  assert.ok(button);
+  component.unmount();
+  target.dispatchEvent(createEvent('ping'));
+  assert.equal(pings, 1);
 
-  button.click();
+  component.mount(parent);
+  target.dispatchEvent(createEvent('ping'));
+  assert.equal(pings, 2);
+});
 
-  assert.match(component.element.textContent ?? '', /已点击 1 次/);
+test('声明式子元件随父元件挂载/卸载，监听不重复绑定', () => {
+  const parent = document.createElement('div');
+  let clicks = 0;
+  const button = new Component({
+    tag: 'button',
+    children: 'click',
+    events: {
+      click: () => {
+        clicks += 1;
+      },
+    },
+  });
+  const card = new Component({ tag: 'section', children: [button] });
+
+  card.mount(parent);
+  assert.equal(button.isMounted, true);
+  button.element.click();
+  assert.equal(clicks, 1);
+
+  card.unmount();
+  assert.equal(button.isMounted, false);
+  button.element.click();
+  assert.equal(clicks, 1);
+
+  card.mount(parent);
+  button.element.click();
+  assert.equal(clicks, 2);
+
+  card.mount(parent);
+  button.element.click();
+  assert.equal(clicks, 3);
+});
+
+test('dispose 永久清理监听并禁止再次使用', () => {
+  const parent = document.createElement('div');
+  let clicks = 0;
+  const component = new Component({
+    tag: 'button',
+    events: {
+      click: () => {
+        clicks += 1;
+      },
+    },
+  });
+  const element = component.element;
+
+  component.mount(parent);
+  element.click();
+  assert.equal(clicks, 1);
+
+  component.dispose();
+  assert.equal(parent.childNodes.length, 0);
+  assert.equal(component.isDisposed, true);
+  element.click();
+  assert.equal(clicks, 1);
+  assert.throws(() => component.mount(parent), /dispose/);
 });

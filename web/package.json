@@ -10,7 +10,7 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "build": "node scripts/build.mjs",
-    "test": "node --import tsx --test test/component.test.ts",
+    "test": "node --import tsx --test test/component.test.ts test/controls.test.ts",
     "start": "node scripts/serve.mjs",
     "dev": "npm run build && npm run start"
   },
