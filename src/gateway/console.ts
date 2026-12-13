@@ -28,35 +28,39 @@ async function main(): Promise<number> {
     output: process.stdout,
     prompt: 'control> ',
   });
-  rl.prompt();
+  const interactive = process.stdin.isTTY === true;
+  const prompt = (): void => {
+    if (interactive) rl.prompt();
+  };
+  prompt();
 
   for await (const raw of rl) {
     const line = raw.trim();
     if (line === '') {
-      rl.prompt();
+      prompt();
       continue;
     }
     if (line === 'exit' || line === 'quit') break;
     if (line === 'help') {
       process.stdout.write('run <file>\nhelp\nexit\n');
-      rl.prompt();
+      prompt();
       continue;
     }
     if (!line.startsWith('run ')) {
       process.stdout.write('only: run <file>\n');
-      rl.prompt();
+      prompt();
       continue;
     }
 
     const file = line.slice(4).trim();
     if (file === '') {
       process.stdout.write('usage: run <file>\n');
-      rl.prompt();
+      prompt();
       continue;
     }
     const result = await client.run(file);
     process.stdout.write(`${JSON.stringify(result, undefined, 2)}\n`);
-    rl.prompt();
+    prompt();
   }
 
   rl.close();
