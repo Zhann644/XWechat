@@ -3,37 +3,40 @@
 `web/` 是从零重写的 TypeScript Web 客户端。当前包含两层内容：
 
 1. 一个不依赖前端框架的最小声明式元件层（`Component` / `Column` / `Row` / `Text` / `Button` / `IconButton` / `Input` / `TextArea` / `Signal`）。
-2. 基于这套元件搭出的 XWechat 第一版界面壳：深色主题、平铺工作区、会话栏、聊天区、空状态、内嵌箭头发送、设置弹窗和窄屏抽屉。
+2. 基于这套元件搭出的 XWechat 界面壳：深色主题、窄导航、会话栏、聊天区、登录/游客状态、连接状态条、群信息大弹窗、账号/设置弹窗和窄屏抽屉。
 
-第一版不连接 Gateway，全部数据来自 [`src/app/mock.ts`](src/app/mock.ts)；界面与数据之间通过 [`src/app/store.ts`](src/app/store.ts) 的 Signal store 隔开，后续可以替换成真实快照和推送，不需要改元件层。
+当前不连接 Gateway：数据由 [`MockChatGateway`](src/app/gateway/mock-chat-gateway.ts) 提供，UI 只依赖 [`ChatStore`](src/app/store.ts)、[`UiStore`](src/app/store/ui-store.ts) 和领域类型。真实 Gateway 只需替换 gateway 适配层，不改元件和组件。
 
 旧 Web 客户端没有恢复。所有改动都在 `web/` 内，不依赖也不修改根项目的 `src/`。
 
 ## 当前界面
 
 ```text
-┌──────────────────────────────────────────────────────────────┐
-│ ☰  [chat] XWechat  ● 已连接                        [gear]     │  topbar
-├──────────────────────┬───────────────────────────────────────┤
-│ [search 搜索会话] ⊕  │  [XW] XWechat 设计群       6 位成员   │
-│ ┌──────────────────┐ │  ──────────────────────────────────── │
-│ │ XW 设计群  10:24 │ │                 今天                  │
-│ │    收到，晚点… ② │ │  [林] 林一                            │
-│ └──────────────────┘ │       新的界面壳我看了…                │
-│   Web 重写小组       │                    我：好，我今…      │
-│   周末爬山（空会话） │  ──────────────────────────────────── │
-│   …                  │  [ 输入消息                     ↑ ]   │
-└──────────────────────┴───────────────────────────────────────┘
+┌────┬──────────────────────┬───────────────────────────────┐
+│ 群 │ [search 搜索会话] ⊕  │ [XW] XWechat 设计群  6 位成员 │
+│ 通 │ ┌──────────────────┐ │ ───────────────────────────── │
+│ 插 │ │ XW 设计群  10:24 │ │              今天             │
+│    │ │    收到，晚点… ② │ │  [林] 林一                     │
+│    │ └──────────────────┘ │       新的界面壳我看了…         │
+│    │   Web 重写小组       │                    我：好，我今… │
+│    │   周末爬山（空会话） │ ───────────────────────────── │
+│    │   …                  │  [ 输入消息                  ↑ ]│
+│ 设 │                      │                               │
+│ 账 │                      │                               │
+└────┴──────────────────────┴───────────────────────────────┘
 ```
 
-- 顶部栏：品牌标记、`XWechat`、连接状态点和设置按钮。
-- 左侧会话栏：顶部的全圆角搜索框和圆形「新建群」按钮，下面是会话列表。
+- 最左侧是窄导航栏：顶部为群聊、通讯录、插件，底部为放大的设置按钮和账号按钮。
+- 会话栏：顶部的全圆角搜索框和圆形「新建群」按钮，下面是会话列表。
 - 中间聊天区：群名/成员数、消息气泡、空状态、底部多行输入框。
 - 输入框内部右下角是圆形向上箭头发送按钮；`Enter` 发送，`Shift + Enter` 换行。
 - 多行输入时输入框自动向上增高，达到 160px 后固定高度并在内部滚动；圆角固定为 22px，滚动条隐藏上下箭头和边框。
-- 设置是一个覆盖整个应用的居中弹窗，不是下拉菜单。
+- 设置、账号和群信息都是独立弹窗；群信息是宽度 min(920px, calc(100vw - 64px))、高度约 80vh 的居中大弹窗，不是右侧面板。
+- 群信息弹窗内部使用左侧二级导航：概览、成员、邀请、申请、角色权限、设置，内容区独立滚动。
+- 游客默认只读：可以浏览，输入框、新建群、邀请等写操作会禁用并说明原因；登录/注册目前是 mock 动作。
+- 聊天区顶部有连接状态条，覆盖 connecting/reconnecting/degraded/offline；online 时隐藏。
+- 通讯录、插件通过 ModuleHost 显示占位页；顶部栏已彻底移除。
 - 工作区直接平铺到底，不再使用带外边距的悬浮圆角面板。
-- 第一版没有右侧群信息面板，保持内容区简洁。
 
 默认打开「XWechat 设计群」，可以看到 mock 消息；点「周末爬山」或搜索框旁的圆形加号可以看到居中空状态。空状态里的「发送第一条消息」会把焦点移到输入框。
 
@@ -63,33 +66,33 @@ web/
 │   ├── index.ts                # 对外导出
 │   ├── components/             # Column / Row / Text / Button / IconButton / Input / TextArea
 │   ├── app/
-│   │   ├── app.ts              # 组合根：只创建 store + AppShell
-│   │   ├── components/         # 应用元件（每个区域/条目一个元件）
-│   │   │   ├── app-shell.ts    # 顶栏 + 工作区 + 设置弹窗 + 抽屉状态
-│   │   │   ├── top-bar.ts
-│   │   │   ├── sidebar.ts
-│   │   │   ├── conversation-list.ts
-│   │   │   ├── conversation-item.ts
-│   │   │   ├── chat-panel.ts
-│   │   │   ├── chat-header.ts
-│   │   │   ├── message-list.ts
-│   │   │   ├── message-item.ts
-│   │   │   ├── empty-state.ts
-│   │   │   ├── composer.ts
-│   │   │   ├── settings-panel.ts
-│   │   │   ├── avatar.ts / badge.ts / icon.ts
-│   │   │   ├── app-icon-button.ts / search-field.ts
-│   │   │   ├── connection-status.ts / drawer-backdrop.ts
-│   │   │   └── index.ts        # 应用元件统一导出
-│   │   ├── store.ts            # ChatStore：Signal 状态 + 会话动作
-│   │   ├── mock.ts             # 会话/消息类型与本地 mock 数据
-│   │   ├── styles.ts           # CSS 变量主题 + 全部界面样式（运行时注入）
-│   │   └── icons.ts            # 内联线性 SVG 图标
+│   │   ├── app.ts              # 组合根：gateway + store/ui + AppShell
+│   │   ├── model/              # 领域类型：auth/chat/connection/group/ui
+│   │   ├── gateway/
+│   │   │   ├── chat-gateway.ts  # UI 依赖的最小数据端口
+│   │   │   └── mock-chat-gateway.ts
+│   │   ├── store.ts             # ChatStore：认证/连接/列表/消息/发送
+│   │   ├── store/ui-store.ts    # UiStore：模块/弹层/群页签/抽屉
+│   │   ├── components/          # 应用元件
+│   │   │   ├── app-shell.ts     # 只负责编排主布局和 modal
+│   │   │   ├── app-rail.ts
+│   │   │   ├── module-host.ts   # chats + contacts/plugins 占位
+│   │   │   ├── sidebar.ts / conversation-list.ts / conversation-item.ts
+│   │   │   ├── chat-panel.ts / chat-header.ts / connection-banner.ts
+│   │   │   ├── message-list.ts / message-item.ts / composer.ts
+│   │   │   ├── account-panel.ts / settings-panel.ts / group-panel.ts
+│   │   │   ├── empty-state.ts / search-field.ts / drawer-backdrop.ts
+│   │   │   ├── avatar.ts / badge.ts / icon.ts / app-icon-button.ts
+│   │   │   └── index.ts
+│   │   ├── mock.ts              # Mock fixture 数据
+│   │   ├── styles.ts            # CSS 变量主题 + 全部界面样式（运行时注入）
+│   │   └── icons.ts             # 内联线性 SVG 图标
 │   └── main.ts                 # 入口：注入样式并挂载 #app
 └── test/
     ├── dom.ts                  # happy-dom 测试环境
     ├── app.test.ts             # 界面壳挂载与交互测试
-    ├── widgets.test.ts         # MessageItem / ConversationList / EmptyState
+    ├── store.test.ts           # ChatStore / MockGateway / UiStore
+    ├── widgets.test.ts         # MessageItem / ConversationList / Composer / AppRail
     ├── component.test.ts       # 容器、链式修饰符、生命周期
     ├── controls.test.ts        # Button / IconButton / Input / TextArea / Text
     ├── signal.test.ts          # Signal 通知与取消订阅
@@ -125,23 +128,24 @@ PORT=8080 npm start
 
 | 变量组 | 示例 | 用途 |
 | --- | --- | --- |
-| 背景 | `--xw-bg: #09090b`、`--xw-titlebar: #0f0f11`、`--xw-panel: #141416` | 页面、顶栏、工作区 |
+| 背景 | `--xw-bg: #09090b`、`--xw-titlebar: #0f0f11`、`--xw-panel: #141416` | 页面、左侧导航、主内容区 |
 | 文本 | `--xw-text`、`--xw-text-muted`、`--xw-text-faint` | 主文本、弱化说明、时间戳 |
 | 边框 | `--xw-border`、`--xw-border-strong` | 极淡的 1px 边框 |
 | 交互 | `--xw-hover`、`--xw-active`、`--xw-primary` | hover、当前会话、圆形主操作按钮 |
-| 状态 | `--xw-success`、`--xw-warning`、`--xw-danger` | 连接状态点，只在状态点使用 |
-| 形状 | `--xw-radius-lg`、`--xw-radius-md`、`--xw-radius-sm` | 面板、控件、小圆角 |
+| 状态 | `--xw-success`、`--xw-warning`、`--xw-danger` | 预留的连接状态色 |
+| 形状 | `--xw-radius-lg`、`--xw-radius-md`、`--xw-radius-sm` | 保留的圆角尺寸 token |
 
-- 主色只有白色，状态点之外没有强调色；不使用渐变或彩色阴影。
-- 工作区直接平铺，没有外边距、圆角和悬浮阴影；侧栏和聊天区之间只用 1px 分隔。
+- 主色只有白色，没有额外强调色；不使用渐变或彩色阴影。
+- 最左侧导航栏固定 56px，底部设置按钮更大，账号按钮在设置下方。
+- 工作区直接平铺，没有外边距、圆角和悬浮阴影；导航、会话栏和聊天区之间只用 1px 分隔。
 - 搜索框使用全圆角；输入框使用固定 `22px` 圆角，向上增高时圆角半径不变；发送按钮为圆形。
 - 空状态、时间戳、预览文本全部使用低对比度灰，保持留白。
 - 字号、数字输入和按钮都继承全局字体栈（Inter / 系统字体 / 中文回退）。
 
 响应式断点：
 
-- `860px` 以下：会话栏变成工作区内的抽屉，顶部出现菜单按钮；聊天区占满宽度。
-- `560px` 以下：隐藏状态文字和成员数胶囊，缩小边距，输入区继续保留。
+- `860px` 以下：会话栏变成主内容区内的抽屉，由左侧导航的群聊按钮打开；聊天区占满宽度。
+- `560px` 以下：左侧导航略收窄，隐藏成员数胶囊，缩小边距，输入区继续保留。
 - 支持 `prefers-reduced-motion`，会关闭过渡动画。
 
 ## 应用元件组合
@@ -150,20 +154,23 @@ PORT=8080 npm start
 
 | 元件 | 职责 |
 | --- | --- |
-| `AppShell` | 组合顶栏、工作区、设置弹窗和抽屉，管理打开/关闭状态与文档级监听 |
-| `TopBar` | 品牌、连接状态、设置按钮 |
+| `AppShell` | 只负责编排 AppRail、ModuleHost 以及账号/设置/群信息三个独立 modal 和抽屉 |
+| `ModuleHost` | chats 显示会话栏 + 聊天区；contacts/plugins 显示独立占位页 |
+| `AccountPanel` | 独立账号弹窗：游客/登录中/已登录、mock 登录/注册/退出，关闭后焦点归还账号按钮 |
+| `GroupPanel` | 独立居中大弹窗（不是右侧 panel）：min(920px, calc(100vw - 64px))、约 80vh；左侧概览/成员/邀请/申请/角色权限/设置，右侧内容区独立滚动 |
+| `ConnectionBanner` | 聊天区顶部细状态条；online 隐藏，其余状态显示并带重试 |
+| `AppRail` | 最左侧 56px 导航：群聊/通讯录/插件，底部设置（更大）和账号；`.onXxx()` 注册事件 |
 | `Sidebar` | 顶部全圆角搜索框 + 圆形新建群按钮、`ConversationList` |
 | `SearchField` | 搜索图标 + Input；创建后用 `.onQuery()` 注册查询监听，另有 `clear()` / `focus()` |
-| `ConnectionStatus` | 状态点和随 Signal 更新的状态文案 |
-| `ConversationList` | 自己订阅 `query` / `activeId` / `conversations`，重建会话条目；`.onSelect()` 监听选中 |
+| `ConversationList` | 自己订阅 query/activeId/listState，处理 loading/empty/search-empty/error 并重建条目；`.onSelect()` |
 | `ConversationItem` | 单条会话，含高亮、未读数、键盘选择；`.onSelect()` 监听选中 |
-| `ChatPanel` | 组装 `ChatHeader`、`MessageList`、`Composer` |
-| `ChatHeader` | 当前群头像、群名、成员数 |
-| `MessageList` | 自己订阅当前会话，处理空状态、日期分隔、滚动到底部；`.onEmptyAction()` |
+| `ChatPanel` | 组装 `ConnectionBanner`、`ChatHeader`、`MessageList`、`Composer` |
+| `ChatHeader` | 当前群头像、群名、成员数和群信息入口 |
+| `MessageList` | 自己订阅消息页，处理无会话/loading/error/empty、日期分隔、发送中/失败；`.onEmptyAction()` |
 | `MessageItem` | 单条消息的独立元件，可脱离列表复用 |
 | `EmptyState` | 图标、标题、弱化说明和可选操作按钮；`.onAction()` 注册操作 |
-| `Composer` | 多行草稿、自动增高到 160px 后内部滚动、右下角内嵌圆形箭头发送按钮、Enter 发送 / Shift+Enter 换行；`.onSend()` 通知发送 |
-| `SettingsPanel` | 居中设置弹窗；打开时聚焦关闭按钮，关闭前把焦点归还设置按钮，并用 `inert` / `aria-hidden` 管理隐藏状态；`.onClose()` 注册关闭 |
+| `Composer` | 多行草稿、自动增高到 160px 后内部滚动、游客/离线时禁用并显示原因、右下角箭头发送、Enter 发送 / Shift+Enter 换行；`.onSend()` |
+| `SettingsPanel` | 居中设置弹窗；打开时聚焦关闭按钮，关闭前把焦点归还导航栏设置按钮，并用 `inert` / `aria-hidden` 管理隐藏状态；`.onClose()` 注册关闭 |
 | `DrawerBackdrop` | 窄屏抽屉遮罩；`.onClose()` 注册关闭 |
 | `Avatar` / `Badge` / `Icon` | 可复用的小元件 |
 | `AppIconButton` | 在通用 `IconButton` 上绑定应用图标表和 `xw-icon-button` 样式 |
@@ -183,9 +190,12 @@ PORT=8080 npm start
 事件监听不通过构造函数传入，而是元件创建后用 `.onXxx()` 链式注册：
 
 ```ts
-const topbar = TopBar(store)
-  .onMenu(() => setDrawerOpen(true))
-  .onSettings(() => setSettingsOpen(true));
+const rail = AppRail()
+  .onChats(() => openChats())
+  .onContacts(() => openContacts())
+  .onPlugins(() => openPlugins())
+  .onSettings(() => ui.openPanel('settings'))
+  .onAccount(() => ui.openPanel('account'));
 
 const sidebar = Sidebar(store)
   .onConversationSelect(() => setDrawerOpen(false))
@@ -202,57 +212,110 @@ const empty = EmptyState({
 }).onAction(() => composer.focus());
 ```
 
-- `TopBar`：`.onMenu()` / `.onSettings()`
+- `AppRail`：`.onChats()` / `.onContacts()` / `.onPlugins()` / `.onSettings()` / `.onAccount()`
 - `Sidebar`：`.onConversationSelect()` / `.onNewGroup()`
 - `ConversationList` / `ConversationItem`：`.onSelect()`
 - `MessageList`：`.onEmptyAction()`
 - `EmptyState`：`.onAction()`
 - `SearchField`：`.onQuery()`
 - `Composer`：`.onSend()`
-- `SettingsPanel` / `DrawerBackdrop`：`.onClose()`
+- `ChatPanel`：`.onGroupInfo()`（由 ModuleHost 转发，打开群信息大弹窗）
+- `SettingsPanel` / `AccountPanel` / `GroupPanel` / `DrawerBackdrop`：`.onClose()`
 
-这些方法都返回 `this`，重复调用会替换上一个监听。构造函数只接收数据或 `ChatStore`，不再接收回调；组合根和父元件在创建完成后负责接线。
+这些方法都返回 `this`，重复调用会替换上一个监听。构造函数只接收数据、`ChatStore` 或 `UiStore`，不接收回调；组合根和父元件在创建完成后负责接线。
 
 ## 数据与状态
 
+### 领域类型
+
+[`src/app/model/`](src/app/model/) 不依赖 DOM、gateway 或 Signal，定义：
+
+- `AuthState` / `AuthSession`
+- `ConnectionState`
+- `ConversationSummary`
+- `ChatMessage` / `MessagePage` / `MessageViewState`
+- `GroupInfo` / `GroupMember` / `GroupInvite` / `GroupApplication` / `GroupSettings`
+- `ModuleId` / `PanelId` / `GroupTab`
+
+### `ChatGateway` 与 `MockChatGateway`
+
+[`src/app/gateway/chat-gateway.ts`](src/app/gateway/chat-gateway.ts) 是 UI 依赖的最小数据端口：
+
+- 连接：`start()` / `connect()` / `disconnect()`
+- 认证：`enterGuest()` / `login()` / `register()` / `logout()`
+- 会话/消息：`listConversations()` / `loadMessages()` / `sendMessage()` / `markRead()` / `createGroup()`
+- 事件：`subscribe()`，未来接收 message/conversation/connection/auth 推送
+
+[`MockChatGateway`](src/app/gateway/mock-chat-gateway.ts) 用内存 fixture 实现同一端口，支持：
+
+- `seed`、`auth`、`connection`
+- `listError` / `messagesError` / `sendError` / `connectError`
+- 游客写操作会抛错，登录后才能发送/建群
+- 发送成功后更新会话摘要并发出事件
+
+UI 组件不 import `src/gateway`、不接触 WebSocket、不拼 Store path。以后新增 `RemoteChatGateway` 时只替换端口实现。
+
 ### `ChatStore`
 
-[`src/app/store.ts`](src/app/store.ts) 维护四个 Signal：
+[`src/app/store.ts`](src/app/store.ts) 是 UI 唯一依赖的聊天门面，主要 Signal：
 
 ```ts
-readonly conversations: Signal<readonly Conversation[]>;
-readonly activeId: Signal<string>;
-readonly query: Signal<string>;
-readonly connection: Signal<ConnectionPhase>;
+auth: Signal<AuthState>;
+connection: Signal<ConnectionState>;
+conversations: Signal<readonly ConversationSummary[]>;
+activeId: Signal<string | null>;
+query: Signal<string>;
+listState: Signal<ConversationListState>;
+messagesByConversation: Signal<Readonly<Record<string, MessageViewState>>>;
+sendError: Signal<string | null>;
 ```
 
-动作方法：
+动作：
 
-- `select(id)`：切换当前会话。
-- `setQuery(query)`：搜索会话名和全部消息文本。
-- `sendMessage(text)`：向当前会话追加一条本地消息，更新侧栏预览/时间，并清空未读。空文本返回 `null`。
-- `createGroup()`：创建一个空群聊，插入列表顶部并存为当前会话。
-- `setConnection(phase)`：预留给后续 Gateway 状态推送；第一版初始为 `local`。
+- `start()`：连接 gateway、加载认证/会话、自动打开第一条会话并加载消息。
+- `select(id)`：切换会话，按需加载消息并写已读。
+- `loadMessages(id, older)` / `loadOlderMessages()`：初载和历史上翻。
+- `sendMessage(text)`：先插入 `sending` 乐观消息，成功后变 `sent`，失败变 `failed`；失败文本保留并支持 `retryMessage()`。
+- `createGroup(name)`：登录且在线时创建群聊。
+- `login()` / `register()` / `enterGuest()` / `logout()`：账号状态。
+- `reconnect()`：连接状态条上的重试入口。
+- `canWrite` / `sendBlockedReason` / `writeBlockedReason`：游客、离线、无会话等写操作限制。
 
-`activeConversation` 和 `visibleConversations` 是派生 getter，始终从 Signal 读取，因此被 `Text(() => ...)` 读取时会自动成为响应依赖。
+游客默认可以浏览会话和消息；输入框、新建群等写操作禁用，并在 placeholder/title 中说明原因。
 
-### Mock 数据
+### `UiStore`
 
-[`src/app/mock.ts`](src/app/mock.ts) 只包含纯数据：
+[`src/app/store/ui-store.ts`](src/app/store/ui-store.ts) 维护纯 UI 状态：
 
-- `Conversation`：id、群名、头像短文本、成员数、时间、未读数、消息数组。
-- `ChatMessage`：id、作者、头像短文本、正文、时间、是否本人发送。
-- `createInitialConversations()`：每次返回全新的 5 个会话，包含有消息的群和空会话。
-- `createGroupConversation()` / `createOutgoingMessage()`：新建群和发送消息的工厂。
+```ts
+activeModule: Signal<'chats' | 'contacts' | 'plugins'>;
+panel: Signal<'none' | 'account' | 'settings' | 'group'>;
+groupTab: Signal<'overview' | 'members' | 'invites' | 'applications' | 'roles' | 'settings'>;
+sidebarOpen: Signal<boolean>;
+```
+
+`panel` 是单值：账号、设置、群信息三个弹窗互斥，AppShell 只负责根据它打开/关闭组件并管理焦点。
+
+### 群信息弹窗
+
+[`GroupPanel`](src/app/components/group-panel.ts) 是独立居中大弹窗，不是右侧 panel：
+
+- 桌面：`min(920px, calc(100vw - 64px))`，高度约 `80vh`
+- 窄屏：全屏
+- 内部：左侧二级导航（概览/成员/邀请/申请/角色权限/设置）+ 右侧独立滚动内容
+- 角色权限页使用带最小宽度的表格布局，权限列有足够横向空间
+- 打开聚焦关闭按钮；关闭前把焦点还给聊天头部的群信息按钮；`inert` / `aria-hidden` / Escape 与设置、账号弹窗一致
 
 ### 之后的 Gateway 接入点
 
-视图只依赖 `ChatStore` 的 Signal 和动作方法，接真实数据时可以：
+已只读查看 `src/gateway`：真实链路是 `/ws` 上的 `call/return/event` 帧，认证走 `/account/*`，群数据在 Store 路径下。后续可基于这些能力实现 `RemoteChatGateway`，把：
 
-1. 用 Gateway 的会话快照替换 `new ChatStore()` 的默认种子；
-2. 在连接状态事件里调用 `setConnection()`；
-3. 把 `sendMessage()` 改为先写服务端/队列，收到消息推送后再更新 `conversations`；
-4. 在 `ConversationList` / `MessageList` 的 `render()` 内部替换为增量更新；它们已经各自订阅 store，外部组合根不需要改。
+- 连接/认证状态映射到 `AuthState` / `ConnectionState`
+- 会话和消息快照映射到 `ConversationSummary` / `ChatMessage`
+- `sendMessage` 映射到 call + ack/事件
+- 未读、消息顺序、权限错误码由主会话确认后补进端口
+
+UI 和元件层不需要因此改动。
 
 ## 元件层
 
@@ -442,7 +505,7 @@ textArea.textAreaElement; // HTMLTextAreaElement
 - `TextArea(options | placeholder)`：多行输入，支持 `placeholder`、`value`、`rows` 和相同的 `.onInput()` / `.onChange()` 生命周期。
 - `.value` 读写输入值；`.inputElement` / `.textAreaElement` / `.buttonElement` 返回收窄后的原生元素。
 
-界面壳顶部栏的菜单、设置、搜索栏旁的圆形新建群按钮和输入框内的箭头发送按钮都使用 `IconButton` / `AppIconButton`；空状态的操作按钮使用 `Button`。
+界面壳最左侧导航、搜索栏旁的圆形新建群按钮和输入框内的箭头发送按钮都使用 `IconButton` / `AppIconButton`；空状态的操作按钮使用 `Button`。
 
 ### 链式修饰符
 
@@ -493,24 +556,24 @@ textArea.textAreaElement; // HTMLTextAreaElement
 
 ## 测试
 
-测试使用 happy-dom 提供 `document` / `HTMLElement` / 原生控件构造器。
+测试使用 happy-dom 提供 `document` / `HTMLElement` / 原生控件构造器，共 46 个测试。
 
-[`test/app.test.ts`](test/app.test.ts) 覆盖第一版界面壳：
+[`test/app.test.ts`](test/app.test.ts) 覆盖界面壳：
 
-- 应用可挂载，顶栏、品牌、状态点、会话栏、聊天区、消息区、输入区都存在；
-- 默认会话高亮、消息气泡渲染；
-- 点击会话切换标题、高亮和消息，空会话显示居中空状态，CTA 聚焦输入框；
-- 搜索按会话名和消息正文过滤，并显示“没有匹配的会话”；
-- 发送按钮和 Enter 都能追加消息、清空输入框并更新侧栏预览；Shift + Enter 保留输入、不发送；
-- 新建群新增空会话、进入空状态，发送首条消息后离开空状态；
-- 设置弹窗、窄屏抽屉的打开/关闭、Escape、`aria-expanded`、关闭后焦点归还和 `inert` 状态；
-- `dispose()` 清空动态列表和根节点。
+- 游客默认只读、登录后解锁输入和新建群；
+- 会话切换、消息加载、空状态、发送/Enter/Shift+Enter、发送失败与重试；
+- 搜索过滤与搜索空态、列表加载失败、消息加载失败、空列表、离线连接状态；
+- 设置/账号/群信息三个弹窗互斥、焦点归还、inert、Escape；
+- 群信息大弹窗的页签与角色权限表；通讯录/插件 ModuleHost 切换；
+- 窄屏抽屉；
+- `dispose()` 清空界面并释放 store。
 
 元件层与组件测试：
 
 - [`test/component.test.ts`](test/component.test.ts)：Column/Row 子节点顺序、省略 options 的回调、链式修饰符、`className`/`attr`/`style`/`toggleClass`、重复 mount/unmount、子元件挂载状态、on/listen 生命周期、dispose。
 - [`test/controls.test.ts`](test/controls.test.ts)：Button/IconButton/Input/TextArea/Text 的元素类型、链式事件、图标与可访问名称、卸载后监听失效、输入值读写、onClick 替换。
-- [`test/widgets.test.ts`](test/widgets.test.ts)：`MessageItem` 独立渲染与自己的消息布局、`ConversationList` 订阅/高亮/过滤/`onSelect`、`Composer` 自动增高与最大高度滚动、`TopBar` 的 `onMenu`/`onSettings`、`EmptyState` 的 `onAction`。
+- [`test/widgets.test.ts`](test/widgets.test.ts)：`MessageItem` 状态渲染、`ConversationList` 订阅/高亮/过滤、`Composer` 自动增高与最大高度滚动、`AppRail` 的 `onXxx` 事件和选中态、`EmptyState`。
+- [`test/store.test.ts`](test/store.test.ts)：`ChatStore` 启动加载、游客写限制、登录后发送/建群、失败消息、列表/消息错误状态和 `UiStore`。
 - [`test/signal.test.ts`](test/signal.test.ts)：变化通知、相同值不通知、取消订阅。
 - [`test/reactive.test.ts`](test/reactive.test.ts)：Text 自动更新、多 Signal 依赖、unmount 停止更新、重新 mount 恢复、嵌套元件生命周期、dispose 后停止更新。
 
@@ -547,8 +610,18 @@ find dist -maxdepth 1 -type f
 
 ## 已知限制与下一步
 
-- 仅使用本地 mock，不连接 Gateway，也没有持久化；刷新页面会恢复初始数据。
-- 没有实现右侧群信息面板、真实成员管理、消息分页和文件/图片消息。
-- 设置弹窗只展示状态，不修改任何配置。
-- 窄屏抽屉用 CSS 断点 + 根节点 class 控制，不监听窗口 resize 做复杂布局。
-- 下一步优先补 Gateway 适配层、真实连接状态推送、错误/重试状态，以及消息列表的增量更新。
+- 仅使用本地 MockChatGateway，不连接真实 Gateway，也没有持久化；刷新页面会恢复 seed 数据。
+- 账号面板的登录/注册是 mock 一键动作，没有完整表单、校验、会话持久化和真实错误码处理。
+- 群信息弹窗已完成大弹窗、页签和空态壳；成员/邀请/申请仍是空态，角色权限页使用静态示例表，设置不可编辑。
+- 通讯录/插件只有 ModuleHost 占位页，没有列表数据和交互。
+- 消息发送支持 sending/sent/failed/retry、游客禁用和连接错误条；还没有做服务端历史分页的滚动触发、新消息浮标和“不抢滚动”策略。
+- 设置弹窗只展示连接/外观/版本，不修改配置。
+- 窄屏抽屉用 CSS 断点 + `UiStore.sidebarOpen` 控制，不监听 resize 做复杂布局。
+
+下一轮优先：
+
+1. 实现 `RemoteChatGateway`，把真实 `/ws` call/event 映射到现有端口；
+2. 补完整登录/注册表单与错误态；
+3. 让群成员/邀请/申请/角色权限接入 mock 数据并补权限表交互；
+4. 补消息历史分页、新消息浮标和滚动策略；
+5. 补通讯录/插件真实模块页面。

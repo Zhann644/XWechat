@@ -1,7 +1,16 @@
 export {
+  AccountPanel,
+  AccountPanelComponent,
+} from './account-panel.js';
+export {
   AppIconButton,
   AppIconButtonComponent,
 } from './app-icon-button.js';
+export {
+  AppRail,
+  AppRailComponent,
+  type RailModule,
+} from './app-rail.js';
 export {
   AppShell,
   AppShellComponent,
@@ -18,9 +27,9 @@ export {
 export { ChatPanel, ChatPanelComponent } from './chat-panel.js';
 export { Composer, ComposerComponent } from './composer.js';
 export {
-  ConnectionStatus,
-  ConnectionStatusComponent,
-} from './connection-status.js';
+  ConnectionBanner,
+  ConnectionBannerComponent,
+} from './connection-banner.js';
 export {
   ConversationItem,
   ConversationItemComponent,
@@ -39,8 +48,16 @@ export {
   type EmptyStateOptions,
 } from './empty-state.js';
 export { Icon, IconComponent } from './icon.js';
+export {
+  GroupPanel,
+  GroupPanelComponent,
+} from './group-panel.js';
 export { MessageItem, MessageItemComponent } from './message-item.js';
 export { MessageList, MessageListComponent } from './message-list.js';
+export {
+  ModuleHost,
+  ModuleHostComponent,
+} from './module-host.js';
 export {
   SearchField,
   SearchFieldComponent,
@@ -50,7 +67,3 @@ export {
   SettingsPanelComponent,
 } from './settings-panel.js';
 export { Sidebar, SidebarComponent } from './sidebar.js';
-export {
-  TopBar,
-  TopBarComponent,
-} from './top-bar.js';

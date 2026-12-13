@@ -1,15 +1,15 @@
 import { Column, RowComponent, Text } from '../../index.js';
 import { registerChild } from '../../component.js';
-import type { Conversation } from '../mock.js';
+import type { ConversationSummary } from '../model/index.js';
 import { Avatar } from './avatar.js';
 import { Badge } from './badge.js';
 
 /** 一条会话：头像、名称、预览、时间和未读数。 */
 export class ConversationItemComponent extends RowComponent {
-  readonly conversation: Conversation;
+  readonly conversation: ConversationSummary;
   #onSelect: (() => void) | null = null;
 
-  constructor(conversation: Conversation, active: boolean) {
+  constructor(conversation: ConversationSummary, active: boolean) {
     super({ space: 10 });
     this.conversation = conversation;
     this.className('xw-conversation')
@@ -19,8 +19,8 @@ export class ConversationItemComponent extends RowComponent {
       .attr('tabindex', '0')
       .attr(
         'aria-label',
-        conversation.unread > 0
-          ? `${conversation.name}，${conversation.unread} 条未读`
+        conversation.unreadCount > 0
+          ? `${conversation.name}，${conversation.unreadCount} 条未读`
           : conversation.name,
       );
 
@@ -28,32 +28,24 @@ export class ConversationItemComponent extends RowComponent {
       this.className('is-active');
     }
 
-    const latest = conversation.messages.at(-1);
-    const preview =
-      latest === undefined
-        ? '还没有消息'
-        : latest.mine
-          ? `我：${latest.text}`
-          : latest.text;
-
     this.buildChildren(() => {
       Avatar(conversation.initials);
 
-      const body = Column({ space: 0 }, () => {
+      const body = Column(() => {
         const name = Text(conversation.name);
         name.className('xw-conversation-name');
 
-        const previewText = Text(preview);
+        const previewText = Text(conversation.preview);
         previewText.className('xw-conversation-preview');
       });
       body.className('xw-conversation-body');
 
-      const meta = Column({ space: 0 }, () => {
+      const meta = Column(() => {
         const time = Text(conversation.time);
         time.className('xw-conversation-time');
 
-        if (conversation.unread > 0) {
-          Badge(String(conversation.unread));
+        if (conversation.unreadCount > 0) {
+          Badge(String(conversation.unreadCount));
         }
       });
       meta.className('xw-conversation-meta');
@@ -78,7 +70,7 @@ export class ConversationItemComponent extends RowComponent {
 }
 
 export function ConversationItem(
-  conversation: Conversation,
+  conversation: ConversationSummary,
   active: boolean,
 ): ConversationItemComponent {
   const item = new ConversationItemComponent(conversation, active);

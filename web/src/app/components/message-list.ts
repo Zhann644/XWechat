@@ -5,13 +5,14 @@ import { EmptyState } from './empty-state.js';
 import { MessageItem } from './message-item.js';
 
 /**
- * 消息列表元件：订阅当前会话，负责空状态、日期分隔和消息条目重建。
+ * 消息列表元件：订阅当前会话的消息页，处理加载、错误、空态和条目。
  */
 export class MessageListComponent extends ColumnComponent {
   readonly #store: ChatStore;
   readonly #unsubscribers: Array<() => void> = [];
   #views: Component[] = [];
   #onEmptyAction: (() => void) | null = null;
+  #canCompose = true;
 
   constructor(store: ChatStore) {
     super();
@@ -26,7 +27,7 @@ export class MessageListComponent extends ColumnComponent {
       store.activeId.subscribe(() => {
         this.render();
       }),
-      store.conversations.subscribe(() => {
+      store.messagesByConversation.subscribe(() => {
         this.render();
       }),
     );
@@ -35,6 +36,15 @@ export class MessageListComponent extends ColumnComponent {
   }
 
   /** 添加空状态操作监听；重复调用会替换上一个监听。 */
+  setCanCompose(can: boolean): this {
+    if (this.#canCompose === can) {
+      return this;
+    }
+    this.#canCompose = can;
+    this.render();
+    return this;
+  }
+
   onEmptyAction(listener: () => void): this {
     this.#onEmptyAction = listener;
     return this;
@@ -61,20 +71,59 @@ export class MessageListComponent extends ColumnComponent {
       this.disposeViews();
 
       const conversation = this.#store.activeConversation;
+      const state = this.#store.activeMessageState;
       const isEmpty =
-        conversation === null || conversation.messages.length === 0;
-      this.toggleClass('is-empty', isEmpty);
+        conversation === null ||
+        (state.status === 'ready' && state.messages.length === 0);
+      this.toggleClass(
+        'is-empty',
+        conversation === null || state.messages.length === 0,
+      );
+
+      if (conversation === null) {
+        const empty = EmptyState({
+          title: '选择一个会话',
+          description: '从左侧会话列表中选择一个群聊，开始聊天。',
+        });
+        empty.mount(this.element);
+        this.#views.push(empty);
+        return;
+      }
+
+      if (
+        state.status === 'idle' ||
+        (state.status === 'loading' && state.messages.length === 0)
+      ) {
+        const loading = Text('正在加载消息…');
+        loading
+          .className('xw-messages-state')
+          .attr('data-testid', 'messages-loading');
+        loading.mount(this.element);
+        this.#views.push(loading);
+        return;
+      }
+
+      if (state.status === 'error' && state.messages.length === 0) {
+        const empty = EmptyState({
+          title: '消息加载失败',
+          description: state.error ?? '请稍后重试。',
+          actionLabel: '重新加载',
+        });
+        empty.onAction(() => {
+          void this.#store.loadMessages(conversation.id);
+        });
+        empty.mount(this.element);
+        this.#views.push(empty);
+        return;
+      }
 
       if (isEmpty) {
         const empty = EmptyState({
-          title: conversation === null ? '选择一个会话' : '还没有消息',
-          description:
-            conversation === null
-              ? '从左侧会话列表中选择一个群聊，开始聊天。'
-              : '在下方输入框发送第一条消息，开启这段对话。',
-          ...(conversation === null
-            ? {}
-            : { actionLabel: '发送第一条消息' }),
+          title: '还没有消息',
+          description: '在下方输入框发送第一条消息，开启这段对话。',
+          ...(this.#canCompose
+            ? { actionLabel: '发送第一条消息' }
+            : {}),
         });
         empty.onAction(() => {
           this.#onEmptyAction?.();
@@ -89,8 +138,13 @@ export class MessageListComponent extends ColumnComponent {
       day.mount(this.element);
       this.#views.push(day);
 
-      for (const message of conversation.messages) {
-        const item = MessageItem(message);
+      for (const message of state.messages) {
+        const clientId = message.clientId;
+        const item = MessageItem(message).onRetry(() => {
+          if (clientId !== undefined) {
+            void this.#store.retryMessage(clientId);
+          }
+        });
         item.mount(this.element);
         this.#views.push(item);
       }

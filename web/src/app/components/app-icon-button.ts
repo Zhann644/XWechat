@@ -7,8 +7,8 @@ import { iconSvg, type IconName } from '../icons.js';
  * 继续沿用继承链：AppIconButton -> IconButton -> Button。
  */
 export class AppIconButtonComponent extends IconButtonComponent {
-  constructor(name: IconName, label: string) {
-    super(iconSvg(name), label);
+  constructor(name: IconName, label: string, size: number = 18) {
+    super(iconSvg(name, size), label);
     this.className('xw-icon-button');
   }
 }
@@ -16,8 +16,9 @@ export class AppIconButtonComponent extends IconButtonComponent {
 export function AppIconButton(
   name: IconName,
   label: string,
+  size: number = 18,
 ): AppIconButtonComponent {
-  const button = new AppIconButtonComponent(name, label);
+  const button = new AppIconButtonComponent(name, label, size);
   registerChild(button);
   return button;
 }

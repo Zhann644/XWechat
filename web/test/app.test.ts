@@ -4,16 +4,37 @@ import { test } from 'node:test';
 import './dom.js';
 import { createEvent, createKeyboardEvent } from './dom.js';
 import { createApp, type AppHandle } from '../src/app/app.js';
+import {
+  MockChatGateway,
+  type MockChatGatewayOptions,
+} from '../src/app/gateway/mock-chat-gateway.js';
+import type { MockSeed } from '../src/app/mock.js';
 
-function mountApp(): {
-  app: AppHandle;
-  parent: HTMLDivElement;
-} {
+const tick = (): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+
+interface MountedApp {
+  readonly app: AppHandle;
+  readonly parent: HTMLDivElement;
+}
+
+async function mountApp(
+  options: MockChatGatewayOptions = {},
+): Promise<MountedApp> {
   const parent = document.createElement('div');
   document.body.append(parent);
-  const app = createApp();
+  const app = createApp({ gateway: new MockChatGateway(options) });
   app.mount(parent);
+  await app.ready;
+  await tick();
   return { app, parent };
+}
+
+async function signIn(app: AppHandle): Promise<void> {
+  await app.store.login({ email: 'demo@xwechat.local', password: 'demo' });
+  await tick();
 }
 
 function query<T extends Element = HTMLElement>(
@@ -37,8 +58,13 @@ function typeInto(
   input.dispatchEvent(createEvent('input'));
 }
 
-test('应用能挂载并渲染顶部栏、会话栏、聊天区和输入区', (t) => {
-  const { app, parent } = mountApp();
+const EMPTY_SEED: MockSeed = {
+  conversations: [],
+  messagesByConversation: {},
+};
+
+test('启动后渲染导航、会话和聊天，游客默认只读', async (t) => {
+  const { app, parent } = await mountApp();
   t.after(() => {
     app.dispose();
     parent.remove();
@@ -46,66 +72,104 @@ test('应用能挂载并渲染顶部栏、会话栏、聊天区和输入区', (t
 
   const appElement = app.element;
   assert.equal(appElement.getAttribute('data-testid'), 'app');
-  assert.ok(appElement.classList.contains('xw-app'));
-  assert.equal(app.element.parentElement, parent);
-
-  const topbar = query(appElement, '[data-testid="topbar"]');
-  assert.equal(topbar.getAttribute('role'), 'banner');
-  assert.equal(query(appElement, '.xw-brand-name').textContent, 'XWechat');
+  assert.equal(appElement.querySelector('[data-testid="topbar"]'), null);
   assert.equal(
-    query(appElement, '[data-testid="status-label"]').textContent,
-    '已连接',
+    query(appElement, '[data-testid="rail"]').getAttribute('role'),
+    'navigation',
   );
   assert.equal(
-    query(appElement, '.xw-status-dot').getAttribute('data-status'),
-    'local',
+    query(appElement, '[data-testid="rail-chats"]').getAttribute(
+      'aria-pressed',
+    ),
+    'true',
   );
-  const settingsButton = query(
-    appElement,
-    '[data-testid="settings-button"]',
-  );
-  const menuButton = query(
-    appElement,
-    '[data-testid="menu-button"]',
-  );
-  assert.equal(settingsButton.getAttribute('aria-label'), '打开设置');
-  assert.equal(menuButton.getAttribute('aria-label'), '打开会话列表');
-  assert.ok(query(appElement, '[data-testid="new-group-button"]'));
+  assert.ok(query(appElement, '[data-testid="rail-contacts"]'));
+  assert.ok(query(appElement, '[data-testid="rail-plugins"]'));
+  assert.ok(query(appElement, '[data-testid="rail-account"]'));
 
-  assert.ok(query(appElement, '[data-testid="sidebar"]'));
-  assert.ok(query(appElement, '[data-testid="chat"]'));
-  assert.ok(query(appElement, '[data-testid="messages"]'));
-  assert.ok(query(appElement, '[data-testid="composer"]'));
-
+  assert.equal(app.store.auth.value.status, 'guest');
+  assert.equal(app.store.connection.value.status, 'online');
+  assert.equal(app.store.listState.value.status, 'ready');
   assert.equal(
     queryAll(appElement, '[data-testid="conversation-item"]').length,
     5,
   );
   assert.equal(
-    query(appElement, '.xw-unread-badge').style.display,
-    'inline-flex',
-  );
-  assert.ok(
-    query(
-      appElement,
-      '[data-testid="conversation-item"]',
-    ).classList.contains('is-active'),
-  );
-  assert.equal(
     query(appElement, '[data-testid="chat-title"]').textContent,
     'XWechat 设计群',
   );
-  assert.ok(
-    queryAll(appElement, '[data-testid="message-bubble"]').length >= 3,
+  assert.equal(
+    queryAll(appElement, '[data-testid="message-bubble"]').length,
+    4,
+  );
+  assert.equal(
+    query(appElement, '[data-testid="connection-banner"]').style.display,
+    'none',
+  );
+
+  const composer = query<HTMLTextAreaElement>(
+    appElement,
+    '[data-testid="composer-input"]',
+  );
+  assert.equal(composer.disabled, true);
+  assert.match(composer.placeholder, /游客/);
+  assert.equal(
+    query<HTMLButtonElement>(
+      appElement,
+      '[data-testid="new-group-button"]',
+    ).disabled,
+    true,
   );
 });
 
-test('切换会话会更新标题和高亮，空会话显示空状态且按钮聚焦输入框', (t) => {
-  const { app, parent } = mountApp();
+test('登录后解锁输入和新建群，并更新账号面板状态', async (t) => {
+  const { app, parent } = await mountApp();
   t.after(() => {
     app.dispose();
     parent.remove();
   });
+
+  const appElement = app.element;
+  query<HTMLButtonElement>(appElement, '[data-testid="rail-account"]').click();
+  const panel = query(appElement, '[data-testid="account-panel"]');
+  assert.equal(panel.style.display, 'flex');
+  assert.equal(app.ui.panel.value, 'account');
+  assert.equal(
+    query(panel, '[data-testid="account-login"]').textContent,
+    '登录',
+  );
+
+  query<HTMLButtonElement>(
+    panel,
+    '[data-testid="account-login"]',
+  ).click();
+  await tick();
+
+  assert.equal(app.store.auth.value.status, 'signed-in');
+  assert.equal(
+    query<HTMLTextAreaElement>(
+      appElement,
+      '[data-testid="composer-input"]',
+    ).disabled,
+    false,
+  );
+  assert.equal(
+    query<HTMLButtonElement>(
+      appElement,
+      '[data-testid="new-group-button"]',
+    ).disabled,
+    false,
+  );
+  assert.ok(query(panel, '[data-testid="account-logout"]'));
+});
+
+test('切换会话加载消息，空会话显示空状态且 CTA 聚焦输入框', async (t) => {
+  const { app, parent } = await mountApp();
+  t.after(() => {
+    app.dispose();
+    parent.remove();
+  });
+  await signIn(app);
 
   const appElement = app.element;
   const weekend = queryAll(
@@ -114,23 +178,17 @@ test('切换会话会更新标题和高亮，空会话显示空状态且按钮�
   ).find((item) => item.textContent?.includes('周末爬山'));
   assert.ok(weekend !== undefined);
   weekend.click();
+  await tick();
 
+  assert.equal(app.store.activeId.value, 'weekend');
   assert.equal(
     query(appElement, '[data-testid="chat-title"]').textContent,
     '周末爬山',
   );
-  assert.ok(
-    query(appElement, '[data-testid="messages"]').classList.contains(
-      'is-empty',
-    ),
+  assert.equal(
+    queryAll(appElement, '[data-testid="message-bubble"]').length,
+    0,
   );
-
-  const active = query(
-    appElement,
-    '[data-testid="conversation-item"].is-active',
-  );
-  assert.match(active.textContent ?? '', /周末爬山/);
-
   const empty = query(appElement, '[data-testid="empty-state"]');
   assert.equal(query(empty, '.xw-empty-title').textContent, '还没有消息');
 
@@ -142,8 +200,8 @@ test('切换会话会更新标题和高亮，空会话显示空状态且按钮�
   assert.equal(document.activeElement, input);
 });
 
-test('搜索框按会话名和消息正文过滤会话列表', (t) => {
-  const { app, parent } = mountApp();
+test('搜索按会话名和摘要过滤，并区分搜索空态', async (t) => {
+  const { app, parent } = await mountApp();
   t.after(() => {
     app.dispose();
     parent.remove();
@@ -163,30 +221,24 @@ test('搜索框按会话名和消息正文过滤会话列表', (t) => {
   );
   assert.match(list.textContent ?? '', /周末爬山/);
 
-  typeInto(search, '空状态');
-  assert.equal(
-    queryAll(list, '[data-testid="conversation-item"]').length,
-    1,
-  );
-  assert.match(list.textContent ?? '', /XWechat 设计群/);
-
   typeInto(search, '不存在');
   assert.equal(
     queryAll(list, '[data-testid="conversation-item"]').length,
     0,
   );
   assert.equal(
-    query(list, '[data-testid="list-empty"]').textContent,
+    query(list, '[data-testid="list-no-results"]').textContent,
     '没有匹配的会话',
   );
 });
 
-test('发送按钮和 Enter 发送，Shift+Enter 保留输入', (t) => {
-  const { app, parent } = mountApp();
+test('登录后发送按钮、Enter 和 Shift+Enter 的行为', async (t) => {
+  const { app, parent } = await mountApp();
   t.after(() => {
     app.dispose();
     parent.remove();
   });
+  await signIn(app);
 
   const appElement = app.element;
   const input = query<HTMLTextAreaElement>(
@@ -198,25 +250,16 @@ test('发送按钮和 Enter 发送，Shift+Enter 保留输入', (t) => {
     '[data-testid="send-button"]',
   );
 
-  assert.equal(send.disabled, true);
-  assert.ok(
-    query(appElement, '[data-testid="composer"]').contains(send),
-  );
-
   typeInto(input, '界面已经接上来了');
   assert.equal(send.disabled, false);
   send.click();
-
+  await tick();
   assert.equal(input.value, '');
   assert.equal(send.disabled, true);
   assert.ok(
     queryAll(appElement, '[data-testid="message-bubble"]').some(
       (bubble) => bubble.textContent === '界面已经接上来了',
     ),
-  );
-  assert.match(
-    query(appElement, '[data-testid="conversation-list"]').textContent ?? '',
-    /我：界面已经接上来了/,
   );
 
   typeInto(input, '第一行');
@@ -231,70 +274,77 @@ test('发送按钮和 Enter 发送，Shift+Enter 保留输入', (t) => {
     false,
   );
 
-  typeInto(input, '键盘也能发送');
+  typeInto(input, '键盘发送');
   input.dispatchEvent(createKeyboardEvent('keydown', { key: 'Enter' }));
+  await tick();
   assert.ok(
     queryAll(appElement, '[data-testid="message-bubble"]').some(
-      (bubble) => bubble.textContent === '键盘也能发送',
+      (bubble) => bubble.textContent === '键盘发送',
     ),
   );
   assert.equal(input.value, '');
 });
 
-test('新建群会新增空会话，并在发送第一条消息后离开空状态', (t) => {
-  const { app, parent } = mountApp();
+test('发送失败保留失败消息并可重试', async (t) => {
+  const { app, parent } = await mountApp({ sendError: '网络错误' });
   t.after(() => {
     app.dispose();
     parent.remove();
   });
+  await signIn(app);
+
+  const appElement = app.element;
+  const input = query<HTMLTextAreaElement>(
+    appElement,
+    '[data-testid="composer-input"]',
+  );
+  typeInto(input, '失败消息');
+  query<HTMLButtonElement>(
+    appElement,
+    '[data-testid="send-button"]',
+  ).click();
+  await tick();
+
+  assert.equal(app.store.sendError.value, '网络错误');
+  assert.equal(
+    queryAll(appElement, '.xw-message.is-failed').length,
+    1,
+  );
+  assert.equal(
+    query(appElement, '.xw-message-retry').textContent,
+    '重试',
+  );
+});
+
+test('新建群在登录后可用，并进入空会话', async (t) => {
+  const { app, parent } = await mountApp();
+  t.after(() => {
+    app.dispose();
+    parent.remove();
+  });
+  await signIn(app);
 
   const appElement = app.element;
   const list = query(appElement, '[data-testid="conversation-list"]');
-  const before = queryAll(
-    list,
-    '[data-testid="conversation-item"]',
-  ).length;
-
   query<HTMLButtonElement>(
     appElement,
     '[data-testid="new-group-button"]',
   ).click();
+  await tick();
 
   assert.equal(
     queryAll(list, '[data-testid="conversation-item"]').length,
-    before + 1,
+    6,
   );
   assert.match(
     query(appElement, '[data-testid="chat-title"]').textContent ?? '',
     /未命名群聊/,
   );
   assert.ok(query(appElement, '[data-testid="empty-state"]'));
-
-  const input = query<HTMLTextAreaElement>(
-    appElement,
-    '[data-testid="composer-input"]',
-  );
-  assert.equal(document.activeElement, input);
-
-  typeInto(input, '新群第一条消息');
-  query<HTMLButtonElement>(
-    appElement,
-    '[data-testid="send-button"]',
-  ).click();
-
-  assert.equal(
-    queryAll(appElement, '[data-testid="empty-state"]').length,
-    0,
-  );
-  assert.ok(
-    queryAll(appElement, '[data-testid="message-bubble"]').some(
-      (bubble) => bubble.textContent === '新群第一条消息',
-    ),
-  );
 });
 
-test('设置弹窗和窄屏抽屉可以打开、关闭并响应 Escape', (t) => {
-  const { app, parent } = mountApp();
+test('设置、账号和群信息弹窗互斥，并保留焦点归还', async (t) => {
+  const { app, parent } = await mountApp();
   t.after(() => {
     app.dispose();
     parent.remove();
@@ -305,70 +355,169 @@ test('设置弹窗和窄屏抽屉可以打开、关闭并响应 Escape', (t) => 
     appElement,
     '[data-testid="settings-button"]',
   );
-  const panel = query(appElement, '[data-testid="settings-panel"]');
-  const closeButton = panel.querySelector<HTMLButtonElement>(
-    '[aria-label="关闭设置"]',
-  );
-  assert.ok(closeButton !== null);
-
-  assert.ok(panel.classList.contains('is-hidden'));
-  assert.equal(panel.style.display, 'none');
-  assert.equal(panel.hasAttribute('inert'), true);
-  settings.click();
-  assert.equal(settings.getAttribute('aria-expanded'), 'true');
-  assert.equal(panel.classList.contains('is-hidden'), false);
-  assert.equal(panel.getAttribute('aria-hidden'), 'false');
-  assert.equal(panel.style.display, 'flex');
-  assert.equal(panel.hasAttribute('inert'), false);
-  assert.ok(panel.querySelector('.xw-settings-dialog'));
-  assert.equal(document.activeElement, closeButton);
-
-  panel.click();
-  assert.equal(settings.getAttribute('aria-expanded'), 'false');
-  assert.ok(panel.classList.contains('is-hidden'));
-  assert.equal(panel.hasAttribute('inert'), true);
-  assert.equal(document.activeElement, settings);
-
-  settings.click();
-  assert.equal(panel.style.display, 'flex');
-  assert.equal(document.activeElement, closeButton);
-  document.dispatchEvent(createKeyboardEvent('keydown', { key: 'Escape' }));
-  assert.equal(settings.getAttribute('aria-expanded'), 'false');
-  assert.ok(panel.classList.contains('is-hidden'));
-  assert.equal(panel.style.display, 'none');
-  assert.equal(panel.hasAttribute('inert'), true);
-  assert.equal(document.activeElement, settings);
-
-  const menu = query<HTMLButtonElement>(
+  const settingsPanel = query(
     appElement,
-    '[data-testid="menu-button"]',
+    '[data-testid="settings-panel"]',
   );
+
+  settings.click();
+  assert.equal(app.ui.panel.value, 'settings');
+  assert.equal(settingsPanel.style.display, 'flex');
+  assert.equal(
+    document.activeElement?.getAttribute('aria-label'),
+    '关闭设置',
+  );
+  document.dispatchEvent(createKeyboardEvent('keydown', { key: 'Escape' }));
+  assert.equal(app.ui.panel.value, 'none');
+  assert.equal(document.activeElement, settings);
+
+  query<HTMLButtonElement>(appElement, '[data-testid="rail-account"]').click();
+  const accountPanel = query(appElement, '[data-testid="account-panel"]');
+  assert.equal(app.ui.panel.value, 'account');
+  assert.equal(accountPanel.style.display, 'flex');
+  assert.equal(settingsPanel.style.display, 'none');
+  document.dispatchEvent(createKeyboardEvent('keydown', { key: 'Escape' }));
+
+  query<HTMLButtonElement>(
+    appElement,
+    '[data-testid="chat-info-button"]',
+  ).click();
+  const groupPanel = query(appElement, '[data-testid="group-panel"]');
+  assert.equal(app.ui.panel.value, 'group');
+  assert.equal(groupPanel.style.display, 'flex');
+  assert.ok(query(groupPanel, '[data-testid="group-tab-roles"]'));
+
+  query<HTMLButtonElement>(
+    groupPanel,
+    '[data-testid="group-tab-roles"]',
+  ).click();
+  assert.equal(app.ui.groupTab.value, 'roles');
+  assert.ok(
+    queryAll(groupPanel, '.xw-role-row').length >= 4,
+  );
+  document.dispatchEvent(createKeyboardEvent('keydown', { key: 'Escape' }));
+  assert.equal(app.ui.panel.value, 'none');
+  assert.equal(
+    document.activeElement,
+    query(appElement, '[data-testid="chat-info-button"]'),
+  );
+});
+
+test('通讯录和插件通过 ModuleHost 切换占位页，窄屏抽屉可关闭', async (t) => {
+  const { app, parent } = await mountApp();
+  t.after(() => {
+    app.dispose();
+    parent.remove();
+  });
+
+  const appElement = app.element;
+  query<HTMLButtonElement>(appElement, '[data-testid="rail-contacts"]').click();
+  assert.equal(app.ui.activeModule.value, 'contacts');
+  assert.equal(
+    query(appElement, '[data-testid="module-contacts"]').style.display,
+    'flex',
+  );
+  assert.equal(
+    query(appElement, '[data-testid="chat"]').style.display,
+    'none',
+  );
+
+  query<HTMLButtonElement>(appElement, '[data-testid="rail-plugins"]').click();
+  assert.equal(
+    query(appElement, '[data-testid="module-plugins"]').style.display,
+    'flex',
+  );
+
+  query<HTMLButtonElement>(appElement, '[data-testid="rail-chats"]').click();
+  assert.equal(app.ui.activeModule.value, 'chats');
+  assert.equal(
+    query(appElement, '[data-testid="chat"]').style.display,
+    'flex',
+  );
+
+  query<HTMLButtonElement>(appElement, '[data-testid="rail-chats"]').click();
   const backdrop = query(
     appElement,
     '[data-testid="drawer-backdrop"]',
   );
-  assert.equal(menu.getAttribute('aria-expanded'), 'false');
-  assert.equal(backdrop.style.display, 'none');
-  menu.click();
-  assert.equal(menu.getAttribute('aria-expanded'), 'true');
   assert.ok(appElement.classList.contains('is-sidebar-open'));
-  assert.equal(backdrop.style.display, 'block');
-
+  assert.equal(backdrop.getAttribute('aria-hidden'), 'false');
   backdrop.click();
-  assert.equal(menu.getAttribute('aria-expanded'), 'false');
   assert.equal(appElement.classList.contains('is-sidebar-open'), false);
-  assert.equal(backdrop.style.display, 'none');
+  assert.equal(backdrop.getAttribute('aria-hidden'), 'true');
 });
 
-test('dispose 会清空动态列表与根节点', (t) => {
-  const { app, parent } = mountApp();
+test('列表加载失败显示错误和重试入口', async (t) => {
+  const { app, parent } = await mountApp({ listError: '列表加载失败' });
+  t.after(() => {
+    app.dispose();
+    parent.remove();
+  });
+
+  const appElement = app.element;
+  assert.equal(app.store.listState.value.status, 'error');
+  assert.equal(app.store.listState.value.error, '列表加载失败');
+  assert.equal(
+    query(appElement, '[data-testid="list-error"]').textContent,
+    '会话列表加载失败列表加载失败重试',
+  );
+  assert.ok(query(appElement, '[data-testid="list-retry"]'));
+});
+
+test('消息加载失败显示重试空态', async (t) => {
+  const { app, parent } = await mountApp({
+    messagesError: '消息加载失败',
+  });
+  t.after(() => {
+    app.dispose();
+    parent.remove();
+  });
+
+  const appElement = app.element;
+  assert.equal(app.store.activeMessageState.status, 'error');
+  assert.equal(
+    query(appElement, '.xw-empty-title').textContent,
+    '消息加载失败',
+  );
+  assert.match(
+    appElement.querySelector('[data-testid="empty-state"]')?.textContent ?? '',
+    /重新加载/,
+  );
+});
+
+test('空会话列表与离线连接状态', async (t) => {
+  const empty = await mountApp({ seed: EMPTY_SEED });
+  const offline = await mountApp({ connectError: '无法连接' });
+  t.after(() => {
+    empty.app.dispose();
+    empty.parent.remove();
+    offline.app.dispose();
+    offline.parent.remove();
+  });
+
+  assert.equal(empty.app.store.listState.value.status, 'ready');
+  assert.equal(
+    query(empty.app.element, '[data-testid="list-empty"]').textContent,
+    '还没有群聊',
+  );
+  assert.equal(empty.app.store.activeId.value, null);
+
+  assert.equal(offline.app.store.connection.value.status, 'offline');
+  const banner = query(
+    offline.app.element,
+    '[data-testid="connection-banner"]',
+  );
+  assert.equal(banner.style.display, 'flex');
+  assert.match(banner.textContent ?? '', /已断开/);
+});
+
+test('dispose 清空界面并释放 store', async (t) => {
+  const { app, parent } = await mountApp();
   const appElement = app.element;
   assert.ok(parent.contains(appElement));
-  assert.ok(appElement.querySelector('[data-testid="conversation-item"]'));
 
   app.dispose();
   assert.equal(parent.children.length, 0);
-
   parent.remove();
   t.diagnostic('dispose 后没有残留根节点');
 });

@@ -3,23 +3,26 @@ import { test } from 'node:test';
 
 import './dom.js';
 import { createEvent } from './dom.js';
-import type { ChatMessage } from '../src/app/mock.js';
+import type { ChatMessage } from '../src/app/model/index.js';
+import { MockChatGateway } from '../src/app/gateway/mock-chat-gateway.js';
 import { ChatStore } from '../src/app/store.js';
 import {
   Composer,
   COMPOSER_MAX_HEIGHT,
 } from '../src/app/components/composer.js';
 import {
+  AppRail,
   ConversationList,
   EmptyState,
   MessageItem,
-  TopBar,
 } from '../src/app/components/index.js';
 
 test('MessageItem 是独立元件，并区分自己和对方的消息', (t) => {
   const parent = document.createElement('div');
   const incoming: ChatMessage = {
     id: 'in-1',
+    conversationId: 'c1',
+    status: 'sent',
     authorId: 'lin',
     authorName: '林一',
     initials: '林',
@@ -66,9 +69,10 @@ test('MessageItem 是独立元件，并区分自己和对方的消息', (t) => {
   assert.equal(outgoingItem.element.style.flexDirection, 'row-reverse');
 });
 
-test('ConversationList 订阅 store，复用条目并更新高亮和过滤结果', (t) => {
+test('ConversationList 订阅 store，复用条目并更新高亮和过滤结果', async (t) => {
   const parent = document.createElement('div');
-  const store = new ChatStore();
+  const store = new ChatStore(new MockChatGateway());
+  await store.start();
   let selected = 0;
   const list = ConversationList(store).onSelect(() => {
     selected += 1;
@@ -76,6 +80,7 @@ test('ConversationList 订阅 store，复用条目并更新高亮和过滤结果
   list.mount(parent);
   t.after(() => {
     list.dispose();
+    store.dispose();
     parent.remove();
   });
 
@@ -108,7 +113,7 @@ test('ConversationList 订阅 store，复用条目并更新高亮和过滤结果
   store.setQuery('不存在');
   assert.equal(items().length, 0);
   assert.equal(
-    list.element.querySelector('[data-testid="list-empty"]')?.textContent,
+    list.element.querySelector('[data-testid="list-no-results"]')?.textContent,
     '没有匹配的会话',
   );
 });
@@ -148,28 +153,68 @@ test('Composer 自动增高，到最大高度后改为内部滚动', (t) => {
   assert.equal(input.style.overflowY, 'hidden');
 });
 
-test('TopBar 在创建后通过 onMenu / onSettings 注册事件', (t) => {
+test('AppRail 在创建后通过 onXxx 注册事件并更新选中态', (t) => {
   const parent = document.createElement('div');
-  let menuClicks = 0;
-  let settingsClicks = 0;
-  const topbar = TopBar(new ChatStore())
-    .onMenu(() => {
-      menuClicks += 1;
+  let chats = 0;
+  let contacts = 0;
+  let plugins = 0;
+  let settings = 0;
+  let account = 0;
+  const rail = AppRail()
+    .onChats(() => {
+      chats += 1;
+    })
+    .onContacts(() => {
+      contacts += 1;
+    })
+    .onPlugins(() => {
+      plugins += 1;
     })
     .onSettings(() => {
-      settingsClicks += 1;
+      settings += 1;
+    })
+    .onAccount(() => {
+      account += 1;
     });
-  topbar.mount(parent);
+  rail.mount(parent);
   t.after(() => {
-    topbar.dispose();
+    rail.dispose();
     parent.remove();
   });
 
-  topbar.menuButton.buttonElement.click();
-  topbar.settingsButton.buttonElement.click();
+  const click = (testId: string): void => {
+    const button = rail.element.querySelector<HTMLButtonElement>(
+      `[data-testid="${testId}"]`,
+    );
+    assert.ok(button !== null);
+    button.click();
+  };
 
-  assert.equal(menuClicks, 1);
-  assert.equal(settingsClicks, 1);
+  click('rail-chats');
+  click('rail-contacts');
+  click('rail-plugins');
+  click('settings-button');
+  click('rail-account');
+
+  assert.equal(chats, 1);
+  assert.equal(contacts, 1);
+  assert.equal(plugins, 1);
+  assert.equal(settings, 1);
+  assert.equal(account, 1);
+
+  rail.setActive('contacts');
+  assert.equal(
+    rail.element
+      .querySelector('[data-testid="rail-contacts"]')
+      ?.getAttribute('aria-pressed'),
+    'true',
+  );
+  assert.equal(
+    rail.element
+      .querySelector('[data-testid="rail-chats"]')
+      ?.getAttribute('aria-pressed'),
+    'false',
+  );
 });
 
 test('EmptyState 封装图标、文案和可选操作按钮', (t) => {

@@ -119,78 +119,7 @@ button {
   display: block;
 }
 
-/* 顶部栏 */
-
-.xw-topbar {
-  position: relative;
-  z-index: 30;
-  display: flex;
-  flex: 0 0 62px;
-  align-items: center;
-  height: 62px;
-  padding: 0 18px;
-  border-bottom: 1px solid var(--xw-border);
-  background: var(--xw-titlebar);
-}
-
-.xw-brand {
-  margin-right: auto;
-}
-
-.xw-brand-mark {
-  display: flex;
-  width: 30px;
-  height: 30px;
-  flex: 0 0 30px;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--xw-border-strong);
-  border-radius: 9px;
-  background: var(--xw-elevated);
-  color: var(--xw-text);
-}
-
-.xw-brand-name {
-  color: var(--xw-text);
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-}
-
-.xw-status {
-  margin-left: 4px;
-}
-
-.xw-status-dot {
-  width: 6px;
-  height: 6px;
-  flex: 0 0 6px;
-  border-radius: 999px;
-  background: var(--xw-text-faint);
-  box-shadow: 0 0 0 3px var(--xw-highlight);
-}
-
-.xw-status-dot[data-status='local'],
-.xw-status-dot[data-status='connected'] {
-  background: var(--xw-success);
-}
-
-.xw-status-dot[data-status='connecting'] {
-  background: var(--xw-warning);
-}
-
-.xw-status-dot[data-status='offline'] {
-  background: var(--xw-danger);
-}
-
-.xw-status-label {
-  color: var(--xw-text-muted);
-  font-size: 11.5px;
-}
-
-.xw-topbar-actions {
-  margin-left: 4px;
-}
+/* 图标按钮 */
 
 .xw-icon-button {
   display: inline-flex;
@@ -217,23 +146,67 @@ button {
   background: var(--xw-active);
 }
 
-.xw-menu-button {
-  display: none;
+/* 最左侧窄导航栏 */
+
+.xw-rail {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  width: 56px;
+  flex: 0 0 56px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 0;
+  padding: 10px 0 12px;
+  border-right: 1px solid var(--xw-border);
+  background: var(--xw-titlebar);
 }
 
-/* 内容区：直接平铺，不再使用悬浮面板 */
+.xw-rail-top,
+.xw-rail-bottom {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
 
-.xw-workspace {
+.xw-rail-button {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  color: var(--xw-text-muted);
+}
+
+.xw-rail-button.is-active {
+  border-color: var(--xw-border);
+  background: var(--xw-active);
+  color: var(--xw-text);
+}
+
+.xw-rail-settings {
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+}
+
+.xw-rail-account {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+}
+
+/* 主内容区：平铺 */
+
+.xw-main {
   position: relative;
   z-index: 1;
+  display: flex;
   flex: 1 1 auto;
+  flex-direction: row;
   min-height: 0;
-  margin: 0;
   overflow: hidden;
-  border: 0;
-  border-radius: 0;
   background: var(--xw-panel);
-  box-shadow: none;
 }
 
 .xw-drawer-backdrop {
@@ -801,13 +774,459 @@ button {
   font-size: 12px;
 }
 
-/* 窄屏：会话栏变成内容面板内的抽屉 */
+/* 模块宿主与状态 */
+
+.xw-module-host {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: row;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.xw-module-host > .xw-empty {
+  align-self: center;
+  margin: auto;
+}
+
+.xw-chat-info-button {
+  flex: 0 0 auto;
+}
+
+.xw-icon-button:disabled,
+.xw-add-group-button:disabled {
+  background: transparent;
+  color: var(--xw-text-faint);
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.xw-add-group-button:disabled:hover {
+  border-color: transparent;
+  background: var(--xw-elevated);
+  color: var(--xw-text-faint);
+}
+
+.xw-connection-banner {
+  flex: 0 0 auto;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--xw-border);
+  background: var(--xw-elevated);
+  color: var(--xw-text-muted);
+  font-size: 11.5px;
+}
+
+.xw-connection-label {
+  color: var(--xw-text);
+  font-weight: 600;
+}
+
+.xw-connection-detail {
+  flex: 1 1 auto;
+  overflow: hidden;
+  color: var(--xw-text-faint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xw-connection-retry {
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--xw-border-strong);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--xw-text);
+  font-size: 10.5px;
+}
+
+.xw-connection-retry:hover {
+  background: var(--xw-hover);
+}
+
+.xw-list-state {
+  padding: 24px 12px;
+  text-align: center;
+}
+
+.xw-list-state-title {
+  color: var(--xw-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.xw-list-state-desc {
+  color: var(--xw-text-faint);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.xw-list-state-action {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--xw-border-strong);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--xw-text);
+  font-size: 11px;
+}
+
+.xw-messages-state {
+  align-self: center;
+  color: var(--xw-text-faint);
+  font-size: 12px;
+}
+
+.xw-message.is-sending .xw-bubble {
+  opacity: 0.62;
+}
+
+.xw-message.is-failed .xw-bubble {
+  border-color: var(--xw-danger);
+}
+
+.xw-message-status-row {
+  gap: 6px;
+}
+
+.xw-message-status {
+  color: var(--xw-text-faint);
+  font-size: 10px;
+}
+
+.xw-message.is-failed .xw-message-status {
+  color: var(--xw-danger);
+}
+
+.xw-message-retry {
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--xw-text-muted);
+  font-size: 10px;
+  text-decoration: underline;
+}
+
+.xw-composer.is-disabled .xw-composer-box {
+  opacity: 0.72;
+}
+
+.xw-composer-input:disabled {
+  cursor: not-allowed;
+}
+
+.xw-composer-input:disabled::placeholder {
+  color: var(--xw-text-muted);
+}
+
+/* 账号弹窗 */
+
+.xw-account-overlay {
+  position: absolute;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  inset: 0;
+  padding: 24px;
+  background: var(--xw-overlay);
+  backdrop-filter: blur(4px);
+}
+
+.xw-account-overlay.is-hidden {
+  display: none;
+}
+
+.xw-account-dialog {
+  width: min(400px, 100%);
+  padding: 20px;
+  border: 1px solid var(--xw-border-strong);
+  border-radius: 20px;
+  background: var(--xw-elevated);
+  box-shadow: var(--xw-shadow);
+}
+
+.xw-account-head {
+  justify-content: space-between;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--xw-border);
+}
+
+.xw-account-title {
+  color: var(--xw-text);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.xw-account-profile {
+  padding: 18px 0;
+}
+
+.xw-account-avatar {
+  display: flex;
+  width: 48px;
+  height: 48px;
+  flex: 0 0 48px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--xw-border);
+  border-radius: 999px;
+  background: var(--xw-panel);
+  color: var(--xw-text);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.xw-account-info {
+  min-width: 0;
+}
+
+.xw-account-name {
+  color: var(--xw-text);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.xw-account-desc {
+  color: var(--xw-text-faint);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.xw-account-actions {
+  padding-top: 14px;
+  border-top: 1px solid var(--xw-border);
+}
+
+.xw-account-primary,
+.xw-account-secondary {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 9px;
+  font-size: 11.5px;
+}
+
+.xw-account-primary {
+  border: 1px solid transparent;
+  background: var(--xw-primary);
+  color: var(--xw-primary-text);
+  font-weight: 600;
+}
+
+.xw-account-secondary {
+  border: 1px solid var(--xw-border-strong);
+  background: transparent;
+  color: var(--xw-text);
+}
+
+.xw-account-primary:disabled,
+.xw-account-secondary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* 群信息大弹窗 */
+
+.xw-group-overlay {
+  position: absolute;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  inset: 0;
+  padding: 32px;
+  background: var(--xw-overlay);
+  backdrop-filter: blur(4px);
+}
+
+.xw-group-overlay.is-hidden {
+  display: none;
+}
+
+.xw-group-dialog {
+  width: min(920px, calc(100vw - 64px));
+  height: 80vh;
+  max-height: calc(100vh - 64px);
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--xw-border-strong);
+  border-radius: 20px;
+  background: var(--xw-elevated);
+  box-shadow: var(--xw-shadow);
+}
+
+.xw-group-head {
+  flex: 0 0 auto;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--xw-border);
+}
+
+.xw-group-title {
+  margin-right: auto;
+  color: var(--xw-text);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.xw-group-layout {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.xw-group-nav {
+  width: 168px;
+  flex: 0 0 168px;
+  gap: 4px;
+  padding: 12px;
+  overflow-y: auto;
+  border-right: 1px solid var(--xw-border);
+}
+
+.xw-group-tab {
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--xw-text-muted);
+  font-size: 12px;
+  text-align: left;
+}
+
+.xw-group-tab:hover {
+  background: var(--xw-hover);
+}
+
+.xw-group-tab.is-active {
+  border-color: var(--xw-border);
+  background: var(--xw-active);
+  color: var(--xw-text);
+}
+
+.xw-group-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  padding: 20px;
+  overflow: auto;
+  scrollbar-color: var(--xw-scrollbar) transparent;
+  scrollbar-width: thin;
+}
+
+.xw-group-profile {
+  padding-bottom: 4px;
+}
+
+.xw-group-profile-info {
+  min-width: 0;
+}
+
+.xw-group-name {
+  color: var(--xw-text);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.xw-group-meta {
+  color: var(--xw-text-faint);
+  font-size: 11px;
+}
+
+.xw-group-info-rows {
+  gap: 0;
+}
+
+.xw-group-row {
+  justify-content: space-between;
+  padding: 11px 0;
+  border-top: 1px solid var(--xw-border);
+}
+
+.xw-group-row-label {
+  color: var(--xw-text-muted);
+  font-size: 11.5px;
+}
+
+.xw-group-row-value {
+  color: var(--xw-text);
+  font-size: 11.5px;
+}
+
+.xw-role-table {
+  min-width: 560px;
+}
+
+.xw-role-row {
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--xw-border);
+}
+
+.xw-role-head {
+  padding-top: 0;
+  border-top: 0;
+  color: var(--xw-text-faint);
+  font-size: 11px;
+}
+
+.xw-role-cell {
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.xw-role-name {
+  flex: 0 0 140px;
+  color: var(--xw-text);
+  font-weight: 600;
+}
+
+.xw-role-rank {
+  flex: 0 0 72px;
+  color: var(--xw-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.xw-role-perms {
+  flex: 1 1 auto;
+  color: var(--xw-text-muted);
+}
+
+.xw-group-note {
+  display: block;
+  padding-top: 12px;
+  border-top: 1px solid var(--xw-border);
+  color: var(--xw-text-faint);
+  font-size: 10.5px;
+  line-height: 1.6;
+}
+
+.xw-group-empty {
+  margin: auto;
+  padding: 48px 8px;
+  text-align: center;
+}
+
+.xw-group-empty-title {
+  color: var(--xw-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.xw-group-empty-desc {
+  margin-top: 6px;
+  color: var(--xw-text-faint);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+/* 窄屏：会话列表变成主内容区内的抽屉 */
 
 @media (max-width: 860px) {
-  .xw-menu-button {
-    display: inline-flex;
-  }
-
   .xw-app.is-sidebar-open .xw-drawer-backdrop {
     display: block;
   }
@@ -830,11 +1249,6 @@ button {
     transform: translateX(0);
   }
 
-  .xw-topbar {
-    gap: 8px;
-    padding: 0 12px;
-  }
-
   .xw-chat-header {
     padding: 0 16px;
   }
@@ -850,19 +1264,55 @@ button {
   .xw-settings-overlay {
     padding: 16px;
   }
+
+  .xw-account-overlay {
+    padding: 16px;
+  }
+
+  .xw-group-overlay {
+    padding: 0;
+  }
+
+  .xw-group-dialog {
+    width: 100%;
+    height: 100%;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .xw-group-layout {
+    flex-direction: column !important;
+  }
+
+  .xw-group-nav {
+    width: 100%;
+    flex: 0 0 auto;
+    flex-direction: row !important;
+    gap: 4px;
+    padding: 8px 12px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    border-right: 0;
+    border-bottom: 1px solid var(--xw-border);
+  }
+
+  .xw-group-tab {
+    width: auto;
+    flex: 0 0 auto;
+    height: 32px;
+    white-space: nowrap;
+  }
+
+  .xw-group-body {
+    padding: 16px;
+  }
 }
 
 @media (max-width: 560px) {
-  .xw-brand {
-    gap: 8px;
-  }
-
-  .xw-status-label {
-    display: none;
-  }
-
-  .xw-status {
-    margin-left: 0;
+  .xw-rail {
+    width: 52px;
+    flex-basis: 52px;
   }
 
   .xw-chat-members {

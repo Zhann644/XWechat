@@ -7,12 +7,14 @@ import {
   type TextContent,
 } from '../../index.js';
 import { registerChild } from '../../component.js';
+import type { IconName } from '../icons.js';
 import { Icon } from './icon.js';
 
 export interface EmptyStateOptions {
   readonly title: TextContent;
   readonly description: TextContent;
   readonly actionLabel?: string;
+  readonly icon?: IconName;
 }
 
 /** 居中空状态：图标、标题、弱化说明和可选操作按钮。 */
@@ -25,7 +27,7 @@ export class EmptyStateComponent extends ColumnComponent {
 
     this.buildChildren(() => {
       const icon = Row({ space: 0 }, () => {
-        Icon('chat', 22);
+        Icon(options.icon ?? 'chat', 22);
       });
       icon.className('xw-empty-icon');
 

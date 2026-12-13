@@ -8,10 +8,8 @@ import {
   type TextContent,
 } from '../../index.js';
 import { registerChild } from '../../component.js';
-import {
-  CONNECTION_LABELS,
-  type ChatStore,
-} from '../store.js';
+import type { ChatStore } from '../store.js';
+import { CONNECTION_LABELS } from '../model/index.js';
 import {
   AppIconButton,
   type AppIconButtonComponent,
@@ -77,7 +75,7 @@ export class SettingsPanelComponent extends ColumnComponent {
 
         SettingsRow(
           '连接状态',
-          () => CONNECTION_LABELS[store.connection.value],
+          () => CONNECTION_LABELS[store.connection.value.status],
         );
         SettingsRow('外观', '深色');
         SettingsRow('版本', '0.1.0');

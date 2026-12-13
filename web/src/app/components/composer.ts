@@ -22,6 +22,7 @@ export class ComposerComponent extends RowComponent {
   readonly #sendButton: AppIconButtonComponent;
   readonly #unsubscribe: () => void;
   #onSend: ((text: string) => void) | null = null;
+  #blockedReason: string | null = null;
 
   constructor() {
     super({ space: 0 });
@@ -82,8 +83,23 @@ export class ComposerComponent extends RowComponent {
     return this;
   }
 
+  /** 禁用输入并显示原因；传 null 恢复。 */
+  setBlockedReason(reason: string | null): this {
+    if (this.#blockedReason === reason) {
+      return this;
+    }
+    this.#blockedReason = reason;
+    this.toggleClass('is-disabled', reason !== null);
+    this.#input.textAreaElement.disabled = reason !== null;
+    this.#input.placeholder(reason ?? '输入消息');
+    this.syncSendButton();
+    return this;
+  }
+
   focus(): void {
-    this.#input.textAreaElement.focus();
+    if (this.#blockedReason === null) {
+      this.#input.textAreaElement.focus();
+    }
   }
 
   protected override onMount(): void {
@@ -109,10 +125,13 @@ export class ComposerComponent extends RowComponent {
 
   private syncSendButton(): void {
     this.#sendButton.buttonElement.disabled =
-      this.#draft.value.trim() === '';
+      this.#blockedReason !== null || this.#draft.value.trim() === '';
   }
 
   private sendDraft(): void {
+    if (this.#blockedReason !== null) {
+      return;
+    }
     const text = this.#input.value.trim();
     if (text === '' || this.#onSend === null) {
       return;

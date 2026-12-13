@@ -1,138 +1,229 @@
 import { ColumnComponent, Row } from '../../index.js';
 import { registerChild } from '../../component.js';
 import type { ChatStore } from '../store.js';
-import { ChatPanel, type ChatPanelComponent } from './chat-panel.js';
+import type { UiStore } from '../store/ui-store.js';
+import type { PanelId } from '../model/index.js';
+import {
+  AccountPanel,
+  type AccountPanelComponent,
+} from './account-panel.js';
+import {
+  AppRail,
+  type AppRailComponent,
+} from './app-rail.js';
 import {
   DrawerBackdrop,
   type DrawerBackdropComponent,
 } from './drawer-backdrop.js';
 import {
+  GroupPanel,
+  type GroupPanelComponent,
+} from './group-panel.js';
+import {
+  ModuleHost,
+  type ModuleHostComponent,
+} from './module-host.js';
+import {
   SettingsPanel,
   type SettingsPanelComponent,
 } from './settings-panel.js';
-import { Sidebar, type SidebarComponent } from './sidebar.js';
-import { TopBar, type TopBarComponent } from './top-bar.js';
 
 /**
- * 应用外壳：只组装元件和跨区域状态（设置浮层、窄屏抽屉）。
- * 不再在这里写 HTML、CSS class 或渲染消息/会话列表。
+ * 应用外壳：窄导航 + 模块宿主 + 账号/设置/群信息弹层。
+ * 导航、弹层和抽屉由 UiStore 驱动；数据、认证、连接由 ChatStore 驱动。
  */
 export class AppShellComponent extends ColumnComponent {
   readonly store: ChatStore;
-  readonly #topbar: TopBarComponent;
-  readonly #sidebar: SidebarComponent;
-  readonly #chatPanel: ChatPanelComponent;
+  readonly #ui: UiStore;
+  readonly #rail: AppRailComponent;
+  readonly #moduleHost: ModuleHostComponent;
   readonly #settingsPanel: SettingsPanelComponent;
+  readonly #accountPanel: AccountPanelComponent;
+  readonly #groupPanel: GroupPanelComponent;
   readonly #backdrop: DrawerBackdropComponent;
+  readonly #unsubscribers: Array<() => void> = [];
 
-  #settingsOpen = false;
-  #drawerOpen = false;
+  #openPanel: PanelId = 'none';
 
-  constructor(store: ChatStore) {
+  constructor(store: ChatStore, ui: UiStore) {
     super();
     this.store = store;
+    this.#ui = ui;
     this.className('xw-app').attr('data-testid', 'app');
 
-    let topbar!: TopBarComponent;
-    let sidebar!: SidebarComponent;
-    let chatPanel!: ChatPanelComponent;
+    let rail!: AppRailComponent;
+    let moduleHost!: ModuleHostComponent;
     let settingsPanel!: SettingsPanelComponent;
+    let accountPanel!: AccountPanelComponent;
+    let groupPanel!: GroupPanelComponent;
     let backdrop!: DrawerBackdropComponent;
 
     this.buildChildren(() => {
-      topbar = TopBar(store);
-
-      const workspace = Row({ space: 0 }, () => {
+      const main = Row({ space: 0 }, () => {
         backdrop = DrawerBackdrop();
-        sidebar = Sidebar(store);
-        chatPanel = ChatPanel(store);
+        rail = AppRail();
+        moduleHost = ModuleHost(store, ui);
       });
-      workspace
-        .className('xw-workspace')
+      main
+        .className('xw-main')
         .attr('data-testid', 'workspace')
         .style('align-items', 'stretch');
 
       settingsPanel = SettingsPanel(store);
+      accountPanel = AccountPanel(store);
+      groupPanel = GroupPanel(store, ui);
     });
 
-    this.#topbar = topbar;
-    this.#sidebar = sidebar;
-    this.#chatPanel = chatPanel;
+    this.#rail = rail;
+    this.#moduleHost = moduleHost;
     this.#settingsPanel = settingsPanel;
+    this.#accountPanel = accountPanel;
+    this.#groupPanel = groupPanel;
     this.#backdrop = backdrop;
 
-    topbar
-      .onMenu(() => {
-        this.setDrawerOpen(!this.#drawerOpen);
+    rail
+      .onChats(() => {
+        if (ui.activeModule.value === 'chats') {
+          ui.setSidebarOpen(!ui.sidebarOpen.value);
+        } else {
+          ui.setModule('chats');
+          ui.setSidebarOpen(false);
+        }
+      })
+      .onContacts(() => {
+        ui.setModule('contacts');
+        ui.setSidebarOpen(false);
+      })
+      .onPlugins(() => {
+        ui.setModule('plugins');
+        ui.setSidebarOpen(false);
       })
       .onSettings(() => {
-        this.setSettingsOpen(!this.#settingsOpen);
+        ui.togglePanel('settings');
+      })
+      .onAccount(() => {
+        ui.togglePanel('account');
       });
 
-    sidebar.onConversationSelect(() => {
-      this.setDrawerOpen(false);
+    moduleHost.onConversationSelect(() => {
+      ui.setModule('chats');
+      ui.setSidebarOpen(false);
     });
-
-    sidebar.onNewGroup(() => {
-      this.handleNewGroup();
+    moduleHost.onNewGroup(() => {
+      void this.handleNewGroup();
+    });
+    moduleHost.onGroupInfo(() => {
+      if (store.activeConversation !== null) {
+        ui.setGroupTab('overview');
+        ui.openPanel('group');
+      }
     });
 
     backdrop.onClose(() => {
-      this.setDrawerOpen(false);
+      ui.setSidebarOpen(false);
+    });
+    settingsPanel.onClose(() => {
+      ui.closePanel();
+    });
+    accountPanel.onClose(() => {
+      ui.closePanel();
+    });
+    groupPanel.onClose(() => {
+      ui.closePanel();
     });
 
-    settingsPanel.onClose(() => {
-      this.setSettingsOpen(false);
-    });
+    this.#unsubscribers.push(
+      ui.activeModule.subscribe((module) => {
+        this.#rail.setActive(module);
+        if (module !== 'chats') {
+          ui.setSidebarOpen(false);
+        }
+      }),
+      ui.sidebarOpen.subscribe((open) => {
+        this.toggleClass('is-sidebar-open', open);
+        this.#backdrop.setOpen(open);
+      }),
+      ui.panel.subscribe((panel) => {
+        this.syncPanel(panel);
+      }),
+    );
+
+    this.#rail.setActive(ui.activeModule.value);
+    this.syncPanel(ui.panel.value);
 
     this.listen(document, 'keydown', (event) => {
       if ((event as KeyboardEvent).key !== 'Escape') {
         return;
       }
-      if (this.#settingsOpen) {
-        this.setSettingsOpen(false);
-      }
-      if (this.#drawerOpen) {
-        this.setDrawerOpen(false);
+      if (this.#ui.panel.value !== 'none') {
+        this.#ui.closePanel();
+      } else if (this.#ui.sidebarOpen.value) {
+        this.#ui.setSidebarOpen(false);
       }
     });
   }
 
-  setSettingsOpen(open: boolean): void {
-    if (this.#settingsOpen === open) {
+  protected override onDispose(): void {
+    for (const unsubscribe of this.#unsubscribers) {
+      unsubscribe();
+    }
+    this.#unsubscribers.length = 0;
+  }
+
+  private syncPanel(panel: PanelId): void {
+    const previous = this.#openPanel;
+    if (previous === panel) {
       return;
     }
-    this.#settingsOpen = open;
 
-    if (open) {
-      this.#settingsPanel.setOpen(true);
-      this.#topbar.setSettingsExpanded(true);
-      this.#settingsPanel.focusCloseButton();
-    } else {
-      // 先把焦点移出 aria-hidden/inert 的弹窗，再隐藏它。
-      this.#topbar.focusSettingsButton();
+    if (previous === 'settings') {
+      this.#rail.focusSettingsButton();
       this.#settingsPanel.setOpen(false);
-      this.#topbar.setSettingsExpanded(false);
+      this.#rail.setSettingsExpanded(false);
+    } else if (previous === 'account') {
+      this.#rail.focusAccountButton();
+      this.#accountPanel.setOpen(false);
+      this.#rail.setAccountExpanded(false);
+    } else if (previous === 'group') {
+      this.#moduleHost.focusGroupInfo();
+      this.#groupPanel.setOpen(false);
+    }
+
+    this.#openPanel = panel;
+
+    if (panel === 'settings') {
+      this.#settingsPanel.setOpen(true);
+      this.#rail.setSettingsExpanded(true);
+      this.#settingsPanel.focusCloseButton();
+    } else if (panel === 'account') {
+      this.#accountPanel.setOpen(true);
+      this.#rail.setAccountExpanded(true);
+      this.#accountPanel.focusCloseButton();
+    } else if (panel === 'group') {
+      this.#groupPanel.setOpen(true);
+      this.#groupPanel.focusCloseButton();
     }
   }
 
-  setDrawerOpen(open: boolean): void {
-    this.#drawerOpen = open;
-    this.toggleClass('is-sidebar-open', open);
-    this.#backdrop.setOpen(open);
-    this.#topbar.setMenuExpanded(open);
-  }
-
-  private handleNewGroup(): void {
-    this.#sidebar.clearSearch();
-    this.store.createGroup();
-    this.setDrawerOpen(false);
-    this.#chatPanel.focusComposer();
+  private async handleNewGroup(): Promise<void> {
+    if (!this.store.canWrite) {
+      this.#ui.openPanel('account');
+      return;
+    }
+    this.#ui.setModule('chats');
+    this.#ui.setSidebarOpen(false);
+    const group = await this.store.createGroup();
+    if (group !== null) {
+      this.#moduleHost.focusComposer();
+    }
   }
 }
 
-export function AppShell(store: ChatStore): AppShellComponent {
-  const app = new AppShellComponent(store);
+export function AppShell(
+  store: ChatStore,
+  ui: UiStore,
+): AppShellComponent {
+  const app = new AppShellComponent(store, ui);
   registerChild(app);
   return app;
 }

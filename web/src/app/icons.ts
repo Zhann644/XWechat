@@ -6,7 +6,10 @@ export type IconName =
   | 'menu'
   | 'plus'
   | 'arrow-up'
+  | 'info'
   | 'users'
+  | 'user'
+  | 'plugin'
   | 'close';
 
 const PATHS: Record<IconName, string> = {
@@ -29,11 +32,26 @@ const PATHS: Record<IconName, string> = {
     '<path d="M12 19V5"/>',
     '<path d="m5 12 7-7 7 7"/>',
   ].join(''),
+  info: [
+    '<circle cx="12" cy="12" r="8.5"/>',
+    '<path d="M12 11v5"/>',
+    '<path d="M12 8h.01"/>',
+  ].join(''),
   users: [
     '<path d="M16 20v-1.4A3.6 3.6 0 0 0 12.4 15H7.6A3.6 3.6 0 0 0 4 18.6V20"/>',
     '<circle cx="10" cy="8" r="3.2"/>',
     '<path d="M20 20v-1.4a3.6 3.6 0 0 0-2.7-3.47"/>',
     '<path d="M15.4 5.2a3.2 3.2 0 0 1 0 5.6"/>',
+  ].join(''),
+  user: [
+    '<circle cx="12" cy="8" r="3.2"/>',
+    '<path d="M5 20v-1.2A4.8 4.8 0 0 1 9.8 14h4.4a4.8 4.8 0 0 1 4.8 4.8V20"/>',
+  ].join(''),
+  plugin: [
+    '<rect x="3" y="3" width="8" height="8" rx="1.5"/>',
+    '<rect x="3" y="13" width="8" height="8" rx="1.5"/>',
+    '<rect x="13" y="13" width="8" height="8" rx="1.5"/>',
+    '<path d="M17 2 22 7 17 12 12 7 17 2Z"/>',
   ].join(''),
   close: '<path d="m6 6 12 12"/><path d="M18 6 6 18"/>',
 };

@@ -1,7 +1,10 @@
 import { ColumnComponent, Row } from '../../index.js';
 import { registerChild } from '../../component.js';
 import type { ChatStore } from '../store.js';
-import { AppIconButton } from './app-icon-button.js';
+import {
+  AppIconButton,
+  type AppIconButtonComponent,
+} from './app-icon-button.js';
 import {
   ConversationList,
   type ConversationListComponent,
@@ -12,6 +15,7 @@ import { SearchField, type SearchFieldComponent } from './search-field.js';
 export class SidebarComponent extends ColumnComponent {
   readonly #search: SearchFieldComponent;
   readonly #conversationList: ConversationListComponent;
+  readonly #unsubscribers: Array<() => void> = [];
   #onNewGroup: (() => void) | null = null;
 
   constructor(store: ChatStore) {
@@ -24,6 +28,7 @@ export class SidebarComponent extends ColumnComponent {
 
     let search!: SearchFieldComponent;
     let conversationList!: ConversationListComponent;
+    let addGroup!: AppIconButtonComponent;
 
     this.buildChildren(() => {
       const top = Row({ space: 8 }, () => {
@@ -32,7 +37,7 @@ export class SidebarComponent extends ColumnComponent {
           store.setQuery(query);
         });
 
-        const addGroup = AppIconButton('plus', '新建群');
+        addGroup = AppIconButton('plus', '新建群');
         addGroup
           .className('xw-add-group-button')
           .attr('data-testid', 'new-group-button');
@@ -47,6 +52,20 @@ export class SidebarComponent extends ColumnComponent {
 
     this.#search = search;
     this.#conversationList = conversationList;
+
+    const syncAddGroup = (): void => {
+      const canCreate = store.canWrite;
+      addGroup.buttonElement.disabled = !canCreate;
+      addGroup.attr(
+        'title',
+        canCreate ? '新建群' : store.writeBlockedReason,
+      );
+    };
+    this.#unsubscribers.push(
+      store.auth.subscribe(syncAddGroup),
+      store.connection.subscribe(syncAddGroup),
+    );
+    syncAddGroup();
   }
 
   /** 添加会话选中监听；重复调用会替换上一个监听。 */
@@ -63,6 +82,13 @@ export class SidebarComponent extends ColumnComponent {
 
   clearSearch(): void {
     this.#search.clear();
+  }
+
+  protected override onDispose(): void {
+    for (const unsubscribe of this.#unsubscribers) {
+      unsubscribe();
+    }
+    this.#unsubscribers.length = 0;
   }
 }
 

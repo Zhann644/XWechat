@@ -1,6 +1,12 @@
-import { Column, RowComponent, Text } from '../../index.js';
+import {
+  Button,
+  Column,
+  Row,
+  RowComponent,
+  Text,
+} from '../../index.js';
 import { registerChild } from '../../component.js';
-import type { ChatMessage } from '../mock.js';
+import type { ChatMessage } from '../model/index.js';
 import { Avatar } from './avatar.js';
 
 /**
@@ -9,6 +15,7 @@ import { Avatar } from './avatar.js';
  */
 export class MessageItemComponent extends RowComponent {
   readonly message: ChatMessage;
+  #onRetry: (() => void) | null = null;
 
   constructor(message: ChatMessage) {
     super({ space: 9 });
@@ -20,11 +27,16 @@ export class MessageItemComponent extends RowComponent {
     if (message.mine) {
       this.className('is-mine').style('flex-direction', 'row-reverse');
     }
+    if (message.status === 'sending') {
+      this.className('is-sending');
+    } else if (message.status === 'failed') {
+      this.className('is-failed');
+    }
 
     this.buildChildren(() => {
       Avatar(message.initials, 'sm');
 
-      const body = Column({ space: 0 }, () => {
+      const body = Column(() => {
         const author = Text(message.mine ? '我' : message.authorName);
         author.className('xw-message-author');
 
@@ -35,9 +47,32 @@ export class MessageItemComponent extends RowComponent {
 
         const time = Text(message.time);
         time.className('xw-message-time');
+
+        if (message.status !== 'sent') {
+          const status = Row({ space: 8 }, () => {
+            const label = Text(
+              message.status === 'sending' ? '发送中…' : '发送失败',
+            );
+            label.className('xw-message-status');
+
+            if (message.status === 'failed') {
+              const retry = Button('重试');
+              retry.className('xw-message-retry');
+              retry.onClick(() => {
+                this.#onRetry?.();
+              });
+            }
+          });
+          status.className('xw-message-status-row');
+        }
       });
       body.className('xw-message-body');
     });
+  }
+
+  onRetry(listener: () => void): this {
+    this.#onRetry = listener;
+    return this;
   }
 }
 

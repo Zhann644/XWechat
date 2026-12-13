@@ -1,10 +1,16 @@
-import { ColumnComponent, Text, type Component } from '../../index.js';
+import {
+  Button,
+  Column,
+  ColumnComponent,
+  Text,
+  type Component,
+} from '../../index.js';
 import { registerChild, withoutParent } from '../../component.js';
 import type { ChatStore } from '../store.js';
 import { ConversationItem } from './conversation-item.js';
 
 /**
- * 群聊列表元件：自己订阅 store 并重建条目，外部监听“选中”事件。
+ * 群聊列表元件：自己订阅 store 的列表状态和过滤条件。
  */
 export class ConversationListComponent extends ColumnComponent {
   readonly #store: ChatStore;
@@ -30,6 +36,9 @@ export class ConversationListComponent extends ColumnComponent {
       store.conversations.subscribe(() => {
         this.render();
       }),
+      store.listState.subscribe(() => {
+        this.render();
+      }),
     );
 
     this.render();
@@ -53,12 +62,52 @@ export class ConversationListComponent extends ColumnComponent {
     withoutParent(() => {
       this.disposeViews();
 
+      const state = this.#store.listState.value;
+      if (state.status === 'idle' || state.status === 'loading') {
+        const loading = Text('正在加载会话…');
+        loading
+          .className('xw-list-empty')
+          .attr('data-testid', 'list-loading');
+        loading.mount(this.element);
+        this.#views.push(loading);
+        return;
+      }
+
+      if (state.status === 'error') {
+        const notice = Column({ space: 8 }, () => {
+          const title = Text('会话列表加载失败');
+          title.className('xw-list-state-title');
+          const detail = Text(state.error ?? '请稍后重试。');
+          detail.className('xw-list-state-desc');
+          const retry = Button('重试');
+          retry
+            .className('xw-list-state-action')
+            .attr('data-testid', 'list-retry');
+          retry.onClick(() => {
+            void this.#store.refreshConversations();
+          });
+        });
+        notice
+          .className('xw-list-state')
+          .attr('data-testid', 'list-error');
+        notice.mount(this.element);
+        this.#views.push(notice);
+        return;
+      }
+
       const conversations = this.#store.visibleConversations;
       if (conversations.length === 0) {
-        const empty = Text('没有匹配的会话');
+        const query = this.#store.query.value.trim();
+        const isSearchEmpty = query !== '';
+        const empty = Text(
+          isSearchEmpty ? '没有匹配的会话' : '还没有群聊',
+        );
         empty
           .className('xw-list-empty')
-          .attr('data-testid', 'list-empty');
+          .attr(
+            'data-testid',
+            isSearchEmpty ? 'list-no-results' : 'list-empty',
+          );
         empty.mount(this.element);
         this.#views.push(empty);
         return;
@@ -69,7 +118,7 @@ export class ConversationListComponent extends ColumnComponent {
           conversation,
           this.#store.activeId.value === conversation.id,
         ).onSelect(() => {
-          this.#store.select(conversation.id);
+          void this.#store.select(conversation.id);
           this.#onSelect?.();
         });
         item.mount(this.element);

@@ -7,10 +7,11 @@ export class DrawerBackdropComponent extends ColumnComponent {
 
   constructor() {
     super();
+    // ColumnComponent 会写入内联 display:flex；这里移除它，让 CSS 控制显隐。
+    this.element.style.removeProperty('display');
     this.className('xw-drawer-backdrop')
       .attr('data-testid', 'drawer-backdrop')
-      .attr('aria-hidden', 'true')
-      .style('display', 'none');
+      .attr('aria-hidden', 'true');
     this.on('click', () => {
       this.#onClose?.();
     });
@@ -23,10 +24,7 @@ export class DrawerBackdropComponent extends ColumnComponent {
   }
 
   setOpen(open: boolean): void {
-    this.style('display', open ? 'block' : 'none').attr(
-      'aria-hidden',
-      String(!open),
-    );
+    this.attr('aria-hidden', String(!open));
   }
 }
 
