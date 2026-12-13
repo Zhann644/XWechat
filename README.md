@@ -320,13 +320,13 @@ npm run test:matrix # 同上
 npm run test:probe  # 生成 tests/matrix/.generated/（已 gitignore）的 probe 报告
 ```
 
-L1 矩阵覆盖 AccountStore / GroupStore 的每个 path × 全部 10 个 action：
+L1 矩阵覆盖 AccountStore / GroupStore 的每个 path × 全部 11 个 action：
 
 ```text
-open / read / write / readdir / getattr / unlink / rmdir / rename / mkdir / close
+open / read / write / readdir / getattr / unlink / rmdir / rename / mkdir / close / watch
 ```
 
-当前矩阵：Account 1020 个 cell，Group 3600 个 cell，全部由 `cases.ts` 在运行时生成；
+当前矩阵：Account 1122 个 cell，Group 3960 个 cell，全部由 `cases.ts` 在运行时生成；
 probe 报告只写 `tests/matrix/.generated/`，不进 git。
 
 `tests/matrix/tests/matrix.test.ts` 校验权限不变量，`completeness.test.ts` 检查每个 path

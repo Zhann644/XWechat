@@ -12,7 +12,8 @@ export type MatrixAction =
   | 'rmdir'
   | 'rename'
   | 'mkdir'
-  | 'close';
+  | 'close'
+  | 'watch';
 
 export type FdMode = 'valid' | 'closed' | 'invalid';
 
