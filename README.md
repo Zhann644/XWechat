@@ -49,17 +49,13 @@ kernel data socket: /tmp/xwechat-kernel.sock
 kernel control socket: /tmp/xwechat-control.sock
 ```
 
-它不进入交互终端，也不自动挂载。需要前台调试时用：
+它不进入交互终端，也不自动挂载。
 
-```sh
-npm run start:kernel:foreground
-```
-
-另开一个终端启动数据网关：
+另开一个终端启动数据网关（后台 daemon）：
 
 ```sh
 npm run start:gateway
-# gateway listening on 127.0.0.1:3081
+# gateway daemon started
 ```
 
 再开一个终端启动管理控制台：
@@ -116,11 +112,11 @@ node dist/gateway-console.js --control-socket /tmp/xwechat-k1-control.sock
 kernel id → { dataSocket, controlSocket }
 ```
 
-Web 客户端另开终端：
+Web 客户端另开终端（后台 daemon）：
 
 ```sh
 npm run start:web
-# web static server listening on http://127.0.0.1:3082
+# web daemon started
 ```
 
 数据默认落在 `./data`：
@@ -364,7 +360,7 @@ probe 报告只写 `tests/matrix/.generated/`，不进 git。
 | `lint`                                                                      | `eslint src tests web`                                          |
 | `test` / `test:matrix` / `test:web` / `test:probe`                          | 全量测试 / 矩阵测试 / 静态服务+直连 gateway 测试 / probe        |
 | `format`                                                                    | prettier                                                        |
-| `start:kernel` / `start:kernel:foreground` / `start:gateway` / `start:gateway-console` / `start:web` | 运行对应入口（kernel 默认后台 daemon） |
+| `start:kernel` / `start:gateway` / `start:gateway-console` / `start:web` | 运行对应入口；除 gateway-console 外均为后台 daemon |
 | `dev:web`                                                                   | 构建浏览器端后用 tsx 运行静态服务                               |
 
 ## 当前限制
