@@ -1,0 +1,107 @@
+import {
+  Row,
+  RowComponent,
+  Signal,
+  TextArea,
+  type TextAreaComponent,
+} from '../../index.js';
+import { registerChild } from '../../component.js';
+import {
+  AppIconButton,
+  type AppIconButtonComponent,
+} from './app-icon-button.js';
+
+/** 输入区：多行输入、内嵌圆形发送按钮和 Enter 发送都在元件内部。 */
+export class ComposerComponent extends RowComponent {
+  readonly #draft: Signal<string>;
+  readonly #input: TextAreaComponent;
+  readonly #sendButton: AppIconButtonComponent;
+  readonly #unsubscribe: () => void;
+  #onSend: ((text: string) => void) | null = null;
+
+  constructor() {
+    super({ space: 0 });
+    this.className('xw-composer').attr('data-testid', 'composer');
+
+    let input!: TextAreaComponent;
+    let sendButton!: AppIconButtonComponent;
+    this.buildChildren(() => {
+      const field = Row({ space: 0 }, () => {
+        input = TextArea({ placeholder: '输入消息', rows: 1 });
+        input
+          .className('xw-composer-input')
+          .attr('data-testid', 'composer-input')
+          .attr('aria-label', '输入消息');
+
+        sendButton = AppIconButton('arrow-up', '发送');
+        sendButton
+          .className('xw-send-button')
+          .attr('data-testid', 'send-button');
+        sendButton.buttonElement.disabled = true;
+      });
+      field.className('xw-composer-field');
+    });
+
+    this.#input = input;
+    this.#sendButton = sendButton;
+    this.#draft = new Signal('');
+    this.#unsubscribe = this.#draft.subscribe(() => {
+      this.syncSendButton();
+    });
+
+    input.onInput(() => {
+      this.#draft.value = input.value;
+    });
+    input.on('keydown', (event) => {
+      if (
+        event.key === 'Enter' &&
+        !event.shiftKey &&
+        !event.isComposing
+      ) {
+        event.preventDefault();
+        this.sendDraft();
+      }
+    });
+    sendButton.onClick(() => {
+      this.sendDraft();
+    });
+    this.syncSendButton();
+  }
+
+  /** 添加发送监听；重复调用会替换上一个监听。 */
+  onSend(listener: (text: string) => void): this {
+    this.#onSend = listener;
+    return this;
+  }
+
+  focus(): void {
+    this.#input.textAreaElement.focus();
+  }
+
+  protected override onDispose(): void {
+    this.#unsubscribe();
+  }
+
+  private syncSendButton(): void {
+    this.#sendButton.buttonElement.disabled =
+      this.#draft.value.trim() === '';
+  }
+
+  private sendDraft(): void {
+    const text = this.#input.value.trim();
+    if (text === '' || this.#onSend === null) {
+      return;
+    }
+    this.#onSend(text);
+    this.#input.value = '';
+    this.#draft.value = '';
+    this.syncSendButton();
+    this.focus();
+  }
+}
+
+export function Composer(): ComposerComponent {
+  const composer = new ComposerComponent();
+  registerChild(composer);
+  return composer;
+}

@@ -2,8 +2,8 @@
 
 `web/` 是从零重写的 TypeScript Web 客户端。当前包含两层内容：
 
-1. 一个不依赖前端框架的最小声明式元件层（`Component` / `Column` / `Row` / `Text` / `Button` / `Input` / `Signal`）。
-2. 基于这套元件搭出的 XWechat 第一版界面壳：深色主题、会话栏、聊天区、空状态、输入发送、设置浮层和窄屏抽屉。
+1. 一个不依赖前端框架的最小声明式元件层（`Component` / `Column` / `Row` / `Text` / `Button` / `IconButton` / `Input` / `TextArea` / `Signal`）。
+2. 基于这套元件搭出的 XWechat 第一版界面壳：深色主题、平铺工作区、会话栏、聊天区、空状态、内嵌箭头发送、设置弹窗和窄屏抽屉。
 
 第一版不连接 Gateway，全部数据来自 [`src/app/mock.ts`](src/app/mock.ts)；界面与数据之间通过 [`src/app/store.ts`](src/app/store.ts) 的 Signal store 隔开，后续可以替换成真实快照和推送，不需要改元件层。
 
@@ -13,30 +13,28 @@
 
 ```text
 ┌──────────────────────────────────────────────────────────────┐
-│ ☰  [chat] XWechat  ● 本地预览          [gear]  [+ 新建群]     │  topbar
-├──────────────────────────────────────────────────────────────┤
-│ ┌──────────────────────┬───────────────────────────────────┐ │
-│ │ 会话          5       │  [XW] XWechat 设计群   6 位成员  │ │
-│ │ [search 搜索会话]     │  本地预览 · 消息不会同步          │ │
-│ │ ┌──────────────────┐ │ ───────────────────────────────── │ │
-│ │ │ XW 设计群  10:24 │ │             今天                  │ │
-│ │ │    收到，晚点… ② │ │  [林] 林一                        │ │
-│ │ └──────────────────┘ │       新的界面壳我看了…            │ │
-│ │   Web 重写小组       │                    我：好，我今…  │ │
-│ │   周末爬山（空会话） │  ───────────────────────────────── │ │
-│ │   …                  │  [输入消息，Enter 发送]  [发送]    │ │
-│ │ 本地预览 · 仅内存     │                                   │ │
-│ └──────────────────────┴───────────────────────────────────┘ │
-└──────────────────────────────────────────────────────────────┘
+│ ☰  [chat] XWechat  ● 已连接                        [gear]     │  topbar
+├──────────────────────┬───────────────────────────────────────┤
+│ [search 搜索会话] ⊕  │  [XW] XWechat 设计群       6 位成员   │
+│ ┌──────────────────┐ │  ──────────────────────────────────── │
+│ │ XW 设计群  10:24 │ │                 今天                  │
+│ │    收到，晚点… ② │ │  [林] 林一                            │
+│ └──────────────────┘ │       新的界面壳我看了…                │
+│   Web 重写小组       │                    我：好，我今…      │
+│   周末爬山（空会话） │  ──────────────────────────────────── │
+│   …                  │  [ 输入消息                     ↑ ]   │
+└──────────────────────┴───────────────────────────────────────┘
 ```
 
-- 顶部栏：品牌标记、`XWechat`、连接状态点、设置按钮、白色「新建群」主按钮。
-- 左侧会话栏：搜索、mock 会话列表、最近消息预览、未读数、当前会话高亮。
-- 中间聊天区：群名/成员数、消息气泡、空状态、底部输入框和发送按钮。
-- 设置浮层：只读地展示连接状态、数据源和版本，明确提示尚未接入 Gateway。
+- 顶部栏：品牌标记、`XWechat`、连接状态点和设置按钮。
+- 左侧会话栏：顶部的全圆角搜索框和圆形「新建群」按钮，下面是会话列表。
+- 中间聊天区：群名/成员数、消息气泡、空状态、底部多行输入框。
+- 输入框内部右侧是圆形向上箭头发送按钮；`Enter` 发送，`Shift + Enter` 换行。
+- 设置是一个覆盖整个应用的居中弹窗，不是下拉菜单。
+- 工作区直接平铺到底，不再使用带外边距的悬浮圆角面板。
 - 第一版没有右侧群信息面板，保持内容区简洁。
 
-默认打开「XWechat 设计群」，可以看到 mock 消息；点「周末爬山」或「新建群」可以看到居中空状态。空状态里的「发送第一条消息」会把焦点移到输入框。
+默认打开「XWechat 设计群」，可以看到 mock 消息；点「周末爬山」或搜索框旁的圆形加号可以看到居中空状态。空状态里的「发送第一条消息」会把焦点移到输入框。
 
 ## 技术栈
 
@@ -62,9 +60,26 @@ web/
 │   ├── component.ts            # 内部基类：DOM、修饰符、子节点、监听器生命周期
 │   ├── signal.ts               # 最小 Signal + 依赖收集
 │   ├── index.ts                # 对外导出
-│   ├── components/             # Column / Row / Text / Button / Input
+│   ├── components/             # Column / Row / Text / Button / IconButton / Input / TextArea
 │   ├── app/
-│   │   ├── app.ts              # 应用壳、布局、交互与动态列表渲染
+│   │   ├── app.ts              # 组合根：只创建 store + AppShell
+│   │   ├── components/         # 应用元件（每个区域/条目一个元件）
+│   │   │   ├── app-shell.ts    # 顶栏 + 工作区 + 设置弹窗 + 抽屉状态
+│   │   │   ├── top-bar.ts
+│   │   │   ├── sidebar.ts
+│   │   │   ├── conversation-list.ts
+│   │   │   ├── conversation-item.ts
+│   │   │   ├── chat-panel.ts
+│   │   │   ├── chat-header.ts
+│   │   │   ├── message-list.ts
+│   │   │   ├── message-item.ts
+│   │   │   ├── empty-state.ts
+│   │   │   ├── composer.ts
+│   │   │   ├── settings-panel.ts
+│   │   │   ├── avatar.ts / badge.ts / icon.ts
+│   │   │   ├── app-icon-button.ts / search-field.ts
+│   │   │   ├── connection-status.ts / drawer-backdrop.ts
+│   │   │   └── index.ts        # 应用元件统一导出
 │   │   ├── store.ts            # ChatStore：Signal 状态 + 会话动作
 │   │   ├── mock.ts             # 会话/消息类型与本地 mock 数据
 │   │   ├── styles.ts           # CSS 变量主题 + 全部界面样式（运行时注入）
@@ -73,8 +88,9 @@ web/
 └── test/
     ├── dom.ts                  # happy-dom 测试环境
     ├── app.test.ts             # 界面壳挂载与交互测试
+    ├── widgets.test.ts         # MessageItem / ConversationList / EmptyState
     ├── component.test.ts       # 容器、链式修饰符、生命周期
-    ├── controls.test.ts        # Button / Input / Text
+    ├── controls.test.ts        # Button / IconButton / Input / TextArea / Text
     ├── signal.test.ts          # Signal 通知与取消订阅
     └── reactive.test.ts        # Text 与 Signal 的绑定生命周期
 ```
@@ -108,23 +124,93 @@ PORT=8080 npm start
 
 | 变量组 | 示例 | 用途 |
 | --- | --- | --- |
-| 背景 | `--xw-bg: #09090b`、`--xw-titlebar: #0f0f11`、`--xw-panel: #141416` | 页面、顶栏、内容面板 |
+| 背景 | `--xw-bg: #09090b`、`--xw-titlebar: #0f0f11`、`--xw-panel: #141416` | 页面、顶栏、工作区 |
 | 文本 | `--xw-text`、`--xw-text-muted`、`--xw-text-faint` | 主文本、弱化说明、时间戳 |
 | 边框 | `--xw-border`、`--xw-border-strong` | 极淡的 1px 边框 |
-| 交互 | `--xw-hover`、`--xw-active`、`--xw-primary` | hover、当前会话、白色主按钮 |
+| 交互 | `--xw-hover`、`--xw-active`、`--xw-primary` | hover、当前会话、圆形主操作按钮 |
 | 状态 | `--xw-success`、`--xw-warning`、`--xw-danger` | 连接状态点，只在状态点使用 |
 | 形状 | `--xw-radius-lg`、`--xw-radius-md`、`--xw-radius-sm` | 面板、控件、小圆角 |
 
 - 主色只有白色，状态点之外没有强调色；不使用渐变或彩色阴影。
-- 内容面板使用大圆角 `18px`、`1px` 极淡边框和接近黑色的分层底色。
+- 工作区直接平铺，没有外边距、圆角和悬浮阴影；侧栏和聊天区之间只用 1px 分隔。
+- 搜索框、输入框和发送按钮全部使用全圆角。
 - 空状态、时间戳、预览文本全部使用低对比度灰，保持留白。
 - 字号、数字输入和按钮都继承全局字体栈（Inter / 系统字体 / 中文回退）。
 
 响应式断点：
 
-- `860px` 以下：会话栏变成内容面板内的抽屉，顶部出现菜单按钮；聊天区占满宽度。
+- `860px` 以下：会话栏变成工作区内的抽屉，顶部出现菜单按钮；聊天区占满宽度。
 - `560px` 以下：隐藏状态文字和成员数胶囊，缩小边距，输入区继续保留。
 - 支持 `prefers-reduced-motion`，会关闭过渡动画。
+
+## 应用元件组合
+
+[`src/app/app.ts`](src/app/app.ts) 现在只是组合根：创建 `ChatStore` 和 `AppShell`，不再写布局、CSS class、事件或消息列表渲染。所有界面区域在 [`src/app/components/`](src/app/components/) 下各自封装：
+
+| 元件 | 职责 |
+| --- | --- |
+| `AppShell` | 组合顶栏、工作区、设置弹窗和抽屉，管理打开/关闭状态与文档级监听 |
+| `TopBar` | 品牌、连接状态、设置按钮 |
+| `Sidebar` | 顶部全圆角搜索框 + 圆形新建群按钮、`ConversationList` |
+| `SearchField` | 搜索图标 + Input；创建后用 `.onQuery()` 注册查询监听，另有 `clear()` / `focus()` |
+| `ConnectionStatus` | 状态点和随 Signal 更新的状态文案 |
+| `ConversationList` | 自己订阅 `query` / `activeId` / `conversations`，重建会话条目；`.onSelect()` 监听选中 |
+| `ConversationItem` | 单条会话，含高亮、未读数、键盘选择；`.onSelect()` 监听选中 |
+| `ChatPanel` | 组装 `ChatHeader`、`MessageList`、`Composer` |
+| `ChatHeader` | 当前群头像、群名、成员数 |
+| `MessageList` | 自己订阅当前会话，处理空状态、日期分隔、滚动到底部；`.onEmptyAction()` |
+| `MessageItem` | 单条消息的独立元件，可脱离列表复用 |
+| `EmptyState` | 图标、标题、弱化说明和可选操作按钮；`.onAction()` 注册操作 |
+| `Composer` | 多行草稿、内嵌圆形箭头发送按钮、Enter 发送 / Shift+Enter 换行；`.onSend()` 通知发送 |
+| `SettingsPanel` | 居中设置弹窗；`.onClose()` 注册关闭 |
+| `DrawerBackdrop` | 窄屏抽屉遮罩；`.onClose()` 注册关闭 |
+| `Avatar` / `Badge` / `Icon` | 可复用的小元件 |
+| `AppIconButton` | 在通用 `IconButton` 上绑定应用图标表和 `xw-icon-button` 样式 |
+
+继承关系也是统一的：
+
+- `IconButtonComponent extends ButtonComponent`，保留按钮行为，只改内容与可访问名称。
+- `AppIconButtonComponent extends IconButtonComponent`，补上应用图标名和图标按钮样式。
+- `BadgeComponent extends TextComponent`。
+- 区域/条目元件继承 `ColumnComponent` 或 `RowComponent`，在构造函数里通过 `buildChildren()` 声明自己的子元件。
+- `AppShellComponent extends ColumnComponent`，整个应用本身也是一个元件。
+
+因此业务代码不再写“传统 HTML”：`app.ts` 中没有 `querySelector`、`classList`、`innerHTML`、`element.style` 或手写标签；这些细节都留在对应的元件实现里。
+
+### 事件注册
+
+事件监听不通过构造函数传入，而是元件创建后用 `.onXxx()` 链式注册：
+
+```ts
+const topbar = TopBar(store)
+  .onMenu(() => setDrawerOpen(true))
+  .onSettings(() => setSettingsOpen(true));
+
+const sidebar = Sidebar(store)
+  .onConversationSelect(() => setDrawerOpen(false))
+  .onNewGroup(() => createGroup());
+
+const composer = Composer().onSend((text) => {
+  store.sendMessage(text);
+});
+
+const empty = EmptyState({
+  title: '还没有消息',
+  description: '发送第一条消息。',
+  actionLabel: '开始',
+}).onAction(() => composer.focus());
+```
+
+- `TopBar`：`.onMenu()` / `.onSettings()`
+- `Sidebar`：`.onConversationSelect()` / `.onNewGroup()`
+- `ConversationList` / `ConversationItem`：`.onSelect()`
+- `MessageList`：`.onEmptyAction()`
+- `EmptyState`：`.onAction()`
+- `SearchField`：`.onQuery()`
+- `Composer`：`.onSend()`
+- `SettingsPanel` / `DrawerBackdrop`：`.onClose()`
+
+这些方法都返回 `this`，重复调用会替换上一个监听。构造函数只接收数据或 `ChatStore`，不再接收回调；组合根和父元件在创建完成后负责接线。
 
 ## 数据与状态
 
@@ -165,13 +251,13 @@ readonly connection: Signal<ConnectionPhase>;
 1. 用 Gateway 的会话快照替换 `new ChatStore()` 的默认种子；
 2. 在连接状态事件里调用 `setConnection()`；
 3. 把 `sendMessage()` 改为先写服务端/队列，收到消息推送后再更新 `conversations`；
-4. 在 `renderConversationList()` 和 `renderMessages()` 的当前位置替换为增量更新，不需要改顶栏/输入区等静态结构。
+4. 在 `ConversationList` / `MessageList` 的 `render()` 内部替换为增量更新；它们已经各自订阅 store，外部组合根不需要改。
 
 ## 元件层
 
 ### 链式 Builder
 
-`Column`、`Row`、`Text`、`Button`、`Input` 都是工厂函数。容器接收一个同步执行的 children 回调，回调内创建的元件会按声明顺序自动追加到父容器：
+`Column`、`Row`、`Text`、`Button`、`IconButton`、`Input` 都是工厂函数。容器接收一个同步执行的 children 回调，回调内创建的元件会按声明顺序自动追加到父容器：
 
 ```ts
 import { Button, Column, FontWeight, Row, Signal, Text } from './index.js';
@@ -210,10 +296,35 @@ page.mount(document.querySelector('#app')!);
 - 这是 ArkUI `Column({...}) { ... }` 在 TypeScript 中合法的等价写法。
 - `Component` 基类也对外导出，但构造函数是 `protected`；日常使用上述工厂函数即可。
 
-界面代码还使用了两个应用层约定：
+界面元件不再在 `app.ts` 里手动加 class，而是把结构、class、属性写进元件自己的构造函数；事件监听则在创建后用 `.onXxx()` 注册。
 
-- 工厂在 builder 回调外创建时不会自动注册，可以手动 `mount(container)`；动态消息/会话列表正是这样重建的。
-- 需要 CSS 类时，在元件创建后用 `element.classList.add(...)` 添加；所有样式都在 `styles.ts` 中，不在业务组件里散落颜色值。
+### 元件级样式与子元件
+
+`Component` 提供了一组链式方法，子类构造时直接使用：
+
+```ts
+class MessageItemComponent extends RowComponent {
+  constructor(message: ChatMessage) {
+    super({ space: 9 });
+    this.className('xw-message')
+      .attr('data-testid', 'message-item')
+      .style('align-items', 'flex-start');
+
+    this.buildChildren(() => {
+      Avatar(message.initials, 'sm');
+      // ...消息正文
+    });
+  }
+}
+```
+
+- `.className(...names)`：添加一个或多个 class，支持空格分隔，重复调用累加。
+- `.toggleClass(name, force?)`：切换 class，可显式传入 `true` / `false`。
+- `.attr(name, value)`：设置任意 HTML 属性，例如 `aria-*`、`role`、`data-*`。
+- `.style(property, value)`：设置任意 CSS 属性，数字按 px。
+- `buildChildren(callback)`：`protected` 方法，子类在构造函数里声明自己的子元件。
+- 动态列表在 builder 回调外重建条目时，需要把条目创建放到 `withoutParent()`（`component.ts` 内部 API）里，避免条目被误登记到外层 builder；`ConversationList` / `MessageList` 已经这样处理。
+- 颜色仍然集中在 `styles.ts` 的 CSS 变量中，但“这个元件有哪些 class、属性和结构”由元件自己负责。
 
 ### Signal 与响应式 Text
 
@@ -260,7 +371,7 @@ count.update((value) => value + 1); // countText 自动更新
 - 支持同时依赖多个 Signal；只有相关 Signal 变化时才更新该 `Text` 的 `textContent`。
 - 不是 Virtual DOM，也不是全量重渲染，只做文本节点级绑定。
 
-界面中的聊天标题、成员数、连接状态和会话计数都使用了这种函数内容绑定；消息列表和搜索后的会话列表则在订阅回调里重建小块组件。
+界面中的聊天标题、成员数、连接状态和会话计数都使用了这种函数内容绑定；`ConversationList` / `MessageList` 则各自订阅 store，并在内部重建可复用的小块组件。
 
 ### Column / Row
 
@@ -281,7 +392,7 @@ Row({ space: 15 }, () => {
 - `space` 对应 CSS `gap`，数字按 px 处理，也可传 `'1rem'` 这类字符串。
 - 支持链式调整：`.space(20)`、`.padding(30)`、`.width('100%')` 等。
 
-### Text / Button / Input
+### Text / Button / IconButton / Input / TextArea
 
 ```ts
 const title = Text('标题').fontSize(32).fontWeight(FontWeight.Bold);
@@ -290,6 +401,16 @@ title.text('新的标题');
 Button('保存').onClick(() => {
   save();
 });
+
+const settings = IconButton(
+  '<svg viewBox="0 0 24 24" aria-hidden="true">...</svg>',
+  '打开设置',
+).onClick(() => {
+  openSettings();
+});
+
+settings.icon('<svg viewBox="0 0 24 24" aria-hidden="true">...</svg>');
+settings.label('关闭设置');
 
 const input = Input({
   placeholder: '请输入名字',
@@ -300,13 +421,27 @@ const input = Input({
 
 input.value = 'Grace';
 input.inputElement; // HTMLInputElement
+
+const textArea = TextArea({
+  placeholder: '输入消息',
+  rows: 1,
+}).onInput(() => {
+  console.log(textArea.value);
+});
+
+textArea.value = '第一行\n第二行';
+textArea.textAreaElement; // HTMLTextAreaElement
 ```
 
 - `Text(content)`：内容为字符串、数字，或返回字符串/数字的函数，默认渲染为 `span`。
 - `.text(content)`：更新内容并返回 `this`；函数内容会重新建立 Signal 依赖。
 - `Button(label)`：生成 `button[type=button]`；`.onClick(handler)` 重复调用会替换上一个回调。
-- `Input(options | placeholder)`：支持 `placeholder`、`value`、`type`；`.onInput()` / `.onChange()` 重复调用会替换同类回调。
-- `.value` 读写输入值；`.inputElement` / `.buttonElement` 返回收窄后的原生元素。
+- `IconButton(icon, label?)`：继承 `Button` 的纯图标按钮。`icon` 是可信的 SVG/markup 字符串，写入按钮的 `innerHTML`；`label` 同时设置 `aria-label` 和 `title`。`.icon(markup)` / `.label(text)` 可链式更新，`label('')` 会移除可访问名称。
+- `Input(options | placeholder)`：单行输入，支持 `placeholder`、`value`、`type`；`.onInput()` / `.onChange()` 重复调用会替换同类回调。
+- `TextArea(options | placeholder)`：多行输入，支持 `placeholder`、`value`、`rows` 和相同的 `.onInput()` / `.onChange()` 生命周期。
+- `.value` 读写输入值；`.inputElement` / `.textAreaElement` / `.buttonElement` 返回收窄后的原生元素。
+
+界面壳顶部栏的菜单、设置、搜索栏旁的圆形新建群按钮和输入框内的箭头发送按钮都使用 `IconButton` / `AppIconButton`；空状态的操作按钮使用 `Button`。
 
 ### 链式修饰符
 
@@ -325,6 +460,10 @@ input.inputElement; // HTMLInputElement
 | `.backgroundColor(value)` | `background-color` | `.backgroundColor('#fff')`     |
 | `.borderRadius(value)`    | `border-radius`    | `.borderRadius(12)`            |
 | `.space(value)`           | `gap`              | `.space(20)`                   |
+| `.className(...names)`    | class list         | `.className('xw-card is-active')` |
+| `.toggleClass(name, force?)` | class toggle    | `.toggleClass('is-open', true)` |
+| `.attr(name, value)`      | HTML attribute     | `.attr('aria-selected', 'true')` |
+| `.style(property, value)` | inline style       | `.style('align-items', 'stretch')` |
 
 `FontWeight` 是可导入的枚举：`Lighter`、`Normal`、`Regular`、`Medium`、`SemiBold`、`Bold`、`Bolder`。
 
@@ -349,7 +488,7 @@ input.inputElement; // HTMLInputElement
 - 函数内容的 `Text` 使用同一套挂载生命周期管理 Signal 订阅：挂载订阅、卸载取消、dispose 清理。
 - `dispose()` 是终止状态：监听、子元件、根元素全部清理，之后 `mount()`/`element`/修饰符会抛错。
 
-界面壳中，根节点上的文档级点击/Escape 监听通过 `root.listen(document, ...)` 注册，随根元件生命周期清理；`AppHandle.dispose()` 还会额外清理动态会话/消息组件和 store 订阅。
+界面壳中，`AppShell` 通过 `this.listen(document, ...)` 注册文档级点击/Escape 监听，随根元件生命周期清理；`AppHandle.dispose()` 委托 `AppShell.dispose()`，`ConversationList` / `MessageList` 则在各自的 `onDispose()` 中清理动态条目和 store 订阅。
 
 ## 测试
 
@@ -361,15 +500,16 @@ input.inputElement; // HTMLInputElement
 - 默认会话高亮、消息气泡渲染；
 - 点击会话切换标题、高亮和消息，空会话显示居中空状态，CTA 聚焦输入框；
 - 搜索按会话名和消息正文过滤，并显示“没有匹配的会话”；
-- 发送按钮和 Enter 都能追加消息、清空输入框并更新侧栏预览；
+- 发送按钮和 Enter 都能追加消息、清空输入框并更新侧栏预览；Shift + Enter 保留输入、不发送；
 - 新建群新增空会话、进入空状态，发送首条消息后离开空状态；
-- 设置浮层、窄屏抽屉的打开/关闭、Escape 和 `aria-expanded` 状态；
+- 设置弹窗、窄屏抽屉的打开/关闭、Escape 和 `aria-expanded` 状态；
 - `dispose()` 清空动态列表和根节点。
 
-原有元件层测试：
+元件层与组件测试：
 
-- [`test/component.test.ts`](test/component.test.ts)：Column/Row 子节点顺序、省略 options 的回调、链式修饰符、重复 mount/unmount、子元件挂载状态、on/listen 生命周期、dispose。
-- [`test/controls.test.ts`](test/controls.test.ts)：Button/Input/Text 的元素类型、链式事件、卸载后监听失效、Input 值读写、onClick 替换。
+- [`test/component.test.ts`](test/component.test.ts)：Column/Row 子节点顺序、省略 options 的回调、链式修饰符、`className`/`attr`/`style`/`toggleClass`、重复 mount/unmount、子元件挂载状态、on/listen 生命周期、dispose。
+- [`test/controls.test.ts`](test/controls.test.ts)：Button/IconButton/Input/TextArea/Text 的元素类型、链式事件、图标与可访问名称、卸载后监听失效、输入值读写、onClick 替换。
+- [`test/widgets.test.ts`](test/widgets.test.ts)：`MessageItem` 独立渲染与自己的消息布局、`ConversationList` 订阅/高亮/过滤/`onSelect`、`TopBar` 的 `onMenu`/`onSettings`、`EmptyState` 的 `onAction`。
 - [`test/signal.test.ts`](test/signal.test.ts)：变化通知、相同值不通知、取消订阅。
 - [`test/reactive.test.ts`](test/reactive.test.ts)：Text 自动更新、多 Signal 依赖、unmount 停止更新、重新 mount 恢复、嵌套元件生命周期、dispose 后停止更新。
 
@@ -408,6 +548,6 @@ find dist -maxdepth 1 -type f
 
 - 仅使用本地 mock，不连接 Gateway，也没有持久化；刷新页面会恢复初始数据。
 - 没有实现右侧群信息面板、真实成员管理、消息分页和文件/图片消息。
-- 设置浮层只展示状态，不修改任何配置。
+- 设置弹窗只展示状态，不修改任何配置。
 - 窄屏抽屉用 CSS 断点 + 根节点 class 控制，不监听窗口 resize 做复杂布局。
 - 下一步优先补 Gateway 适配层、真实连接状态推送、错误/重试状态，以及消息列表的增量更新。

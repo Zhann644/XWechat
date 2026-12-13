@@ -29,7 +29,10 @@ function queryAll(root: ParentNode, selector: string): HTMLElement[] {
   return [...root.querySelectorAll<HTMLElement>(selector)];
 }
 
-function typeInto(input: HTMLInputElement, value: string): void {
+function typeInto(
+  input: HTMLInputElement | HTMLTextAreaElement,
+  value: string,
+): void {
   input.value = value;
   input.dispatchEvent(createEvent('input'));
 }
@@ -51,13 +54,22 @@ test('应用能挂载并渲染顶部栏、会话栏、聊天区和输入区', (t
   assert.equal(query(appElement, '.xw-brand-name').textContent, 'XWechat');
   assert.equal(
     query(appElement, '[data-testid="status-label"]').textContent,
-    '本地预览',
+    '已连接',
   );
   assert.equal(
     query(appElement, '.xw-status-dot').getAttribute('data-status'),
     'local',
   );
-  assert.ok(query(appElement, '[data-testid="settings-button"]'));
+  const settingsButton = query(
+    appElement,
+    '[data-testid="settings-button"]',
+  );
+  const menuButton = query(
+    appElement,
+    '[data-testid="menu-button"]',
+  );
+  assert.equal(settingsButton.getAttribute('aria-label'), '打开设置');
+  assert.equal(menuButton.getAttribute('aria-label'), '打开会话列表');
   assert.ok(query(appElement, '[data-testid="new-group-button"]'));
 
   assert.ok(query(appElement, '[data-testid="sidebar"]'));
@@ -68,6 +80,10 @@ test('应用能挂载并渲染顶部栏、会话栏、聊天区和输入区', (t
   assert.equal(
     queryAll(appElement, '[data-testid="conversation-item"]').length,
     5,
+  );
+  assert.equal(
+    query(appElement, '.xw-unread-badge').style.display,
+    'inline-flex',
   );
   assert.ok(
     query(
@@ -118,7 +134,7 @@ test('切换会话会更新标题和高亮，空会话显示空状态且按钮�
   const empty = query(appElement, '[data-testid="empty-state"]');
   assert.equal(query(empty, '.xw-empty-title').textContent, '还没有消息');
 
-  const input = query<HTMLInputElement>(
+  const input = query<HTMLTextAreaElement>(
     appElement,
     '[data-testid="composer-input"]',
   );
@@ -165,7 +181,7 @@ test('搜索框按会话名和消息正文过滤会话列表', (t) => {
   );
 });
 
-test('发送按钮和 Enter 都能追加消息并清空输入框', (t) => {
+test('发送按钮和 Enter 发送，Shift+Enter 保留输入', (t) => {
   const { app, parent } = mountApp();
   t.after(() => {
     app.dispose();
@@ -173,7 +189,7 @@ test('发送按钮和 Enter 都能追加消息并清空输入框', (t) => {
   });
 
   const appElement = app.element;
-  const input = query<HTMLInputElement>(
+  const input = query<HTMLTextAreaElement>(
     appElement,
     '[data-testid="composer-input"]',
   );
@@ -183,6 +199,7 @@ test('发送按钮和 Enter 都能追加消息并清空输入框', (t) => {
   );
 
   assert.equal(send.disabled, true);
+  assert.ok(input.parentElement?.contains(send));
 
   typeInto(input, '界面已经接上来了');
   assert.equal(send.disabled, false);
@@ -198,6 +215,18 @@ test('发送按钮和 Enter 都能追加消息并清空输入框', (t) => {
   assert.match(
     query(appElement, '[data-testid="conversation-list"]').textContent ?? '',
     /我：界面已经接上来了/,
+  );
+
+  typeInto(input, '第一行');
+  input.dispatchEvent(
+    createKeyboardEvent('keydown', { key: 'Enter', shiftKey: true }),
+  );
+  assert.equal(input.value, '第一行');
+  assert.equal(
+    queryAll(appElement, '[data-testid="message-bubble"]').some(
+      (bubble) => bubble.textContent === '第一行',
+    ),
+    false,
   );
 
   typeInto(input, '键盘也能发送');
@@ -239,7 +268,7 @@ test('新建群会新增空会话，并在发送第一条消息后离开空状�
   );
   assert.ok(query(appElement, '[data-testid="empty-state"]'));
 
-  const input = query<HTMLInputElement>(
+  const input = query<HTMLTextAreaElement>(
     appElement,
     '[data-testid="composer-input"]',
   );
@@ -262,7 +291,7 @@ test('新建群会新增空会话，并在发送第一条消息后离开空状�
   );
 });
 
-test('设置浮层和窄屏抽屉可以打开、关闭并响应 Escape', (t) => {
+test('设置弹窗和窄屏抽屉可以打开、关闭并响应 Escape', (t) => {
   const { app, parent } = mountApp();
   t.after(() => {
     app.dispose();
@@ -283,7 +312,14 @@ test('设置浮层和窄屏抽屉可以打开、关闭并响应 Escape', (t) => 
   assert.equal(panel.classList.contains('is-hidden'), false);
   assert.equal(panel.getAttribute('aria-hidden'), 'false');
   assert.equal(panel.style.display, 'flex');
+  assert.ok(panel.querySelector('.xw-settings-dialog'));
 
+  panel.click();
+  assert.equal(settings.getAttribute('aria-expanded'), 'false');
+  assert.ok(panel.classList.contains('is-hidden'));
+
+  settings.click();
+  assert.equal(panel.style.display, 'flex');
   document.dispatchEvent(createKeyboardEvent('keydown', { key: 'Escape' }));
   assert.equal(settings.getAttribute('aria-expanded'), 'false');
   assert.ok(panel.classList.contains('is-hidden'));

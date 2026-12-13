@@ -59,6 +59,20 @@ export function withChildren(
 }
 
 /**
+ * @internal 在没有任何父元件上下文的隔离环境里创建元件。
+ * 用于动态列表：条目会自己 mount 到列表容器，不应该被登记到外层 builder。
+ */
+export function withoutParent<T>(callback: () => T): T {
+  const previous = currentParent;
+  currentParent = null;
+  try {
+    return callback();
+  } finally {
+    currentParent = previous;
+  }
+}
+
+/**
  * 内部元件基类：负责 DOM、链式修饰符、子节点和监听器生命周期。
  * 使用 Column/Row/Text/Button/Input 工厂构建，而不是直接 new。
  */
@@ -167,6 +181,41 @@ export class Component {
     return this.#setStyle('gap', toCssSize(value));
   }
 
+  /** 添加一个或多个 CSS class；支持空格分隔，重复调用会累加。 */
+  className(...names: string[]): this {
+    const element = this.#requireElement();
+    for (const name of names) {
+      for (const token of name.split(/\s+/)) {
+        if (token !== '') {
+          element.classList.add(token);
+        }
+      }
+    }
+    return this;
+  }
+
+  /** 切换一个 CSS class；传入 force 可明确添加或移除。 */
+  toggleClass(name: string, force?: boolean): this {
+    const classList = this.#requireElement().classList;
+    if (force === undefined) {
+      classList.toggle(name);
+    } else {
+      classList.toggle(name, force);
+    }
+    return this;
+  }
+
+  /** 设置任意 HTML 属性；值会转成字符串。 */
+  attr(name: string, value: string | number | boolean): this {
+    this.#requireElement().setAttribute(name, String(value));
+    return this;
+  }
+
+  /** 设置任意 CSS 属性；数字按 px 处理，字符串原样写入。 */
+  style(property: string, value: Size): this {
+    return this.#setStyle(property, toCssSize(value));
+  }
+
   /**
    * 把根元素挂到 parent（默认为 document.body）。
    *
@@ -265,6 +314,12 @@ export class Component {
         this.#bindings.splice(index, 1);
       }
     };
+  }
+
+  /** @internal 子类构造时声明自己的子元件。 */
+  protected buildChildren(callback: ChildrenCallback): this {
+    withChildren(this, callback);
+    return this;
   }
 
   /** @internal 子类可覆盖：元件挂载完成时调用。 */

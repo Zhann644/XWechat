@@ -11,6 +11,7 @@ Object.assign(globalThis, {
   HTMLInputElement: browserWindow.HTMLInputElement,
   HTMLParagraphElement: browserWindow.HTMLParagraphElement,
   HTMLSpanElement: browserWindow.HTMLSpanElement,
+  HTMLTextAreaElement: browserWindow.HTMLTextAreaElement,
 });
 
 /** 创建 happy-dom Event，并收窄成全局 DOM Event 类型。 */

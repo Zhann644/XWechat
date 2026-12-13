@@ -9,6 +9,8 @@ export {
 export {
   Button,
   ButtonComponent,
+  IconButton,
+  IconButtonComponent,
   Column,
   ColumnComponent,
   Input,
@@ -17,9 +19,12 @@ export {
   RowComponent,
   Text,
   TextComponent,
+  TextArea,
+  TextAreaComponent,
   type ColumnOptions,
   type InputOptions,
   type RowOptions,
+  type TextAreaOptions,
   type TextContent,
 } from './components/index.js';
 export { Signal, type SignalListener } from './signal.js';

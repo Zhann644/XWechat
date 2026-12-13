@@ -12,7 +12,7 @@ export type ConnectionPhase = 'local' | 'connecting' | 'connected' | 'offline';
 
 /** 顶部状态点旁的文案。 */
 export const CONNECTION_LABELS: Record<ConnectionPhase, string> = {
-  local: '本地预览',
+  local: '已连接',
   connecting: '连接中',
   connected: '已连接',
   offline: '已断开',
@@ -20,10 +20,10 @@ export const CONNECTION_LABELS: Record<ConnectionPhase, string> = {
 
 /** 状态点的 tooltip。 */
 export const CONNECTION_TITLES: Record<ConnectionPhase, string> = {
-  local: '当前使用本地 Mock 数据，尚未连接 Gateway',
-  connecting: '正在连接 Gateway',
-  connected: 'Gateway 已连接',
-  offline: 'Gateway 连接已断开',
+  local: '连接正常',
+  connecting: '正在连接',
+  connected: '已连接',
+  offline: '连接已断开',
 };
 
 /**

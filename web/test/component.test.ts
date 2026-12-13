@@ -79,6 +79,32 @@ test('链式修饰符返回 this 并写入 CSS', () => {
   assert.equal(text.element.textContent, 'world');
 });
 
+test('className/attr/style/toggleClass 直接写在元件上', () => {
+  const text = Text('hello');
+
+  const returned = text
+    .className('a b')
+    .className('c')
+    .toggleClass('is-active')
+    .attr('role', 'note')
+    .style('display', 'block')
+    .style('width', 120);
+
+  assert.equal(returned, text);
+  assert.ok(text.element.classList.contains('a'));
+  assert.ok(text.element.classList.contains('b'));
+  assert.ok(text.element.classList.contains('c'));
+  assert.ok(text.element.classList.contains('is-active'));
+  assert.equal(text.element.getAttribute('role'), 'note');
+  assert.equal(text.element.style.display, 'block');
+  assert.equal(text.element.style.width, '120px');
+
+  text.toggleClass('is-active', false);
+  assert.equal(text.element.classList.contains('is-active'), false);
+  text.toggleClass('is-active', true);
+  assert.ok(text.element.classList.contains('is-active'));
+});
+
 test('mount/unmount 幂等且事件不重复绑定', () => {
   const parent = document.createElement('div');
   let clicks = 0;

@@ -5,7 +5,7 @@ export type IconName =
   | 'search'
   | 'menu'
   | 'plus'
-  | 'send'
+  | 'arrow-up'
   | 'users'
   | 'close';
 
@@ -25,9 +25,9 @@ const PATHS: Record<IconName, string> = {
   ].join(''),
   menu: '<path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h10"/>',
   plus: '<path d="M12 5v14"/><path d="M5 12h14"/>',
-  send: [
-    '<path d="m4 4 16 8-16 8 3-8-3-8Z"/>',
-    '<path d="M7 12h13"/>',
+  'arrow-up': [
+    '<path d="M12 19V5"/>',
+    '<path d="m5 12 7-7 7 7"/>',
   ].join(''),
   users: [
     '<path d="M16 20v-1.4A3.6 3.6 0 0 0 12.4 15H7.6A3.6 3.6 0 0 0 4 18.6V20"/>',
@@ -48,12 +48,4 @@ export function iconSvg(name: IconName, size = 18): string {
     PATHS[name],
     '</svg>',
   ].join('');
-}
-
-/** 创建可直接 append 到容器里的图标 span。 */
-export function createIcon(name: IconName, size = 18): HTMLSpanElement {
-  const span = document.createElement('span');
-  span.className = 'xw-icon';
-  span.innerHTML = iconSvg(name, size);
-  return span;
 }
