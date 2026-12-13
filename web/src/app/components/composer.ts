@@ -31,11 +31,14 @@ export class ComposerComponent extends RowComponent {
     let sendButton!: AppIconButtonComponent;
     this.buildChildren(() => {
       const field = Row({ space: 0 }, () => {
-        input = TextArea({ placeholder: '输入消息', rows: 1 });
-        input
-          .className('xw-composer-input')
-          .attr('data-testid', 'composer-input')
-          .attr('aria-label', '输入消息');
+        const box = Row({ space: 0 }, () => {
+          input = TextArea({ placeholder: '输入消息', rows: 1 });
+          input
+            .className('xw-composer-input')
+            .attr('data-testid', 'composer-input')
+            .attr('aria-label', '输入消息');
+        });
+        box.className('xw-composer-box');
 
         sendButton = AppIconButton('arrow-up', '发送');
         sendButton

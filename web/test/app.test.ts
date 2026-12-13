@@ -199,7 +199,9 @@ test('发送按钮和 Enter 发送，Shift+Enter 保留输入', (t) => {
   );
 
   assert.equal(send.disabled, true);
-  assert.ok(input.parentElement?.contains(send));
+  assert.ok(
+    query(appElement, '[data-testid="composer"]').contains(send),
+  );
 
   typeInto(input, '界面已经接上来了');
   assert.equal(send.disabled, false);

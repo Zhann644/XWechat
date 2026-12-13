@@ -332,8 +332,6 @@ button {
   min-height: 0;
   padding: 2px 8px 12px;
   overflow-y: auto;
-  scrollbar-color: var(--xw-scrollbar) transparent;
-  scrollbar-width: thin;
 }
 
 .xw-conversation-list::-webkit-scrollbar,
@@ -365,6 +363,15 @@ button {
   border: 0;
   border-radius: 999px;
   background-color: var(--xw-scrollbar);
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .xw-conversation-list,
+  .xw-messages,
+  .xw-composer-input {
+    scrollbar-width: thin;
+    scrollbar-color: var(--xw-scrollbar) transparent;
+  }
 }
 
 .xw-conversation {
@@ -527,8 +534,6 @@ button {
   min-height: 0;
   padding: 24px 24px 12px;
   overflow-y: auto;
-  scrollbar-color: var(--xw-scrollbar) transparent;
-  scrollbar-width: thin;
 }
 
 .xw-messages.is-empty {
@@ -666,22 +671,36 @@ button {
   min-width: 0;
 }
 
+.xw-composer-box {
+  width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--xw-border);
+  border-radius: 22px;
+  background: var(--xw-input);
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.xw-composer-box:focus-within {
+  border-color: var(--xw-border-strong);
+  background: var(--xw-elevated);
+}
+
 .xw-composer-input {
   width: 100%;
   min-height: 44px;
   max-height: 160px;
   padding: 12px 50px 12px 16px;
-  border: 1px solid var(--xw-border);
-  border-radius: 999px;
+  border: 0;
+  border-radius: 0;
   outline: none;
-  background: var(--xw-input);
+  background: transparent;
   color: var(--xw-text);
   font-size: 13px;
   line-height: 1.4;
   overflow-y: hidden;
   resize: none;
-  scrollbar-color: var(--xw-scrollbar) transparent;
-  scrollbar-width: thin;
   transition: background 0.15s ease, border-color 0.15s ease;
 }
 
@@ -689,15 +708,10 @@ button {
   color: var(--xw-text-faint);
 }
 
-.xw-composer-input:focus {
-  border-color: var(--xw-border-strong);
-  background: var(--xw-elevated);
-}
-
 .xw-send-button {
   position: absolute;
-  top: 50%;
-  right: 5px;
+  right: 6px;
+  bottom: 6px;
   width: 32px;
   height: 32px;
   padding: 0;
@@ -705,7 +719,6 @@ button {
   border-radius: 999px;
   background: var(--xw-primary);
   color: var(--xw-primary-text);
-  transform: translateY(-50%);
   transition: background 0.15s ease, color 0.15s ease, transform 0.12s ease;
 }
 
@@ -716,7 +729,7 @@ button {
 }
 
 .xw-send-button:active:not(:disabled) {
-  transform: translateY(-50%) scale(0.96);
+  transform: scale(0.96);
 }
 
 .xw-send-button:disabled {
