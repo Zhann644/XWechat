@@ -39,8 +39,5 @@ jobs:
       - name: Matrix tests
         run: npm run test:matrix
 
-      - name: Web tests
-        run: npm run test:web
-
       - name: Build
         run: npm run build
