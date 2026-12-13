@@ -1,28 +1,27 @@
 /** 元件可以挂载到的节点：普通元素或 DocumentFragment。 */
 export type MountTarget = HTMLElement | DocumentFragment;
 
-/** HTML 属性值；false、null、undefined 会跳过，true 写成无值属性。 */
-export type AttributeValue = string | number | boolean | null | undefined;
+/** 尺寸：数字按 px 处理，字符串原样写入 CSS。 */
+export type Size = number | string;
 
-/** 子节点：元件、原生节点、文本或空值。 */
-export type ComponentChild =
-  Component | Node | string | number | null | undefined | false;
+/** 声明式子节点的构建回调。 */
+export type ChildrenCallback = () => void;
 
-/** 根元素事件处理函数。 */
-export type EventHandler = (event: Event) => void;
+/** 常用字重。 */
+export enum FontWeight {
+  Lighter = 'lighter',
+  Normal = 'normal',
+  Regular = 'normal',
+  Medium = '500',
+  SemiBold = '600',
+  Bold = 'bold',
+  Bolder = 'bolder',
+}
 
-/** 声明式元素描述。 */
-export interface ComponentOptions {
-  /** 标签名，默认 div。 */
-  tag?: string;
-  /** HTML 属性；布尔 false 表示移除，true 表示无值属性。 */
-  attributes?: Record<string, AttributeValue>;
-  /** 直接写到元素对象上的 property，例如 value、checked、className。 */
-  props?: Record<string, unknown>;
-  /** 子节点，按声明顺序 append。 */
-  children?: ComponentChild | readonly ComponentChild[];
-  /** 根元素事件，key 为事件名。 */
-  events?: Record<string, EventHandler>;
+/** Column/Row 的通用选项。 */
+export interface FlexOptions {
+  /** 子节点间距，数字按 px。 */
+  space?: Size;
 }
 
 interface ListenerBinding {
@@ -34,70 +33,54 @@ interface ListenerBinding {
   handler: EventListener | null;
 }
 
-function applyAttributes(
-  element: HTMLElement,
-  attributes: Record<string, AttributeValue> | undefined,
-): void {
-  if (attributes === undefined) {
-    return;
-  }
-  for (const [name, value] of Object.entries(attributes)) {
-    if (value === null || value === undefined || value === false) {
-      continue;
-    }
-    element.setAttribute(name, value === true ? '' : String(value));
-  }
+function toCssSize(value: Size): string {
+  return typeof value === 'number' ? `${value}px` : value;
 }
 
-function applyProps(
-  element: HTMLElement,
-  props: Record<string, unknown> | undefined,
-): void {
-  if (props !== undefined) {
-    Object.assign(element, props);
-  }
+let currentParent: Component | null = null;
+
+/** @internal 把工厂创建的元件登记到当前 builder 父级。 */
+export function registerChild(child: Component): void {
+  currentParent?.addChild(child);
 }
 
-function isComponentChildArray(
-  value: ComponentChild | readonly ComponentChild[],
-): value is readonly ComponentChild[] {
-  return Array.isArray(value);
+/** @internal 在 parent 的上下文里同步执行子节点回调。 */
+export function withChildren(
+  parent: Component,
+  callback: ChildrenCallback,
+): void {
+  const previous = currentParent;
+  currentParent = parent;
+  try {
+    callback();
+  } finally {
+    currentParent = previous;
+  }
 }
 
 /**
- * 声明式 DOM 元件。
- *
- * 通过 ComponentOptions 描述标签、属性、props、子节点和事件；
- * 同一个实例始终复用同一个根元素，mount()/unmount() 不会重建 DOM。
- * 事件监听由基类统一管理：mount() 绑定，unmount() 解绑，dispose() 永久清理。
+ * 内部元件基类：负责 DOM、链式修饰符、子节点和监听器生命周期。
+ * 使用 Column/Row/Text/Button/Input 工厂构建，而不是直接 new。
  */
 export class Component {
-  #options: ComponentOptions;
-  #element: HTMLElement | null = null;
+  #element: HTMLElement | null;
   #parent: MountTarget | null = null;
   #children: Component[] = [];
   #bindings: ListenerBinding[] = [];
   #disposed = false;
 
-  constructor(options: ComponentOptions = {}) {
-    this.#options = options;
-    for (const [type, listener] of Object.entries(options.events ?? {})) {
-      this.#register('self', type, listener, undefined);
-    }
+  protected constructor(tag: string) {
+    const element = document.createElement(tag);
+    element.style.boxSizing = 'border-box';
+    this.#element = element;
   }
 
-  /** 返回根元素；首次调用时按声明描述构建，之后复用缓存。 */
+  /** 返回根元素；dispose 后会抛错。 */
   createElement(): HTMLElement {
-    this.#assertUsable();
-    let element = this.#element;
-    if (element === null) {
-      element = this.#build();
-      this.#element = element;
-    }
-    return element;
+    return this.#requireElement();
   }
 
-  /** 根元素的只读快捷方式，等价于 createElement()。 */
+  /** 根元素快捷方式。 */
   get element(): HTMLElement {
     return this.createElement();
   }
@@ -117,36 +100,78 @@ export class Component {
     return this.#parent;
   }
 
-  /**
-   * 为根元素注册事件，返回取消函数。
-   * 监听会在 mount() 时绑定，unmount() 时解绑。
-   */
+  /** 链式注册根元素事件；挂载时绑定，卸载时解绑。 */
   on<K extends keyof HTMLElementEventMap>(
     type: K,
     listener: (event: HTMLElementEventMap[K]) => void,
     options?: AddEventListenerOptions | boolean,
-  ): () => void {
-    return this.#register('self', type, listener as EventListener, options);
+  ): this {
+    this.listenTo('self', type, listener as EventListener, options);
+    return this;
   }
 
-  /**
-   * 为任意 EventTarget（例如 window、document 或另一个元素）注册事件，
-   * 返回取消函数；生命周期与 on() 相同。
-   */
+  /** 链式注册任意 EventTarget 事件；生命周期与 on() 相同。 */
   listen(
     target: EventTarget,
     type: string,
     listener: EventListener,
     options?: AddEventListenerOptions | boolean,
-  ): () => void {
-    return this.#register(target, type, listener, options);
+  ): this {
+    this.listenTo(target, type, listener, options);
+    return this;
+  }
+
+  padding(value: Size): this {
+    return this.#setStyle('padding', toCssSize(value));
+  }
+
+  margin(value: Size): this {
+    return this.#setStyle('margin', toCssSize(value));
+  }
+
+  width(value: Size): this {
+    return this.#setStyle('width', toCssSize(value));
+  }
+
+  height(value: Size): this {
+    return this.#setStyle('height', toCssSize(value));
+  }
+
+  fontSize(value: Size): this {
+    return this.#setStyle('font-size', toCssSize(value));
+  }
+
+  fontWeight(value: FontWeight | number | string): this {
+    return this.#setStyle('font-weight', String(value));
+  }
+
+  color(value: string): this {
+    return this.#setStyle('color', value);
+  }
+
+  /** ArkUI 风格的字体颜色别名。 */
+  fontColor(value: string): this {
+    return this.color(value);
+  }
+
+  backgroundColor(value: string): this {
+    return this.#setStyle('background-color', value);
+  }
+
+  borderRadius(value: Size): this {
+    return this.#setStyle('border-radius', toCssSize(value));
+  }
+
+  /** 设置 flex/grid 间距；Column/Row 构造后也可继续调整。 */
+  space(value: Size): this {
+    return this.#setStyle('gap', toCssSize(value));
   }
 
   /**
    * 把根元素挂到 parent（默认为 document.body）。
    *
-   * - 未挂载：构建根元素、append、绑定监听并激活声明式子元件。
-   * - 已挂载到同一个 parent：幂等 no-op，不会重复绑定监听或插入节点。
+   * - 未挂载：append 根元素、绑定监听并激活声明式子元件。
+   * - 已挂载到同一个 parent：幂等 no-op，不会重复绑定或插入。
    * - 已挂载到其他 parent：抛错，必须先 unmount()。
    */
   mount(parent: MountTarget = document.body): this {
@@ -160,7 +185,7 @@ export class Component {
       );
     }
 
-    const element = this.createElement();
+    const element = this.#requireElement();
     parent.appendChild(element);
     try {
       this.#activate(parent);
@@ -172,11 +197,7 @@ export class Component {
     return this;
   }
 
-  /**
-   * 从当前父节点移除根元素、解绑监听并停用声明式子元件。
-   *
-   * 未挂载时幂等 no-op；根元素和实例状态保留，可再次 mount()。
-   */
+  /** 解绑监听、停用子元件并移除根元素；幂等，可再次 mount()。 */
   unmount(): this {
     if (this.#parent === null) {
       return this;
@@ -187,10 +208,7 @@ export class Component {
     return this;
   }
 
-  /**
-   * 永久清理：解绑监听、递归 dispose 子元件、移除并释放根元素。
-   * dispose 后再次 mount()/createElement()/on() 会抛错。
-   */
+  /** 永久清理监听、子元件和根元素；dispose 后不可再使用。 */
   dispose(): void {
     if (this.#disposed) {
       return;
@@ -209,76 +227,22 @@ export class Component {
     this.#element = null;
   }
 
-  #build(): HTMLElement {
-    const { tag = 'div', attributes, props, children } = this.#options;
-    const element = document.createElement(tag);
-    applyAttributes(element, attributes);
-    applyProps(element, props);
-
-    if (children !== undefined && children !== null && children !== false) {
-      if (isComponentChildArray(children)) {
-        for (const child of children) {
-          this.#appendChild(element, child);
-        }
-      } else {
-        this.#appendChild(element, children);
-      }
+  /** @internal 仅由 builder 工厂/registerChild 调用。 */
+  addChild(child: Component): void {
+    this.#assertUsable();
+    if (child.#parent !== null) {
+      throw new Error('子元件已挂载，不能同时加入另一个父元件。');
     }
-    return element;
+    this.#children.push(child);
+    this.#requireElement().appendChild(child.createElement());
   }
 
-  #appendChild(parent: HTMLElement, child: ComponentChild): void {
-    if (child === null || child === undefined || child === false) {
-      return;
-    }
-    if (child instanceof Component) {
-      if (child.#parent !== null) {
-        throw new Error('子元件已挂载，不能同时作为声明式子节点。');
-      }
-      this.#children.push(child);
-      parent.appendChild(child.element);
-      return;
-    }
-    if (typeof child === 'string' || typeof child === 'number') {
-      parent.appendChild(document.createTextNode(String(child)));
-      return;
-    }
-    parent.appendChild(child);
-  }
-
-  #activate(parent: MountTarget): void {
-    this.#parent = parent;
-    for (const binding of this.#bindings) {
-      this.#attach(binding);
-    }
-    for (const child of this.#children) {
-      if (child.isDisposed) {
-        continue;
-      }
-      if (child.#parent !== null) {
-        throw new Error('声明式子元件已被单独挂载，无法重复挂载。');
-      }
-      child.#activate(this.element);
-    }
-  }
-
-  #deactivate(): void {
-    for (const binding of this.#bindings) {
-      this.#detach(binding);
-    }
-    for (const child of this.#children) {
-      if (child.#parent === this.#element) {
-        child.#deactivate();
-      }
-    }
-    this.#parent = null;
-  }
-
-  #register(
+  /** @internal 子类用它注册事件并拿到取消函数。 */
+  protected listenTo(
     target: 'self' | EventTarget,
     type: string,
     listener: EventListener,
-    options: AddEventListenerOptions | boolean | undefined,
+    options?: AddEventListenerOptions | boolean,
   ): () => void {
     this.#assertUsable();
     const binding: ListenerBinding = {
@@ -302,12 +266,45 @@ export class Component {
     };
   }
 
+  #setStyle(property: string, value: string): this {
+    this.#requireElement().style.setProperty(property, value);
+    return this;
+  }
+
+  #activate(parent: MountTarget): void {
+    this.#parent = parent;
+    for (const binding of this.#bindings) {
+      this.#attach(binding);
+    }
+    for (const child of this.#children) {
+      if (child.isDisposed) {
+        continue;
+      }
+      if (child.#parent !== null) {
+        throw new Error('子元件已被单独挂载，无法再次激活。');
+      }
+      child.#activate(this.#requireElement());
+    }
+  }
+
+  #deactivate(): void {
+    for (const binding of this.#bindings) {
+      this.#detach(binding);
+    }
+    for (const child of this.#children) {
+      if (this.#element !== null && child.#parent === this.#element) {
+        child.#deactivate();
+      }
+    }
+    this.#parent = null;
+  }
+
   #attach(binding: ListenerBinding): void {
     if (binding.attached || this.#disposed) {
       return;
     }
     const target =
-      binding.target === 'self' ? this.createElement() : binding.target;
+      binding.target === 'self' ? this.#requireElement() : binding.target;
     const once =
       typeof binding.options === 'object' &&
       binding.options !== null &&
@@ -338,6 +335,14 @@ export class Component {
     }
     binding.attached = false;
     binding.handler = null;
+  }
+
+  #requireElement(): HTMLElement {
+    this.#assertUsable();
+    if (this.#element === null) {
+      throw new Error('Component 根元素已释放。');
+    }
+    return this.#element;
   }
 
   #assertUsable(): void {

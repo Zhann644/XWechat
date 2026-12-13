@@ -7,6 +7,7 @@ Object.assign(globalThis, {
   document: browserWindow.document,
   HTMLElement: browserWindow.HTMLElement,
   HTMLButtonElement: browserWindow.HTMLButtonElement,
+  HTMLDivElement: browserWindow.HTMLDivElement,
   HTMLInputElement: browserWindow.HTMLInputElement,
   HTMLParagraphElement: browserWindow.HTMLParagraphElement,
   HTMLSpanElement: browserWindow.HTMLSpanElement,

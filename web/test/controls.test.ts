@@ -2,137 +2,85 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { createEvent } from './dom.js';
-import { Component } from '../src/component.js';
-import { Button } from '../src/components/button.js';
-import { Input } from '../src/components/input.js';
-import { Text } from '../src/components/text.js';
+import { Button, FontWeight, Input, Text } from '../src/index.js';
 
-test('Button 生成 HTMLButtonElement 并触发 onClick', () => {
+test('Button 生成 HTMLButtonElement，onClick 链式替换旧监听', () => {
   const parent = document.createElement('div');
-  let clicks = 0;
-  const button = new Button({
-    label: '保存',
-    className: 'primary',
-    onClick: () => {
-      clicks += 1;
-    },
-  });
+  let first = 0;
+  let second = 0;
+  const button = Button('保存')
+    .onClick(() => {
+      first += 1;
+    })
+    .onClick(() => {
+      second += 1;
+    });
 
   button.mount(parent);
 
   assert.ok(button.element instanceof HTMLButtonElement);
   assert.equal(button.element.textContent, '保存');
   assert.equal(button.buttonElement.type, 'button');
-  assert.ok(button.buttonElement.classList.contains('primary'));
 
-  button.element.click();
-  assert.equal(clicks, 1);
+  button.buttonElement.click();
+  assert.equal(first, 0);
+  assert.equal(second, 1);
 
   button.unmount();
-  button.element.click();
-  assert.equal(clicks, 1);
+  button.buttonElement.click();
+  assert.equal(second, 1);
 });
 
-test('重复 mount/unmount Button 不会重复绑定监听', () => {
+test('Input 生成 HTMLInputElement 并触发 onInput/onChange', () => {
   const parent = document.createElement('div');
-  let clicks = 0;
-  const button = new Button({
-    label: '点击',
-    onClick: () => {
-      clicks += 1;
-    },
-  });
-
-  button.mount(parent);
-  button.mount(parent);
-  button.element.click();
-  assert.equal(clicks, 1);
-
-  button.unmount();
-  button.unmount();
-  button.mount(parent);
-  button.mount(parent);
-  button.element.click();
-  assert.equal(clicks, 2);
-  assert.equal(parent.childNodes.length, 1);
-});
-
-test('Input 生成 HTMLInputElement 并触发 onInput', () => {
-  const parent = document.createElement('div');
-  let received = '';
-  const input = new Input({
-    value: 'init',
-    placeholder: '输入名字',
-    onInput: (event) => {
-      received = (event.target as HTMLInputElement).value;
-    },
-  });
+  let inputValue = '';
+  let changes = 0;
+  const input = Input({ placeholder: '名字', value: 'Ada' })
+    .onInput((event) => {
+      inputValue = (event.target as HTMLInputElement).value;
+    })
+    .onChange(() => {
+      changes += 1;
+    });
 
   input.mount(parent);
 
   assert.ok(input.element instanceof HTMLInputElement);
-  assert.equal(input.value, 'init');
-  assert.equal(input.inputElement.placeholder, '输入名字');
+  assert.equal(input.inputElement.placeholder, '名字');
   assert.equal(input.inputElement.type, 'text');
+  assert.equal(input.value, 'Ada');
 
-  input.inputElement.value = 'next';
+  input.value = 'Grace';
   input.inputElement.dispatchEvent(createEvent('input'));
-  assert.equal(received, 'next');
-  assert.equal(input.value, 'next');
-
-  input.value = 'set';
-  assert.equal(input.inputElement.value, 'set');
+  input.inputElement.dispatchEvent(createEvent('change'));
+  assert.equal(inputValue, 'Grace');
+  assert.equal(changes, 1);
 
   input.unmount();
-  input.inputElement.value = 'after';
   input.inputElement.dispatchEvent(createEvent('input'));
-  assert.equal(received, 'next');
+  input.inputElement.dispatchEvent(createEvent('change'));
+  assert.equal(inputValue, 'Grace');
+  assert.equal(changes, 1);
 });
 
-test('Text 生成 span 或指定标签并支持更新文本', () => {
-  const text = new Text('hello');
+test('Input 接受字符串作为 placeholder 简写', () => {
+  const input = Input('请输入');
+
+  assert.equal(input.inputElement.placeholder, '请输入');
+  assert.equal(input.placeholder('更新后的占位符'), input);
+  assert.equal(input.inputElement.placeholder, '更新后的占位符');
+});
+
+test('Text 支持链式字体修饰符和内容更新', () => {
+  const text = Text('hello')
+    .fontSize(24)
+    .fontWeight(FontWeight.Bold)
+    .fontColor('red');
 
   assert.ok(text.element instanceof HTMLSpanElement);
-  assert.equal(text.text, 'hello');
+  assert.equal(text.element.style.fontSize, '24px');
+  assert.equal(text.element.style.fontWeight, 'bold');
 
-  text.text = 'world';
+  text.text('world');
   assert.equal(text.element.textContent, 'world');
-
-  const title = new Text({ tag: 'h2', text: 'Title', className: 'title' });
-  assert.equal(title.element.tagName, 'H2');
-  assert.ok(title.element.classList.contains('title'));
-});
-
-test('组合控件随父元件挂载/卸载，事件不重复绑定', () => {
-  const parent = document.createElement('div');
-  let clicks = 0;
-  const output = new Text({ text: '' });
-  const input = new Input({ value: 'Ada' });
-  const button = new Button({
-    label: '打招呼',
-    onClick: () => {
-      clicks += 1;
-      output.text = `${input.value}:${clicks}`;
-    },
-  });
-  const card = new Component({
-    tag: 'section',
-    children: [input, button, output],
-  });
-
-  card.mount(parent);
-  assert.equal(input.isMounted, true);
-  assert.equal(button.isMounted, true);
-
-  button.element.click();
-  assert.equal(output.text, 'Ada:1');
-
-  card.unmount();
-  assert.equal(button.isMounted, false);
-  button.element.click();
-  assert.equal(output.text, 'Ada:1');
-
-  card.mount(parent);
-  button.element.click();
-  assert.equal(output.text, 'Ada:2');
 });
