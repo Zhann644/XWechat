@@ -4,6 +4,12 @@ import type {
   ConnectionState,
   ConversationSummary,
   CreateGroupInput,
+  GroupRoleBindings,
+  GroupApplication,
+  GroupInvite,
+  GroupMember,
+  GroupRolesSettings,
+  GroupSettings,
   LoginInput,
   MessagePage,
   RegisterInput,
@@ -46,6 +52,43 @@ export interface ChatGateway {
   sendMessage(input: SendMessageInput): Promise<ChatMessage>;
   markRead(conversationId: string, upToSeq: number): Promise<void>;
   createGroup(input: CreateGroupInput): Promise<ConversationSummary>;
+  loadGroupSettings(conversationId: string): Promise<GroupSettings>;
+  updateGroupSettings(
+    conversationId: string,
+    settings: GroupSettings,
+  ): Promise<GroupSettings>;
+  loadGroupRoles(conversationId: string): Promise<GroupRolesSettings>;
+  updateGroupRoles(
+    conversationId: string,
+    settings: GroupRolesSettings,
+  ): Promise<GroupRolesSettings>;
+  createGroupRole(
+    conversationId: string,
+    name: string,
+    rank: number,
+  ): Promise<GroupRolesSettings>;
+  deleteGroupRole(
+    conversationId: string,
+    name: string,
+  ): Promise<GroupRolesSettings>;
+  updateGroupRoleBindings(
+    conversationId: string,
+    bindings: GroupRoleBindings,
+  ): Promise<GroupRolesSettings>;
+  loadGroupMembers(
+    conversationId: string,
+  ): Promise<readonly GroupMember[]>;
+  loadGroupInvites(
+    conversationId: string,
+  ): Promise<readonly GroupInvite[]>;
+  loadGroupApplications(
+    conversationId: string,
+  ): Promise<readonly GroupApplication[]>;
+  updateMemberRole(
+    conversationId: string,
+    userId: string,
+    role: string,
+  ): Promise<GroupMember>;
 
   subscribe(listener: (event: GatewayEvent) => void): () => void;
   dispose(): void;

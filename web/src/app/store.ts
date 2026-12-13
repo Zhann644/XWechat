@@ -6,6 +6,12 @@ import type {
   ConversationListState,
   ConversationSummary,
   CreateGroupInput,
+  GroupApplication,
+  GroupInvite,
+  GroupMember,
+  GroupRoleBindings,
+  GroupRolesSettings,
+  GroupSettings,
   LoginInput,
   MessagePage,
   MessageViewState,
@@ -62,6 +68,25 @@ export class ChatStore {
     Readonly<Record<string, MessageViewState>>
   >({});
   readonly sendError = new Signal<string | null>(null);
+  readonly groupSettings = new Signal<
+    Readonly<Record<string, GroupSettings>>
+  >({});
+  readonly groupSettingsError = new Signal<string | null>(null);
+  readonly groupRoles = new Signal<
+    Readonly<Record<string, GroupRolesSettings>>
+  >({});
+  readonly groupRolesError = new Signal<string | null>(null);
+  readonly groupMembers = new Signal<
+    Readonly<Record<string, readonly GroupMember[]>>
+  >({});
+  readonly groupMembersError = new Signal<string | null>(null);
+  readonly groupInvites = new Signal<
+    Readonly<Record<string, readonly GroupInvite[]>>
+  >({});
+  readonly groupApplications = new Signal<
+    Readonly<Record<string, readonly GroupApplication[]>>
+  >({});
+  readonly groupAccessError = new Signal<string | null>(null);
 
   readonly #gatewayUnsubscribe: () => void;
   #startPromise: Promise<void> | null = null;
@@ -291,6 +316,297 @@ export class ChatStore {
       this.sendError.value = errorMessage(error);
       return null;
     }
+  }
+
+  async loadGroupSettings(
+    conversationId: string,
+  ): Promise<GroupSettings | null> {
+    this.groupSettingsError.value = null;
+    const cached = this.groupSettings.value[conversationId];
+    if (cached !== undefined) {
+      return cached;
+    }
+    try {
+      const settings = await this.gateway.loadGroupSettings(
+        conversationId,
+      );
+      this.groupSettings.value = {
+        ...this.groupSettings.value,
+        [conversationId]: settings,
+      };
+      return settings;
+    } catch (error) {
+      this.groupSettingsError.value = errorMessage(error);
+      return null;
+    }
+  }
+
+  async saveGroupSettings(
+    conversationId: string,
+    settings: GroupSettings,
+  ): Promise<GroupSettings | null> {
+    this.groupSettingsError.value = null;
+    if (!this.canWrite) {
+      this.groupSettingsError.value = this.writeBlockedReason;
+      return null;
+    }
+    try {
+      const saved = await this.gateway.updateGroupSettings(
+        conversationId,
+        settings,
+      );
+      this.groupSettings.value = {
+        ...this.groupSettings.value,
+        [conversationId]: saved,
+      };
+      const name = saved.name.trim();
+      this.updateConversationSummary(conversationId, {
+        name: saved.name,
+        initials: name === '' ? '群' : name.slice(0, 2),
+      });
+      return saved;
+    } catch (error) {
+      this.groupSettingsError.value = errorMessage(error);
+      return null;
+    }
+  }
+
+  async loadGroupRoles(
+    conversationId: string,
+  ): Promise<GroupRolesSettings | null> {
+    this.groupRolesError.value = null;
+    const cached = this.groupRoles.value[conversationId];
+    if (cached !== undefined) {
+      return cached;
+    }
+    try {
+      const roles = await this.gateway.loadGroupRoles(conversationId);
+      this.groupRoles.value = {
+        ...this.groupRoles.value,
+        [conversationId]: roles,
+      };
+      return roles;
+    } catch (error) {
+      this.groupRolesError.value = errorMessage(error);
+      return null;
+    }
+  }
+
+  async saveGroupRoles(
+    conversationId: string,
+    settings: GroupRolesSettings,
+  ): Promise<GroupRolesSettings | null> {
+    this.groupRolesError.value = null;
+    if (!this.canWrite) {
+      this.groupRolesError.value = this.writeBlockedReason;
+      return null;
+    }
+    try {
+      const saved = await this.gateway.updateGroupRoles(
+        conversationId,
+        settings,
+      );
+      this.groupRoles.value = {
+        ...this.groupRoles.value,
+        [conversationId]: saved,
+      };
+      return saved;
+    } catch (error) {
+      this.groupRolesError.value = errorMessage(error);
+      return null;
+    }
+  }
+
+  async loadGroupMembers(
+    conversationId: string,
+  ): Promise<readonly GroupMember[] | null> {
+    this.groupMembersError.value = null;
+    const cached = this.groupMembers.value[conversationId];
+    if (cached !== undefined) {
+      return cached;
+    }
+    try {
+      const members = await this.gateway.loadGroupMembers(
+        conversationId,
+      );
+      this.groupMembers.value = {
+        ...this.groupMembers.value,
+        [conversationId]: members,
+      };
+      return members;
+    } catch (error) {
+      this.groupMembersError.value = errorMessage(error);
+      return null;
+    }
+  }
+
+  async loadGroupInvites(
+    conversationId: string,
+  ): Promise<readonly GroupInvite[] | null> {
+    this.groupAccessError.value = null;
+    const cached = this.groupInvites.value[conversationId];
+    if (cached !== undefined) {
+      return cached;
+    }
+    try {
+      const invites = await this.gateway.loadGroupInvites(
+        conversationId,
+      );
+      this.groupInvites.value = {
+        ...this.groupInvites.value,
+        [conversationId]: invites,
+      };
+      return invites;
+    } catch (error) {
+      this.groupAccessError.value = errorMessage(error);
+      return null;
+    }
+  }
+
+  async loadGroupApplications(
+    conversationId: string,
+  ): Promise<readonly GroupApplication[] | null> {
+    this.groupAccessError.value = null;
+    const cached = this.groupApplications.value[conversationId];
+    if (cached !== undefined) {
+      return cached;
+    }
+    try {
+      const applications = await this.gateway.loadGroupApplications(
+        conversationId,
+      );
+      this.groupApplications.value = {
+        ...this.groupApplications.value,
+        [conversationId]: applications,
+      };
+      return applications;
+    } catch (error) {
+      this.groupAccessError.value = errorMessage(error);
+      return null;
+    }
+  }
+
+  clearGroupAccessError(): void {
+    this.groupAccessError.value = null;
+  }
+
+  async updateMemberRole(
+    conversationId: string,
+    userId: string,
+    role: string,
+  ): Promise<GroupMember | null> {
+    this.groupMembersError.value = null;
+    if (!this.canWrite) {
+      this.groupMembersError.value = this.writeBlockedReason;
+      return null;
+    }
+    try {
+      const member = await this.gateway.updateMemberRole(
+        conversationId,
+        userId,
+        role,
+      );
+      const current = this.groupMembers.value[conversationId] ?? [];
+      this.groupMembers.value = {
+        ...this.groupMembers.value,
+        [conversationId]: current.map((item) =>
+          item.userId === userId ? member : item,
+        ),
+      };
+      return member;
+    } catch (error) {
+      this.groupMembersError.value = errorMessage(error);
+      return null;
+    }
+  }
+
+  async createGroupRole(
+    conversationId: string,
+    name: string,
+    rank: number,
+  ): Promise<GroupRolesSettings | null> {
+    this.groupRolesError.value = null;
+    if (!this.canWrite) {
+      this.groupRolesError.value = this.writeBlockedReason;
+      return null;
+    }
+    try {
+      const roles = await this.gateway.createGroupRole(
+        conversationId,
+        name,
+        rank,
+      );
+      this.groupRoles.value = {
+        ...this.groupRoles.value,
+        [conversationId]: roles,
+      };
+      return roles;
+    } catch (error) {
+      this.groupRolesError.value = errorMessage(error);
+      return null;
+    }
+  }
+
+  async deleteGroupRole(
+    conversationId: string,
+    name: string,
+  ): Promise<GroupRolesSettings | null> {
+    this.groupRolesError.value = null;
+    if (!this.canWrite) {
+      this.groupRolesError.value = this.writeBlockedReason;
+      return null;
+    }
+    try {
+      const roles = await this.gateway.deleteGroupRole(
+        conversationId,
+        name,
+      );
+      this.groupRoles.value = {
+        ...this.groupRoles.value,
+        [conversationId]: roles,
+      };
+      return roles;
+    } catch (error) {
+      this.groupRolesError.value = errorMessage(error);
+      return null;
+    }
+  }
+
+  async updateGroupRoleBindings(
+    conversationId: string,
+    bindings: GroupRoleBindings,
+  ): Promise<GroupRolesSettings | null> {
+    this.groupRolesError.value = null;
+    if (!this.canWrite) {
+      this.groupRolesError.value = this.writeBlockedReason;
+      return null;
+    }
+    try {
+      const roles = await this.gateway.updateGroupRoleBindings(
+        conversationId,
+        bindings,
+      );
+      this.groupRoles.value = {
+        ...this.groupRoles.value,
+        [conversationId]: roles,
+      };
+      return roles;
+    } catch (error) {
+      this.groupRolesError.value = errorMessage(error);
+      return null;
+    }
+  }
+
+  clearGroupMembersError(): void {
+    this.groupMembersError.value = null;
+  }
+
+  clearGroupRolesError(): void {
+    this.groupRolesError.value = null;
+  }
+
+  clearGroupSettingsError(): void {
+    this.groupSettingsError.value = null;
   }
 
   async enterGuest(): Promise<void> {
@@ -568,7 +884,10 @@ export class ChatStore {
   private updateConversationSummary(
     id: string,
     patch: Partial<
-      Pick<ConversationSummary, 'preview' | 'time' | 'unreadCount'>
+      Pick<
+        ConversationSummary,
+        'name' | 'initials' | 'preview' | 'time' | 'unreadCount'
+      >
     >,
   ): void {
     this.conversations.value = this.conversations.value.map((item) =>
