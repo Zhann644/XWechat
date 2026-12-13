@@ -38,7 +38,7 @@ import {
 } from '../../ui/controls.js';
 
 registerStyle('group', `
-  .xw-group-body { flex: 1 1 auto; display: flex; min-height: 0; }
+  .xw-group-body { flex: 1 1 auto; display: flex; min-height: 0; align-items: stretch; }
   .xw-group-nav { width: 166px; flex: 0 0 166px; gap: 2px; padding: 12px 10px; border-right: 1px solid var(--xw-border); background: var(--xw-panel); }
   .xw-group-nav-button { width: 100%; height: 32px; justify-content: flex-start; padding: 0 10px; border-radius: 8px; color: var(--xw-text-muted); font-size: 11.5px; }
   .xw-group-nav-button:hover { background: var(--xw-hover); color: var(--xw-text); }
@@ -440,7 +440,7 @@ function GroupApplicationsView(controller: AppController, id: string): Component
 /* ---------- roles ---------- */
 registerStyle('group-roles', `
   .xw-group-roles { display: flex; flex: 1 1 auto; min-height: 0; height: 100%; }
-  .xw-group-roles-layout { display: flex; flex: 1 1 auto; min-height: 0; height: 100%; }
+  .xw-group-roles-layout { display: flex; flex: 1 1 auto; min-height: 0; height: 100%; align-items: stretch; }
   .xw-role-list { width: 216px; flex: 0 0 216px; min-height: 0; gap: 3px; padding: 12px; overflow-y: auto; border-right: 1px solid var(--xw-border); background: var(--xw-panel); }
   .xw-role-list-title { padding: 2px 8px 8px; color: var(--xw-text-faint); font-size: 10px; font-weight: 600; letter-spacing: .04em; }
   .xw-role-item { width: 100%; height: 34px; justify-content: space-between; gap: 8px; padding: 0 9px; border-radius: 8px; color: var(--xw-text-muted); font-size: 11.5px; text-align: left; }

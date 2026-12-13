@@ -47,7 +47,7 @@ const PAGES: readonly PageMeta[] = [
 ];
 
 registerStyle('settings', `
-  .xw-settings-body { flex: 1 1 auto; min-height: 0; display: flex; }
+  .xw-settings-body { flex: 1 1 auto; min-height: 0; display: flex; align-items: stretch; }
   .xw-settings-nav { width: 210px; flex: 0 0 210px; min-height: 0; gap: 10px; padding: 14px 10px; border-right: 1px solid var(--xw-border); background: var(--xw-panel); }
   .xw-settings-nav-list { gap: 2px; }
   .xw-settings-page { width: 100%; height: 32px; justify-content: flex-start; padding: 0 10px; border-radius: 8px; color: var(--xw-text-muted); font-size: 12px; }

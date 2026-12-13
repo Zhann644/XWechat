@@ -34,8 +34,8 @@ import {
 } from '../group/group.js';
 
 registerStyle('shell', `
-  .xw-app { position: relative; width: 100%; height: 100%; overflow: hidden; }
-  .xw-main { flex: 1 1 auto; min-width: 0; min-height: 0; }
+  .xw-app { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; overflow: hidden; }
+  .xw-main { flex: 1 1 auto; min-width: 0; min-height: 0; align-items: stretch; }
   .xw-rail { width: 56px; flex: 0 0 56px; align-items: center; gap: 4px; padding: 10px 0; border-right: 1px solid var(--xw-border); background: var(--xw-panel); }
   .xw-rail-top, .xw-rail-bottom { width: 100%; align-items: center; gap: 4px; }
   .xw-rail-spacer { flex: 1 1 auto; }
@@ -44,7 +44,7 @@ registerStyle('shell', `
   .xw-rail-button.is-active { background: var(--xw-active); color: var(--xw-text); }
   .xw-rail-settings { width: 42px; height: 42px; color: var(--xw-text-muted); }
   .xw-module-host { position: relative; display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; }
-  .xw-chat-layout { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; }
+  .xw-chat-layout { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; align-items: stretch; }
   .xw-placeholder { flex: 1 1 auto; min-height: 0; }
   .xw-drawer-backdrop { position: absolute; inset: 0; z-index: 12; display: none; background: var(--xw-overlay); }
   @media (max-width: 860px) {
