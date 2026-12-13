@@ -10,7 +10,7 @@ tests/matrix/
   fixtures/
     index.ts       AccountStore / GroupStore fixture 和 actor
   tests/
-    completeness.test.ts  每个 path 必须有 10 个 action
+    completeness.test.ts  每个 path 必须有 11 个 action
     matrix.test.ts        权限、目录、visibility 不变量
     invariants.test.ts    内容 / 邀请码 / uidof / gidof
     account-protocol.test.ts token / continue 新协议

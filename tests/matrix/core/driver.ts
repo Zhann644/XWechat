@@ -49,6 +49,14 @@ async function runCase(
       ),
     );
 
+  if (testCase.action === 'watch') {
+    const result = await store.watch(credential, pathOf(testCase.path), {
+      recursive: false,
+    });
+    if (result.ok) await store.close(result.value);
+    return normalize(result);
+  }
+
   if (
     testCase.action === 'read' ||
     testCase.action === 'write' ||

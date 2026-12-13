@@ -173,6 +173,23 @@ function groupPayload(node: MatrixNode): string {
   return '{}';
 }
 
+function addWatchCases(
+  cases: MatrixCase[],
+  store: MatrixStore,
+  node: MatrixNode,
+  actors: readonly string[],
+): void {
+  for (const actor of actors)
+    cases.push({
+      id: caseId(store, node.id, actor, 'watch'),
+      store,
+      node: node.id,
+      path: node.path,
+      actor,
+      action: 'watch',
+    });
+}
+
 export function buildAccountCases(
   nodes: readonly MatrixNode[],
   actors: readonly AccountActor[],
@@ -188,6 +205,7 @@ export function buildAccountCases(
       accountPayload(node),
     );
     addDirectCases(cases, 'account', node, actors);
+    addWatchCases(cases, 'account', node, actors);
   }
   return cases;
 }
@@ -201,6 +219,7 @@ export function buildGroupCases(
     addOpenCases(cases, 'group', node, actors);
     addFdCases(cases, 'group', node, groupFdActor(node), groupPayload(node));
     addDirectCases(cases, 'group', node, actors);
+    addWatchCases(cases, 'group', node, actors);
   }
   return cases;
 }

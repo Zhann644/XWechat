@@ -21,6 +21,7 @@ const ACTIONS: readonly MatrixAction[] = [
   'rename',
   'mkdir',
   'close',
+  'watch',
 ];
 
 function assertComplete(

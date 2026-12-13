@@ -163,6 +163,7 @@ test(
       assertOk(resultOf(cases, results, 'email', 'open', 'alice', 'r'));
       assertError(resultOf(cases, results, 'email', 'open', 'guest', 'r'));
       assertError(resultOf(cases, results, 'password', 'open', 'alice', 'r'));
+      assertError(resultOf(cases, results, 'account', 'watch', 'alice'));
     } finally {
       fixture.dispose();
     }
@@ -214,6 +215,14 @@ test(
       );
       assertOk(resultOf(cases, results, 'gidof', 'open', 'owner', 'r'));
       assertOk(resultOf(cases, results, 'gidof', 'open', 'guest', 'r'));
+
+      assertOk(
+        resultOf(cases, results, 'private/messages', 'watch', 'member'),
+      );
+      assertError(
+        resultOf(cases, results, 'private/messages', 'watch', 'outsider'),
+      );
+      assertError(resultOf(cases, results, 'private/group', 'watch', 'owner'));
     } finally {
       fixture.dispose();
     }

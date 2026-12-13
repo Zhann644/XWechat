@@ -17,12 +17,12 @@ L1 负责“业务规则全量”，L2-L3 负责“集成链路代表样例”�
 Store 动作固定为：
 
 ```text
-open / read / write / readdir / getattr / unlink / rmdir / rename / mkdir / close
+open / read / write / readdir / getattr / unlink / rmdir / rename / mkdir / close / watch
 ```
 
 ### 2.1 固定动作模板
 
-**每个节点都要跑满 10 个动作，不按“允许的动作”裁剪。**
+**每个节点都要跑满 11 个动作，不按“允许的动作”裁剪。**
 
 对每个节点：
 
@@ -39,11 +39,11 @@ open / read / write / readdir / getattr / unlink / rmdir / rename / mkdir / clos
 | `mkdir`   | 每个 actor 都调一次，已存在、父不存在、无权限都要测                                                      |
 | `close`   | 有效 fd、重复 close、非法 fd、open 被拒绝后的 close 都要测                                               |
 
-fd 动作本身不带 Credential，所以 `read/write/readdir/close` 每个节点只需要一组 handle 变体；`actor` 维度用于 `open/getattr/unlink/rmdir/rename/mkdir`。
+fd 动作本身不带 Credential，所以 `read/write/readdir/close` 每个节点只需要一组 handle 变体；`actor` 维度用于 `open/getattr/unlink/rmdir/rename/mkdir/watch`。
 
 ### 2.2 Account 节点
 
-全部 10 个动作都要跑：
+全部 11 个动作都要跑：
 
 ```text
 /account
@@ -75,7 +75,7 @@ fd 动作本身不带 Credential，所以 `read/write/readdir/close` 每个节�
 
 ### 2.3 Group 节点
 
-全部 10 个动作都要跑：
+全部 11 个动作都要跑：
 
 ```text
 /group
@@ -207,7 +207,7 @@ type Case = {
 
 - 每条 case 只描述“做什么”；实际结果用于 probe 审计和运行时权限不变量检查；
 - 生成的 case/report 不进 git，只保留生成脚本；
-- 每个节点必须有 10 个 action 的 case；目录的 read、文件的 readdir、目录的 write 都要显式跑到；
+- 每个节点必须有 11 个 action 的 case；目录的 read、文件的 readdir、目录的 write 都要显式跑到；
 - fd 动作按 `fdMode` 覆盖有效 fd、非法 fd、关闭后 fd；
 - fd 动作先尝试该 action 需要的 open；失败时再尝试另一种 open，保证拿到一个 handle 去验证“动作本身”的拒绝；
 - 不允许用 `n/a` 跳过动作。
@@ -269,12 +269,12 @@ snapshot 不再是测试基线；测试断言的是权限规则、目录/文件�
 `tests/matrix/tests/completeness.test.ts`：
 
 - 每个 path 必须出现，不做“按规则缩减”；
-- 每个 node 必须出现全部 10 个 action；
+- 每个 node 必须出现全部 11 个 action；
 - `open` 覆盖 actor × 3 种 options；
 - `getattr/unlink/rmdir/rename/mkdir` 覆盖 actor；
 - `read/write/readdir/close` 覆盖 `fdMode`；
 - 每个 case id 必须唯一；
-- 每个 path 的 10 个 action 都有 case；
+- 每个 path 的 11 个 action 都有 case；
 - 缺 cell、重复 cell 都失败；
 - 统计每类 action 的 allowed/denied 数量，输出到 probe 报告（不进 git）。
 
@@ -353,6 +353,6 @@ kernel 从不直接对外，gateway 是唯一外部入口。因此身份校验�
 ## 12. 已确定的决策
 
 1. probe 报告放在 `tests/matrix/.generated/`，不进 git；
-2. 矩阵覆盖每个 path，每个 path 都要有全部 10 个 action；
+2. 矩阵覆盖每个 path，每个 path 都要有全部 11 个 action；
 3. 身份校验只在 gateway + AccountStore 做；GroupStore 信任内部 `Credential.uid`，不重复校验；
 4. L1 全矩阵运行时间控制在 30 秒内。
