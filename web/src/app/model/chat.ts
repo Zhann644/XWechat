@@ -1,10 +1,6 @@
-/** 会话、消息与发送状态。 */
-
 export type LoadStatus = 'idle' | 'loading' | 'ready' | 'error';
-
 export type MessageStatus = 'sending' | 'sent' | 'failed';
 
-/** 会话列表项只保存摘要，消息单独按会话加载。 */
 export interface ConversationSummary {
   readonly id: string;
   readonly name: string;
@@ -25,9 +21,7 @@ export interface ChatMessage {
   readonly time: string;
   readonly mine: boolean;
   readonly status: MessageStatus;
-  /** 乐观发送时用于和回包对账。 */
   readonly clientId?: string;
-  readonly seq?: number;
 }
 
 export interface MessagePage {
@@ -36,26 +30,13 @@ export interface MessagePage {
   readonly hasMore: boolean;
 }
 
-export interface SendMessageInput {
-  readonly conversationId: string;
-  readonly text: string;
-  readonly clientId: string;
-}
-
-export interface CreateGroupInput {
-  readonly name: string;
+export interface MessageViewState {
+  readonly status: LoadStatus;
+  readonly messages: readonly ChatMessage[];
+  readonly error: string | null;
 }
 
 export interface ConversationListState {
   readonly status: LoadStatus;
   readonly error: string | null;
-}
-
-export interface MessageViewState {
-  readonly status: LoadStatus;
-  readonly messages: readonly ChatMessage[];
-  readonly error: string | null;
-  readonly hasMore: boolean;
-  readonly nextCursor: string | null;
-  readonly loadingOlder: boolean;
 }

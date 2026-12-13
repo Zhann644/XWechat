@@ -3,34 +3,29 @@ import type {
   ChatMessage,
   ConnectionState,
   ConversationSummary,
-  CreateGroupInput,
-  GroupRoleBindings,
   GroupApplication,
   GroupInvite,
   GroupMember,
+  GroupRoleBindings,
   GroupRolesSettings,
   GroupSettings,
   LoginInput,
   MessagePage,
   RegisterInput,
-  SendMessageInput,
 } from '../model/index.js';
 
 export type GatewayEvent =
   | { readonly type: 'auth'; readonly state: AuthState }
   | { readonly type: 'connection'; readonly state: ConnectionState }
-  | {
-      readonly type: 'conversation';
-      readonly conversation: ConversationSummary;
-    }
+  | { readonly type: 'conversation'; readonly conversation: ConversationSummary }
   | { readonly type: 'message'; readonly message: ChatMessage };
 
-/**
- * Web UI 与真实数据层之间的最小端口。
- *
- * UI 只依赖 ChatStore 和领域类型；这个接口只由 ChatStore 实现方使用。
- * 真实 RemoteChatGateway 以后把 WebSocket `call/return/event` 映射到这里。
- */
+export interface SendMessageInput {
+  readonly conversationId: string;
+  readonly text: string;
+  readonly clientId: string;
+}
+
 export interface ChatGateway {
   start(): Promise<void>;
   connect(): Promise<void>;
@@ -45,56 +40,26 @@ export interface ChatGateway {
   getConnectionState(): ConnectionState;
 
   listConversations(): Promise<readonly ConversationSummary[]>;
-  loadMessages(
-    conversationId: string,
-    cursor?: string,
-  ): Promise<MessagePage>;
+  loadMessages(conversationId: string): Promise<MessagePage>;
   sendMessage(input: SendMessageInput): Promise<ChatMessage>;
-  markRead(conversationId: string, upToSeq: number): Promise<void>;
-  createGroup(input: CreateGroupInput): Promise<ConversationSummary>;
+  markRead(conversationId: string): Promise<void>;
+  createGroup(name: string): Promise<ConversationSummary>;
+
   loadGroupSettings(conversationId: string): Promise<GroupSettings>;
-  updateGroupSettings(
-    conversationId: string,
-    settings: GroupSettings,
-  ): Promise<GroupSettings>;
+  saveGroupSettings(conversationId: string, settings: GroupSettings): Promise<GroupSettings>;
+
   loadGroupRoles(conversationId: string): Promise<GroupRolesSettings>;
-  updateGroupRoles(
-    conversationId: string,
-    settings: GroupRolesSettings,
-  ): Promise<GroupRolesSettings>;
-  createGroupRole(
-    conversationId: string,
-    name: string,
-    rank: number,
-  ): Promise<GroupRolesSettings>;
-  deleteGroupRole(
-    conversationId: string,
-    name: string,
-  ): Promise<GroupRolesSettings>;
-  updateGroupRoleBindings(
-    conversationId: string,
-    bindings: GroupRoleBindings,
-  ): Promise<GroupRolesSettings>;
-  loadGroupMembers(
-    conversationId: string,
-  ): Promise<readonly GroupMember[]>;
-  loadGroupInvites(
-    conversationId: string,
-  ): Promise<readonly GroupInvite[]>;
-  loadGroupApplications(
-    conversationId: string,
-  ): Promise<readonly GroupApplication[]>;
-  updateMemberRole(
-    conversationId: string,
-    userId: string,
-    role: string,
-  ): Promise<GroupMember>;
+  saveGroupRoles(conversationId: string, settings: GroupRolesSettings): Promise<GroupRolesSettings>;
+  createGroupRole(conversationId: string, name: string, rank: number): Promise<GroupRolesSettings>;
+  deleteGroupRole(conversationId: string, name: string): Promise<GroupRolesSettings>;
+  updateGroupRoleBindings(conversationId: string, bindings: GroupRoleBindings): Promise<GroupRolesSettings>;
+
+  loadGroupMembers(conversationId: string): Promise<readonly GroupMember[]>;
+  updateMemberRole(conversationId: string, userId: string, role: string): Promise<GroupMember>;
+
+  loadGroupInvites(conversationId: string): Promise<readonly GroupInvite[]>;
+  loadGroupApplications(conversationId: string): Promise<readonly GroupApplication[]>;
 
   subscribe(listener: (event: GatewayEvent) => void): () => void;
   dispose(): void;
-}
-
-export interface ChatGatewayOptions {
-  readonly auth?: AuthState;
-  readonly connection?: ConnectionState;
 }

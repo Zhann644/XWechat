@@ -1,12 +1,12 @@
-import { createApp } from './app/app.js';
-import { installStyles } from './app/styles.js';
+import { installRegisteredStyles } from './core/style.js';
+import { installTheme } from './ui/theme.js';
 
-installStyles();
+installTheme();
+installRegisteredStyles();
 
-const mount = document.querySelector<HTMLElement>('#app');
-
-if (mount === null) {
-  throw new Error('缺少 #app 挂载节点');
+const target = document.querySelector<HTMLElement>('#app');
+if (target !== null) {
+  import('./app/app.js').then(({ createApp }) => {
+    createApp().mount(target);
+  });
 }
-
-createApp().mount(mount);

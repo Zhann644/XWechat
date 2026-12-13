@@ -1,5 +1,3 @@
-/** 认证与当前会话身份。 */
-
 export type AuthStatus =
   | 'booting'
   | 'signed-out'

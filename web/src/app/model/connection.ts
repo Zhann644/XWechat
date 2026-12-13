@@ -1,5 +1,3 @@
-/** 与 gateway/传输层的连接状态。 */
-
 export type ConnectionStatus =
   | 'offline'
   | 'connecting'
@@ -9,7 +7,6 @@ export type ConnectionStatus =
 
 export interface ConnectionState {
   readonly status: ConnectionStatus;
-  /** 供状态条或设置页使用的补充说明。 */
   readonly detail: string | null;
 }
 
