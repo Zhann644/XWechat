@@ -13,7 +13,7 @@
 | `src/kernel/`    | Store 契约、Kernel 调度、内建 watch          |
 | `src/std/`       | FdTable、MountStore、StoreRouter 管理器      |
 | `src/transport/` | KernelServer / KernelClient 与帧协议         |
-| `src/host/`      | kernel daemon 入口、SQLite 适配              |
+| `src/host/`      | kernel 入口、SQLite 适配                     |
 | `src/control/`   | control socket 与 run(file) 脚本执行         |
 | `src/gateway/`   | WebSocket 数据网关 + gateway-console         |
 | `src/stores/`    | AccountStore、GroupStore、runtime（fd/root） |
@@ -41,21 +41,18 @@ npm run build
 npm run start:kernel
 ```
 
-kernel 以后台 daemon 启动，命令立即返回：
+kernel 是前台进程，由 Taskify 等进程管理器托管；启动后不读 stdin，也不自动挂载：
 
 ```text
-kernel daemon started pid=12345
 kernel data socket: /tmp/xwechat-kernel.sock
 kernel control socket: /tmp/xwechat-control.sock
 ```
 
-它不进入交互终端，也不自动挂载。
-
-另开一个终端启动数据网关（后台 daemon）：
+另开一个终端启动数据网关：
 
 ```sh
 npm run start:gateway
-# gateway daemon started
+# gateway listening on 127.0.0.1:3081
 ```
 
 再开一个终端启动管理控制台：
@@ -93,7 +90,7 @@ return 'mounted';
 
 ```sh
 # kernel
-node --experimental-vm-modules dist/kernel.js --daemon \
+node --experimental-vm-modules dist/kernel.js \
   --socket /tmp/xwechat-k1.sock \
   --control-socket /tmp/xwechat-k1-control.sock
 
@@ -112,11 +109,11 @@ node dist/gateway-console.js --control-socket /tmp/xwechat-k1-control.sock
 kernel id → { dataSocket, controlSocket }
 ```
 
-Web 客户端另开终端（后台 daemon）：
+Web 客户端另开终端：
 
 ```sh
 npm run start:web
-# web daemon started
+# web static server listening on http://127.0.0.1:3082
 ```
 
 数据默认落在 `./data`：
@@ -360,7 +357,7 @@ probe 报告只写 `tests/matrix/.generated/`，不进 git。
 | `lint`                                                                      | `eslint src tests web`                                          |
 | `test` / `test:matrix` / `test:web` / `test:probe`                          | 全量测试 / 矩阵测试 / 静态服务+直连 gateway 测试 / probe        |
 | `format`                                                                    | prettier                                                        |
-| `start:kernel` / `start:gateway` / `start:gateway-console` / `start:web` | 运行对应入口；除 gateway-console 外均为后台 daemon |
+| `start:kernel` / `start:gateway` / `start:gateway-console` / `start:web` | 前台运行对应入口，由 Taskify 托管 |
 | `dev:web`                                                                   | 构建浏览器端后用 tsx 运行静态服务                               |
 
 ## 当前限制
