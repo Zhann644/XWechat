@@ -54,6 +54,11 @@ export class SwitchComponent extends ButtonComponent {
     return this;
   }
 
+  setDisabled(disabled: boolean): this {
+    this.buttonElement.disabled = disabled;
+    return this;
+  }
+
   private sync(): void {
     this.toggleClass('is-checked', this.#checked);
     this.attr('aria-checked', String(this.#checked));

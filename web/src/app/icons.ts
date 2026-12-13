@@ -10,7 +10,8 @@ export type IconName =
   | 'users'
   | 'user'
   | 'plugin'
-  | 'close';
+  | 'close'
+  | 'chevron';
 
 const PATHS: Record<IconName, string> = {
   chat: [
@@ -32,6 +33,7 @@ const PATHS: Record<IconName, string> = {
     '<path d="M12 19V5"/>',
     '<path d="m5 12 7-7 7 7"/>',
   ].join(''),
+  chevron: '<path d="m6 9 6 6 6-6"/>',
   info: [
     '<circle cx="12" cy="12" r="8.5"/>',
     '<path d="M12 11v5"/>',

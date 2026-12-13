@@ -15,6 +15,8 @@ export interface SettingRowOptions {
   readonly label: TextContent;
   readonly description?: TextContent;
   readonly control: () => Component;
+  /** 控件放到标题下方，适合输入框/多行文本。 */
+  readonly stacked?: boolean;
 }
 
 /** 设置行：左侧标题/说明，右侧控件由工厂在行内创建。 */
@@ -22,6 +24,11 @@ export class SettingRowComponent extends RowComponent {
   constructor(options: SettingRowOptions) {
     super({ space: 16 });
     this.className('xw-setting-row');
+    if (options.stacked === true) {
+      this.className('is-stacked')
+        .style('flex-direction', 'column')
+        .style('align-items', 'stretch');
+    }
     this.buildChildren(() => {
       const copy = Column({ space: 3 }, () => {
         Text(options.label).className('xw-setting-label');
@@ -32,7 +39,11 @@ export class SettingRowComponent extends RowComponent {
         }
       });
       copy.className('xw-setting-copy');
-      options.control();
+
+      const slot = Column({ space: 0 }, () => {
+        options.control();
+      });
+      slot.className('xw-setting-control');
     });
   }
 }
