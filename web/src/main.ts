@@ -17,7 +17,7 @@ const page = Column({ space: 20 }, () => {
 
   Row({ space: 15 }, () => {
     Button('增加').onClick(() => {
-      count.update((value) => value + 1);
+      count.value += 1;
     });
 
     Button('重置').onClick(() => {
