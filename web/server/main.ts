@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { spawn } from 'node:child_process';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -27,7 +28,29 @@ const DEFAULT_PORT = 3082;
 const DEFAULT_GATEWAY_HOST = '127.0.0.1';
 const DEFAULT_GATEWAY_PORT = 3081;
 
+function startDetached(args: readonly string[]): number {
+  try {
+    const child = spawn(process.execPath, [...process.execArgv, ...args], {
+      detached: true,
+      stdio: 'ignore',
+      env: process.env,
+      cwd: process.cwd(),
+    });
+    child.unref();
+    process.stdout.write(`daemon started pid=${child.pid ?? '?'}\n`);
+    return 0;
+  } catch (error) {
+    process.stderr.write(`cannot start daemon: ${String(error)}\n`);
+    return 2;
+  }
+}
+
 async function main(): Promise<number> {
+  if (process.argv.includes('--daemon'))
+    return startDetached(
+      process.argv.slice(1).filter((arg) => arg !== '--daemon'),
+    );
+
   const host = process.env['XWECHAT_WEB_HOST'] ?? DEFAULT_HOST;
   const port = readPort(
     process.env['XWECHAT_WEB_PORT'],

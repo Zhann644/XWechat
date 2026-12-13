@@ -1,6 +1,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { KernelClient } from '@transport/client';
+import { startDetached } from '@utils/daemon';
 import { GatewayServer } from './server';
 
 /**
@@ -16,8 +17,21 @@ import { GatewayServer } from './server';
 const DEFAULT_HOST = '127.0.0.1';
 const DEFAULT_PORT = 3081;
 
+function argValue(name: string): string | undefined {
+  const index = process.argv.indexOf(name);
+  if (index === -1) return undefined;
+  const value = process.argv[index + 1];
+  return value === undefined || value.startsWith('--') ? undefined : value;
+}
+
 async function main(): Promise<number> {
+  if (process.argv.includes('--daemon'))
+    return startDetached(
+      process.argv.slice(1).filter((arg) => arg !== '--daemon'),
+    );
+
   const socketPath =
+    argValue('--socket') ??
     process.env['XWECHAT_SOCKET'] ??
     path.join(os.tmpdir(), 'xwechat-kernel.sock');
   const host = process.env['XWECHAT_GATEWAY_HOST'] ?? DEFAULT_HOST;

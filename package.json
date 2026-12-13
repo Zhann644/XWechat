@@ -24,10 +24,10 @@
     "test:probe": "node --import tsx tests/matrix/probe.ts",
     "test:web": "npm run build && node --import tsx --test web/test/*.test.ts",
     "format": "eslint --fix src tests web && prettier --write .",
-    "start:kernel": "node --experimental-vm-modules --no-warnings=ExperimentalWarning dist/kernel.js",
-    "start:gateway": "node dist/gateway.js",
+    "start:kernel": "node --experimental-vm-modules --no-warnings=ExperimentalWarning dist/kernel.js --daemon",
+    "start:gateway": "node dist/gateway.js --daemon",
     "start:gateway-console": "node dist/gateway-console.js",
-    "start:web": "node dist/web.js",
+    "start:web": "node dist/web.js --daemon",
     "dev:web": "npm run build:web && node --import tsx web/server/main.ts"
   },
   "devDependencies": {
