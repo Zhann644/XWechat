@@ -1,6 +1,5 @@
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
 import * as bufferModule from 'node:buffer';
 import * as cryptoModule from 'node:crypto';
 import * as fsModule from 'node:fs';
@@ -21,10 +20,11 @@ import * as storesRuntime from '@stores/runtime';
 import { ControlServer } from '@control/server';
 
 /**
- * kernel daemon：
+ * kernel 前台进程：
  * - 加载 stores 模块
  * - 启动 data socket 与 control socket
  * - 不读 stdin，不自动挂载，不提供本地控制台
+ * - 由外部进程管理器（Taskify）托管
  */
 
 const storeExternals = new Map<string, ModuleExports>([
@@ -68,32 +68,7 @@ function argValue(name: string): string | undefined {
 
 const storesPath = path.resolve(import.meta.dirname, 'stores.js');
 
-function startDaemon(): number {
-  const args = [
-    ...process.execArgv,
-    ...process.argv.slice(1).filter((arg) => arg !== '--daemon'),
-  ];
-  try {
-    const child = spawn(process.execPath, args, {
-      detached: true,
-      stdio: 'ignore',
-      env: process.env,
-      cwd: process.cwd(),
-    });
-    child.unref();
-    process.stdout.write(`kernel daemon started pid=${child.pid ?? '?'}\n`);
-    process.stdout.write(`kernel data socket: ${dataSocket}\n`);
-    process.stdout.write(`kernel control socket: ${controlSocket}\n`);
-    return 0;
-  } catch (error) {
-    process.stderr.write(`cannot start kernel daemon: ${String(error)}\n`);
-    return 2;
-  }
-}
-
 async function main(): Promise<number> {
-  if (process.argv.includes('--daemon')) return startDaemon();
-
   const stores = await new ModuleGraph(storeExternals).load(storesPath);
   if (typeof stores !== 'object') {
     process.stderr.write(`cannot load stores module: ${stores}\n`);

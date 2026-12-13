@@ -1,7 +1,6 @@
 import os from 'node:os';
 import path from 'node:path';
 import { KernelClient } from '@transport/client';
-import { startDetached } from '@utils/daemon';
 import { GatewayServer } from './server';
 
 /**
@@ -25,11 +24,6 @@ function argValue(name: string): string | undefined {
 }
 
 async function main(): Promise<number> {
-  if (process.argv.includes('--daemon'))
-    return startDetached(
-      process.argv.slice(1).filter((arg) => arg !== '--daemon'),
-    );
-
   const socketPath =
     argValue('--socket') ??
     process.env['XWECHAT_SOCKET'] ??
