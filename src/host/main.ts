@@ -1,5 +1,6 @@
 import os from 'node:os';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import * as bufferModule from 'node:buffer';
 import * as cryptoModule from 'node:crypto';
 import * as fsModule from 'node:fs';
@@ -50,15 +51,49 @@ const storeExternals = new Map<string, ModuleExports>([
 ]);
 
 const dataSocket =
+  argValue('--socket') ??
   process.env['XWECHAT_SOCKET'] ??
   path.join(os.tmpdir(), 'xwechat-kernel.sock');
 const controlSocket =
+  argValue('--control-socket') ??
   process.env['XWECHAT_CONTROL_SOCKET'] ??
   path.join(os.tmpdir(), 'xwechat-control.sock');
 
+function argValue(name: string): string | undefined {
+  const index = process.argv.indexOf(name);
+  if (index === -1) return undefined;
+  const value = process.argv[index + 1];
+  return value === undefined || value.startsWith('--') ? undefined : value;
+}
+
 const storesPath = path.resolve(import.meta.dirname, 'stores.js');
 
+function startDaemon(): number {
+  const args = [
+    ...process.execArgv,
+    ...process.argv.slice(1).filter((arg) => arg !== '--daemon'),
+  ];
+  try {
+    const child = spawn(process.execPath, args, {
+      detached: true,
+      stdio: 'ignore',
+      env: process.env,
+      cwd: process.cwd(),
+    });
+    child.unref();
+    process.stdout.write(`kernel daemon started pid=${child.pid ?? '?'}\n`);
+    process.stdout.write(`kernel data socket: ${dataSocket}\n`);
+    process.stdout.write(`kernel control socket: ${controlSocket}\n`);
+    return 0;
+  } catch (error) {
+    process.stderr.write(`cannot start kernel daemon: ${String(error)}\n`);
+    return 2;
+  }
+}
+
 async function main(): Promise<number> {
+  if (process.argv.includes('--daemon')) return startDaemon();
+
   const stores = await new ModuleGraph(storeExternals).load(storesPath);
   if (typeof stores !== 'object') {
     process.stderr.write(`cannot load stores module: ${stores}\n`);

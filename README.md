@@ -41,11 +41,18 @@ npm run build
 npm run start:kernel
 ```
 
-kernel 启动后只打印 data/control socket，不进入交互终端，也不自动挂载：
+kernel 以后台 daemon 启动，命令立即返回：
 
 ```text
+kernel daemon started pid=12345
 kernel data socket: /tmp/xwechat-kernel.sock
 kernel control socket: /tmp/xwechat-control.sock
+```
+
+它不进入交互终端，也不自动挂载。需要前台调试时用：
+
+```sh
+npm run start:kernel:foreground
 ```
 
 另开一个终端启动数据网关：
@@ -76,6 +83,38 @@ return 'mounted';
 ```
 
 控制台只有 `run <file>`、`help`、`exit`，没有 list/mount/unmount/status。
+
+## 多 kernel 与 socket
+
+每个 kernel 的 data/control socket 必须唯一。默认：
+
+```text
+/tmp/xwechat-kernel.sock
+/tmp/xwechat-control.sock
+```
+
+可以用参数或环境变量指定：
+
+```sh
+# kernel
+node --experimental-vm-modules dist/kernel.js --daemon \
+  --socket /tmp/xwechat-k1.sock \
+  --control-socket /tmp/xwechat-k1-control.sock
+
+# gateway 连哪个 kernel
+node dist/gateway.js --socket /tmp/xwechat-k1.sock
+
+# console 连哪个 kernel
+node dist/gateway-console.js --control-socket /tmp/xwechat-k1-control.sock
+```
+
+或者用环境变量 `XWECHAT_SOCKET` / `XWECHAT_CONTROL_SOCKET`。
+
+多个 kernel 就是多组独立 socket；后续 gateway 多 kernel 管理只需要维护：
+
+```text
+kernel id → { dataSocket, controlSocket }
+```
 
 Web 客户端另开终端：
 
@@ -325,7 +364,7 @@ probe 报告只写 `tests/matrix/.generated/`，不进 git。
 | `lint`                                                                      | `eslint src tests web`                                          |
 | `test` / `test:matrix` / `test:web` / `test:probe`                          | 全量测试 / 矩阵测试 / 静态服务+直连 gateway 测试 / probe        |
 | `format`                                                                    | prettier                                                        |
-| `start:kernel` / `start:gateway` / `start:gateway-console` / `start:web`    | 运行对应入口（web 静态服务默认 <http://127.0.0.1:3082>）        |
+| `start:kernel` / `start:kernel:foreground` / `start:gateway` / `start:gateway-console` / `start:web` | 运行对应入口（kernel 默认后台 daemon） |
 | `dev:web`                                                                   | 构建浏览器端后用 tsx 运行静态服务                               |
 
 ## 当前限制

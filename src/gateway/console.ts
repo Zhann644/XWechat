@@ -4,8 +4,18 @@ import { ControlClient } from '@control/client';
 
 const DEFAULT_SOCKET = '/tmp/xwechat-control.sock';
 
+function argValue(name: string): string | undefined {
+  const index = process.argv.indexOf(name);
+  if (index === -1) return undefined;
+  const value = process.argv[index + 1];
+  return value === undefined || value.startsWith('--') ? undefined : value;
+}
+
 async function main(): Promise<number> {
-  const socketPath = process.env['XWECHAT_CONTROL_SOCKET'] ?? DEFAULT_SOCKET;
+  const socketPath =
+    argValue('--control-socket') ??
+    process.env['XWECHAT_CONTROL_SOCKET'] ??
+    DEFAULT_SOCKET;
   const client = await ControlClient.connect(socketPath);
   if (typeof client === 'string') {
     process.stderr.write(`cannot connect to control socket: ${client}\n`);
