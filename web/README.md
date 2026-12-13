@@ -687,6 +687,12 @@ find dist -maxdepth 1 -type f
 
 主题 CSS 作为字符串打包进 `main.js`，由 `main.ts` 在启动时注入 `<style data-xwechat-styles>`，所以运行时仍然只需要一个 JS 文件。
 
+## 重构方案
+
+当前代码已经有明显的职责混层和技术债。完整拆分方案、同源复用清单、目标目录和分阶段迁移计划见：
+
+- [`docs/REFACTOR.md`](docs/REFACTOR.md)
+
 ## 与根项目的关系
 
 `web/` 目前是独立的小项目，有自己的 `package.json` 和依赖，不是根项目的 npm workspace；根目录的 `build`/`typecheck`/`lint`/`test` 不会自动包含它。本目录的改动没有触及 `src/kernel`、`src/gateway`、`src/stores`。
