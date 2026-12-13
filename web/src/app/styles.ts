@@ -337,15 +337,33 @@ button {
 }
 
 .xw-conversation-list::-webkit-scrollbar,
-.xw-messages::-webkit-scrollbar {
-  width: 8px;
+.xw-messages::-webkit-scrollbar,
+.xw-composer-input::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+  background: transparent;
+}
+
+.xw-conversation-list::-webkit-scrollbar-button,
+.xw-messages::-webkit-scrollbar-button,
+.xw-composer-input::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.xw-conversation-list::-webkit-scrollbar-track,
+.xw-messages::-webkit-scrollbar-track,
+.xw-composer-input::-webkit-scrollbar-track {
+  border: 0;
+  background: transparent;
 }
 
 .xw-conversation-list::-webkit-scrollbar-thumb,
-.xw-messages::-webkit-scrollbar-thumb {
-  border: 2px solid transparent;
+.xw-messages::-webkit-scrollbar-thumb,
+.xw-composer-input::-webkit-scrollbar-thumb {
+  border: 0;
   border-radius: 999px;
-  background-clip: content-box;
   background-color: var(--xw-scrollbar);
 }
 
@@ -651,7 +669,7 @@ button {
 .xw-composer-input {
   width: 100%;
   min-height: 44px;
-  max-height: 120px;
+  max-height: 160px;
   padding: 12px 50px 12px 16px;
   border: 1px solid var(--xw-border);
   border-radius: 999px;
@@ -660,8 +678,9 @@ button {
   color: var(--xw-text);
   font-size: 13px;
   line-height: 1.4;
-  overflow-y: auto;
+  overflow-y: hidden;
   resize: none;
+  scrollbar-color: var(--xw-scrollbar) transparent;
   scrollbar-width: thin;
   transition: background 0.15s ease, border-color 0.15s ease;
 }

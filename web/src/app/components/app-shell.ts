@@ -99,9 +99,21 @@ export class AppShellComponent extends ColumnComponent {
   }
 
   setSettingsOpen(open: boolean): void {
+    if (this.#settingsOpen === open) {
+      return;
+    }
     this.#settingsOpen = open;
-    this.#settingsPanel.setOpen(open);
-    this.#topbar.setSettingsExpanded(open);
+
+    if (open) {
+      this.#settingsPanel.setOpen(true);
+      this.#topbar.setSettingsExpanded(true);
+      this.#settingsPanel.focusCloseButton();
+    } else {
+      // 先把焦点移出 aria-hidden/inert 的弹窗，再隐藏它。
+      this.#topbar.focusSettingsButton();
+      this.#settingsPanel.setOpen(false);
+      this.#topbar.setSettingsExpanded(false);
+    }
   }
 
   setDrawerOpen(open: boolean): void {

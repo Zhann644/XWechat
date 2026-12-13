@@ -12,7 +12,10 @@ import {
   CONNECTION_LABELS,
   type ChatStore,
 } from '../store.js';
-import { AppIconButton } from './app-icon-button.js';
+import {
+  AppIconButton,
+  type AppIconButtonComponent,
+} from './app-icon-button.js';
 
 class SettingsRowComponent extends RowComponent {
   constructor(label: TextContent, value: TextContent) {
@@ -36,6 +39,7 @@ function SettingsRow(
 
 /** 设置弹窗：整个应用上方的遮罩 + 居中面板。 */
 export class SettingsPanelComponent extends ColumnComponent {
+  readonly #closeButton: AppIconButtonComponent;
   #onClose: (() => void) | null = null;
 
   constructor(store: ChatStore) {
@@ -46,6 +50,7 @@ export class SettingsPanelComponent extends ColumnComponent {
       .attr('aria-modal', 'true')
       .attr('aria-label', '设置')
       .attr('aria-hidden', 'true')
+      .attr('inert', '')
       .style('display', 'none');
 
     this.on('click', (event) => {
@@ -54,6 +59,7 @@ export class SettingsPanelComponent extends ColumnComponent {
       }
     });
 
+    let closeButton!: AppIconButtonComponent;
     this.buildChildren(() => {
       const dialog = Column({ space: 0 }, () => {
         const head = Row({ space: 8 }, () => {
@@ -62,8 +68,8 @@ export class SettingsPanelComponent extends ColumnComponent {
             .fontWeight(FontWeight.SemiBold)
             .className('xw-settings-title');
 
-          const close = AppIconButton('close', '关闭设置');
-          close.onClick(() => {
+          closeButton = AppIconButton('close', '关闭设置');
+          closeButton.onClick(() => {
             this.#onClose?.();
           });
         });
@@ -78,6 +84,8 @@ export class SettingsPanelComponent extends ColumnComponent {
       });
       dialog.className('xw-settings-dialog');
     });
+
+    this.#closeButton = closeButton;
   }
 
   /** 添加关闭监听；重复调用会替换上一个监听。 */
@@ -86,10 +94,27 @@ export class SettingsPanelComponent extends ColumnComponent {
     return this;
   }
 
+  focusCloseButton(): void {
+    this.#closeButton.buttonElement.focus();
+  }
+
   setOpen(open: boolean): void {
+    if (!open) {
+      const active = document.activeElement;
+      if (active !== null && this.element.contains(active)) {
+        (active as HTMLElement).blur();
+      }
+    }
+
     this.toggleClass('is-hidden', !open)
       .style('display', open ? 'flex' : 'none')
       .attr('aria-hidden', String(!open));
+
+    if (open) {
+      this.element.removeAttribute('inert');
+    } else {
+      this.element.setAttribute('inert', '');
+    }
   }
 }
 

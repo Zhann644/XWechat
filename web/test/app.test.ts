@@ -304,26 +304,38 @@ test('设置弹窗和窄屏抽屉可以打开、关闭并响应 Escape', (t) => 
     '[data-testid="settings-button"]',
   );
   const panel = query(appElement, '[data-testid="settings-panel"]');
+  const closeButton = panel.querySelector<HTMLButtonElement>(
+    '[aria-label="关闭设置"]',
+  );
+  assert.ok(closeButton !== null);
 
   assert.ok(panel.classList.contains('is-hidden'));
   assert.equal(panel.style.display, 'none');
+  assert.equal(panel.hasAttribute('inert'), true);
   settings.click();
   assert.equal(settings.getAttribute('aria-expanded'), 'true');
   assert.equal(panel.classList.contains('is-hidden'), false);
   assert.equal(panel.getAttribute('aria-hidden'), 'false');
   assert.equal(panel.style.display, 'flex');
+  assert.equal(panel.hasAttribute('inert'), false);
   assert.ok(panel.querySelector('.xw-settings-dialog'));
+  assert.equal(document.activeElement, closeButton);
 
   panel.click();
   assert.equal(settings.getAttribute('aria-expanded'), 'false');
   assert.ok(panel.classList.contains('is-hidden'));
+  assert.equal(panel.hasAttribute('inert'), true);
+  assert.equal(document.activeElement, settings);
 
   settings.click();
   assert.equal(panel.style.display, 'flex');
+  assert.equal(document.activeElement, closeButton);
   document.dispatchEvent(createKeyboardEvent('keydown', { key: 'Escape' }));
   assert.equal(settings.getAttribute('aria-expanded'), 'false');
   assert.ok(panel.classList.contains('is-hidden'));
   assert.equal(panel.style.display, 'none');
+  assert.equal(panel.hasAttribute('inert'), true);
+  assert.equal(document.activeElement, settings);
 
   const menu = query<HTMLButtonElement>(
     appElement,

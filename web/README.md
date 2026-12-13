@@ -30,6 +30,7 @@
 - 左侧会话栏：顶部的全圆角搜索框和圆形「新建群」按钮，下面是会话列表。
 - 中间聊天区：群名/成员数、消息气泡、空状态、底部多行输入框。
 - 输入框内部右侧是圆形向上箭头发送按钮；`Enter` 发送，`Shift + Enter` 换行。
+- 多行输入时输入框自动向上增高，达到 160px 后固定高度并在内部滚动；滚动条隐藏上下箭头和边框。
 - 设置是一个覆盖整个应用的居中弹窗，不是下拉菜单。
 - 工作区直接平铺到底，不再使用带外边距的悬浮圆角面板。
 - 第一版没有右侧群信息面板，保持内容区简洁。
@@ -161,8 +162,8 @@ PORT=8080 npm start
 | `MessageList` | 自己订阅当前会话，处理空状态、日期分隔、滚动到底部；`.onEmptyAction()` |
 | `MessageItem` | 单条消息的独立元件，可脱离列表复用 |
 | `EmptyState` | 图标、标题、弱化说明和可选操作按钮；`.onAction()` 注册操作 |
-| `Composer` | 多行草稿、内嵌圆形箭头发送按钮、Enter 发送 / Shift+Enter 换行；`.onSend()` 通知发送 |
-| `SettingsPanel` | 居中设置弹窗；`.onClose()` 注册关闭 |
+| `Composer` | 多行草稿、自动增高到 160px 后内部滚动、内嵌圆形箭头发送按钮、Enter 发送 / Shift+Enter 换行；`.onSend()` 通知发送 |
+| `SettingsPanel` | 居中设置弹窗；打开时聚焦关闭按钮，关闭前把焦点归还设置按钮，并用 `inert` / `aria-hidden` 管理隐藏状态；`.onClose()` 注册关闭 |
 | `DrawerBackdrop` | 窄屏抽屉遮罩；`.onClose()` 注册关闭 |
 | `Avatar` / `Badge` / `Icon` | 可复用的小元件 |
 | `AppIconButton` | 在通用 `IconButton` 上绑定应用图标表和 `xw-icon-button` 样式 |
@@ -502,14 +503,14 @@ textArea.textAreaElement; // HTMLTextAreaElement
 - 搜索按会话名和消息正文过滤，并显示“没有匹配的会话”；
 - 发送按钮和 Enter 都能追加消息、清空输入框并更新侧栏预览；Shift + Enter 保留输入、不发送；
 - 新建群新增空会话、进入空状态，发送首条消息后离开空状态；
-- 设置弹窗、窄屏抽屉的打开/关闭、Escape 和 `aria-expanded` 状态；
+- 设置弹窗、窄屏抽屉的打开/关闭、Escape、`aria-expanded`、关闭后焦点归还和 `inert` 状态；
 - `dispose()` 清空动态列表和根节点。
 
 元件层与组件测试：
 
 - [`test/component.test.ts`](test/component.test.ts)：Column/Row 子节点顺序、省略 options 的回调、链式修饰符、`className`/`attr`/`style`/`toggleClass`、重复 mount/unmount、子元件挂载状态、on/listen 生命周期、dispose。
 - [`test/controls.test.ts`](test/controls.test.ts)：Button/IconButton/Input/TextArea/Text 的元素类型、链式事件、图标与可访问名称、卸载后监听失效、输入值读写、onClick 替换。
-- [`test/widgets.test.ts`](test/widgets.test.ts)：`MessageItem` 独立渲染与自己的消息布局、`ConversationList` 订阅/高亮/过滤/`onSelect`、`TopBar` 的 `onMenu`/`onSettings`、`EmptyState` 的 `onAction`。
+- [`test/widgets.test.ts`](test/widgets.test.ts)：`MessageItem` 独立渲染与自己的消息布局、`ConversationList` 订阅/高亮/过滤/`onSelect`、`Composer` 自动增高与最大高度滚动、`TopBar` 的 `onMenu`/`onSettings`、`EmptyState` 的 `onAction`。
 - [`test/signal.test.ts`](test/signal.test.ts)：变化通知、相同值不通知、取消订阅。
 - [`test/reactive.test.ts`](test/reactive.test.ts)：Text 自动更新、多 Signal 依赖、unmount 停止更新、重新 mount 恢复、嵌套元件生命周期、dispose 后停止更新。
 

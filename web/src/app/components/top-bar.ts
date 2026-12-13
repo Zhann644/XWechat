@@ -92,6 +92,10 @@ export class TopBarComponent extends RowComponent {
   setSettingsExpanded(open: boolean): void {
     this.settingsButton.attr('aria-expanded', String(open));
   }
+
+  focusSettingsButton(): void {
+    this.settingsButton.buttonElement.focus();
+  }
 }
 
 export function TopBar(store: ChatStore): TopBarComponent {

@@ -2,8 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import './dom.js';
+import { createEvent } from './dom.js';
 import type { ChatMessage } from '../src/app/mock.js';
 import { ChatStore } from '../src/app/store.js';
+import {
+  Composer,
+  COMPOSER_MAX_HEIGHT,
+} from '../src/app/components/composer.js';
 import {
   ConversationList,
   EmptyState,
@@ -106,6 +111,41 @@ test('ConversationList 订阅 store，复用条目并更新高亮和过滤结果
     list.element.querySelector('[data-testid="list-empty"]')?.textContent,
     '没有匹配的会话',
   );
+});
+
+test('Composer 自动增高，到最大高度后改为内部滚动', (t) => {
+  const parent = document.createElement('div');
+  const composer = Composer().onSend(() => {});
+  composer.mount(parent);
+  t.after(() => {
+    composer.dispose();
+    parent.remove();
+  });
+
+  const input = composer.element.querySelector<HTMLTextAreaElement>(
+    '[data-testid="composer-input"]',
+  );
+  assert.ok(input !== null);
+
+  Object.defineProperty(input, 'scrollHeight', {
+    configurable: true,
+    get: () => 220,
+  });
+  input.value = '第一行\n第二行\n第三行';
+  input.dispatchEvent(createEvent('input'));
+
+  assert.equal(input.style.height, `${COMPOSER_MAX_HEIGHT}px`);
+  assert.equal(input.style.overflowY, 'auto');
+
+  Object.defineProperty(input, 'scrollHeight', {
+    configurable: true,
+    get: () => 100,
+  });
+  input.value = '两行\n内容';
+  input.dispatchEvent(createEvent('input'));
+
+  assert.equal(input.style.height, '102px');
+  assert.equal(input.style.overflowY, 'hidden');
 });
 
 test('TopBar 在创建后通过 onMenu / onSettings 注册事件', (t) => {

@@ -11,6 +11,10 @@ import {
   type AppIconButtonComponent,
 } from './app-icon-button.js';
 
+/** 与 styles.ts 中的 .xw-composer-input 保持一致。 */
+export const COMPOSER_MIN_HEIGHT = 44;
+export const COMPOSER_MAX_HEIGHT = 160;
+
 /** 输入区：多行输入、内嵌圆形发送按钮和 Enter 发送都在元件内部。 */
 export class ComposerComponent extends RowComponent {
   readonly #draft: Signal<string>;
@@ -51,6 +55,7 @@ export class ComposerComponent extends RowComponent {
 
     input.onInput(() => {
       this.#draft.value = input.value;
+      this.resizeInput();
     });
     input.on('keydown', (event) => {
       if (
@@ -78,8 +83,25 @@ export class ComposerComponent extends RowComponent {
     this.#input.textAreaElement.focus();
   }
 
+  protected override onMount(): void {
+    this.resizeInput();
+  }
+
   protected override onDispose(): void {
     this.#unsubscribe();
+  }
+
+  private resizeInput(): void {
+    const element = this.#input.textAreaElement;
+    element.style.height = 'auto';
+    // scrollHeight 不含上下边框，补 1px 边框后再与最大高度比较。
+    const contentHeight = element.scrollHeight + 2;
+    element.style.height = `${Math.min(
+      Math.max(contentHeight, COMPOSER_MIN_HEIGHT),
+      COMPOSER_MAX_HEIGHT,
+    )}px`;
+    element.style.overflowY =
+      contentHeight > COMPOSER_MAX_HEIGHT ? 'auto' : 'hidden';
   }
 
   private syncSendButton(): void {
@@ -96,6 +118,7 @@ export class ComposerComponent extends RowComponent {
     this.#input.value = '';
     this.#draft.value = '';
     this.syncSendButton();
+    this.resizeInput();
     this.focus();
   }
 }
