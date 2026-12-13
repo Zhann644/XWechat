@@ -29,6 +29,11 @@ function isValidSegment(segment: string): boolean {
 export class Path {
   static readonly root = new Path([]);
 
+  /** 校验一段原始文本；Path 之外的模块不要直接接触 Segment。 */
+  static isValidSegment(raw: string): boolean {
+    return isValidSegment(raw);
+  }
+
   readonly segments: readonly Segment[];
 
   private constructor(segments: readonly Segment[]) {

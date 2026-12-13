@@ -18,16 +18,22 @@ export type StoreRouteMatch = {
   readonly params: readonly string[];
 };
 
-function compile(route: StoreRoute): CompiledRoute {
+function compile(route: StoreRoute): CompiledRoute | undefined {
   const raw = route.on.replace(/^\/+/, '');
   const segments = raw === '' ? [] : raw.split('/');
   const params: string[] = [];
   let literals = 0;
 
-  for (const segment of segments)
-    if (segment.startsWith('<') && segment.endsWith('>'))
-      params.push(segment.slice(1, -1));
-    else literals += 1;
+  for (const segment of segments) {
+    if (segment.startsWith('<') && segment.endsWith('>')) {
+      const name = segment.slice(1, -1);
+      if (!Path.isValidSegment(name)) return undefined;
+      params.push(name);
+      continue;
+    }
+    if (!Path.isValidSegment(segment)) return undefined;
+    literals += 1;
+  }
 
   return { route, segments, params, literals };
 }
@@ -41,23 +47,26 @@ function compile(route: StoreRoute): CompiledRoute {
 export class StoreRouter {
   private readonly routes = new Map<StoreCallFn, CompiledRoute[]>();
 
-  private add(route: StoreRoute): void {
+  private add(route: StoreRoute): StoreResult<void> {
     const compiled = compile(route);
+    if (compiled === undefined)
+      return StoreResult.error('invalid argument');
     const list = this.routes.get(route.fn) ?? [];
     const index = list.findIndex((item) => item.route.on === compiled.route.on);
     if (index >= 0) list[index] = compiled;
     else list.push(compiled);
     list.sort((a, b) => b.literals - a.literals);
     this.routes.set(route.fn, list);
+    return StoreResult.ok();
   }
 
-  /** 注册路由的唯一入口。 */
+  /** 注册路由的唯一入口；非法 pattern 返回 invalid argument，不进入路由表。 */
   addRoute<const Fn extends StoreCallFn, const Pattern extends string>(
     fn: Fn,
     on: Pattern,
     handle: StoreRouteHandler<Fn, Pattern>,
-  ): void {
-    this.add({ fn, on, handle });
+  ): StoreResult<void> {
+    return this.add({ fn, on, handle });
   }
 
   match(fn: StoreCallFn, path: Path): StoreRouteMatch | undefined {

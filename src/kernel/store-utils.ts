@@ -102,10 +102,13 @@ export type StoreCallFn = MethodName<Store>;
  * 运行时参数永远是 string，所以 handler 里应该是 gid: string、mid: string，
  * 而不是 gid: "gid"、mid: "mid"。
  */
+/**
+ * 路径模板参数。类型层只表示“参数都是 string”：
+ * 递归提取受 TypeScript 实例化深度限制，长路径可能编译失败，
+ * 因此参数个数由路由表在运行时校验。
+ */
 export type PathParams<Pattern extends string> =
-  Pattern extends `${string}<${string}>${infer Rest}`
-    ? [string, ...PathParams<Rest>]
-    : [];
+  Pattern extends string ? string[] : never;
 
 /**
  * 数据驱动路由：fn + on + handle。
