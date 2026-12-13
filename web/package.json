@@ -1,0 +1,24 @@
+{
+  "name": "@xwechat/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "XWechat Web 客户端（从最小 TypeScript 项目重新开始）",
+  "engines": {
+    "node": ">=22.5"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "build": "node scripts/build.mjs",
+    "test": "node --import tsx --test test/component.test.ts",
+    "start": "node scripts/serve.mjs",
+    "dev": "npm run build && npm run start"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "happy-dom": "^21.0.4",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3"
+  }
+}
