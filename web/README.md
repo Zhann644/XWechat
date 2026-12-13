@@ -5,7 +5,7 @@
 1. 一个不依赖前端框架的最小声明式元件层（`Component` / `Column` / `Row` / `Text` / `Button` / `IconButton` / `Input` / `TextArea` / `Signal`）。
 2. 基于这套元件搭出的 XWechat 界面壳：深色主题、窄导航、会话栏、聊天区、登录/游客状态、连接状态条、群信息大弹窗、账号/设置弹窗和窄屏抽屉。
 
-当前不连接 Gateway：数据由 [`MockChatGateway`](src/app/gateway/mock-chat-gateway.ts) 提供，UI 只依赖 [`ChatStore`](src/app/store.ts)、[`UiStore`](src/app/store/ui-store.ts)、[`SettingsStore`](src/app/store/settings-store.ts) 和领域类型。真实 Gateway 只需替换 gateway 适配层，不改元件和组件。
+当前不连接 Gateway，也没有任何 WebSocket / Store RPC 调用：数据全部由 [`MockChatGateway`](src/app/gateway/mock-chat-gateway.ts) 在内存中驱动 UI，Mock 的接口形状不代表后端最终契约。UI 只依赖 [`ChatStore`](src/app/store.ts)、[`UiStore`](src/app/store/ui-store.ts)、[`SettingsStore`](src/app/store/settings-store.ts) 和领域类型。真实 Gateway 只需替换 gateway 适配层，不改元件和组件。
 
 旧 Web 客户端没有恢复。所有改动都在 `web/` 内，不依赖也不修改根项目的 `src/`。
 
@@ -32,8 +32,9 @@
 - 输入框内部右下角是圆形向上箭头发送按钮；`Enter` 发送，`Shift + Enter` 换行。
 - 多行输入时输入框自动向上增高，达到 160px 后固定高度并在内部滚动；圆角固定为 22px，滚动条隐藏上下箭头和边框。
 - 设置、账号和群信息都是独立弹窗；群信息是宽度 min(920px, calc(100vw - 64px))、高度约 80vh 的居中大弹窗，不是右侧面板。
-- 设置弹窗按通知、消息、外观、连接、关于分区，使用开关和分段选择控件；消息密度可实时切换紧凑模式。
+- 设置弹窗使用左侧分页导航：通知、消息、外观、连接、关于，带设置搜索；消息密度可实时切换紧凑模式。
 - 群信息弹窗内部使用左侧二级导航：概览、成员、邀请、申请、角色权限、设置，内容区独立滚动。
+- 群设置页可编辑群名称、群号和可见性；角色权限页可编辑角色 rank 与 18 项权限。游客只读，保存后同步会话列表和聊天头部。
 - 游客默认只读：可以浏览，输入框、新建群、邀请等写操作会禁用并说明原因；账号弹窗提供登录/注册表单，认证仍由 MockChatGateway 模拟。
 - 聊天区顶部有连接状态条，覆盖 connecting/reconnecting/degraded/offline；online 时隐藏。
 - 通讯录、插件通过 ModuleHost 显示占位页；顶部栏已彻底移除。
@@ -83,7 +84,12 @@ web/
 │   │   │   ├── chat-panel.ts / chat-header.ts / connection-banner.ts
 │   │   │   ├── message-list.ts / message-item.ts / composer.ts
 │   │   │   ├── account-panel.ts / settings-panel.ts / group-panel.ts
-│   │   │   ├── settings-controls.ts / switch.ts / segmented-control.ts
+│   │   │   ├── group-settings-form.ts
+│   │   │   ├── group-roles-editor.ts
+│   │   │   ├── group-members-editor.ts
+│   │   │   ├── group-invites-editor.ts
+│   │   │   ├── group-applications-editor.ts
+│   │   │   ├── settings-controls.ts / switch.ts / segmented-control.ts / dropdown.ts
 │   │   │   ├── empty-state.ts / search-field.ts / drawer-backdrop.ts
 │   │   │   ├── avatar.ts / badge.ts / icon.ts / app-icon-button.ts
 │   │   │   └── index.ts
@@ -162,6 +168,11 @@ PORT=8080 npm start
 | `ModuleHost` | chats 显示会话栏 + 聊天区；contacts/plugins 显示独立占位页 |
 | `AccountPanel` | 独立账号弹窗：登录/注册表单、游客/登录中/已登录状态、退出登录，关闭后焦点归还账号按钮 |
 | `GroupPanel` | 独立居中大弹窗（不是右侧 panel）：min(920px, calc(100vw - 64px))、约 80vh；左侧概览/成员/邀请/申请/角色权限/设置，右侧内容区独立滚动 |
+| `GroupSettingsForm` | 设置页编辑表单：群名称、群号、可见性；加载/保存/取消/错误态和游客只读 |
+| `GroupRolesEditor` | 角色权限页：角色列表、新建/删除角色、rank、18 项权限、默认成员/访客/前任群主角色绑定 |
+| `GroupMembersEditor` | 成员列表：成员当前角色、下拉框切换角色和游客只读 |
+| `GroupInvitesEditor` | 邀请列表示例：邀请码、创建人、有效期 |
+| `GroupApplicationsEditor` | 入群申请列表示例：申请人、留言、时间和待处理状态 |
 | `ConnectionBanner` | 聊天区顶部细状态条；online 隐藏，其余状态显示并带重试 |
 | `AppRail` | 最左侧 56px 导航：群聊/通讯录/插件，底部设置（更大）和账号；`.onXxx()` 注册事件 |
 | `Sidebar` | 顶部全圆角搜索框 + 圆形新建群按钮、`ConversationList` |
@@ -174,10 +185,11 @@ PORT=8080 npm start
 | `MessageItem` | 单条消息的独立元件，可脱离列表复用 |
 | `EmptyState` | 图标、标题、弱化说明和可选操作按钮；`.onAction()` 注册操作 |
 | `Composer` | 多行草稿、自动增高到 160px 后内部滚动、游客/离线时禁用并显示原因、右下角箭头发送、Enter 发送 / Shift+Enter 换行；`.onSend()` |
-| `SettingsPanel` | 居中设置弹窗：通知/消息/外观/连接/关于分区，头部固定、内容区滚动；打开聚焦关闭按钮，关闭归还焦点；`.onClose()` |
-| `SettingRow` / `SettingsSection` | 设置行/分区布局：标题、说明和右侧控件 |
+| `SettingsPanel` | 独立居中设置弹窗：左侧分页 + 搜索；搜索结果直接显示设置控件和路径，不跳转页面 |
+| `SettingRow` / `SettingsSection` | 设置行/分区布局：标题、说明和右侧控件，支持 stacked 输入行 |
 | `Switch` | `role=switch` 开关，支持 `.onChange()` / `.setChecked()` |
-| `SegmentedControl` | 2-3 个互斥选项的分段选择，支持 `.onChange()` / `.setValue()` |
+| `SegmentedControl` | 支持任意数量枚举项的黑白分段选择，白色滑块平滑移动 |
+| `Dropdown` | 自定义下拉框：浮动 listbox、暗色样式、键盘导航、点击外部关闭；用于角色选择 |
 | `DrawerBackdrop` | 窄屏抽屉遮罩；`.onClose()` 注册关闭 |
 | `Avatar` / `Badge` / `Icon` | 可复用的小元件 |
 | `AppIconButton` | 在通用 `IconButton` 上绑定应用图标表和 `xw-icon-button` 样式 |
@@ -251,14 +263,18 @@ const empty = EmptyState({
 - 连接：`start()` / `connect()` / `disconnect()`
 - 认证：`enterGuest()` / `login()` / `register()` / `logout()`
 - 会话/消息：`listConversations()` / `loadMessages()` / `sendMessage()` / `markRead()` / `createGroup()`
+- 群设置：`loadGroupSettings()` / `updateGroupSettings()`
+- 角色权限：`loadGroupRoles()` / `updateGroupRoles()` / `createGroupRole()` / `deleteGroupRole()`
+- 角色绑定：`updateGroupRoleBindings()`
+- 成员：`loadGroupMembers()` / `updateMemberRole()`
 - 事件：`subscribe()`，未来接收 message/conversation/connection/auth 推送
 
 [`MockChatGateway`](src/app/gateway/mock-chat-gateway.ts) 用内存 fixture 实现同一端口，支持：
 
 - `seed`、`auth`、`connection`
 - `listError` / `messagesError` / `sendError` / `connectError` / `loginError` / `registerError`
-- 游客写操作会抛错，登录后才能发送/建群
-- 发送成功后更新会话摘要并发出事件
+- 游客写操作会抛错，登录后才能发送/建群/改群设置
+- 发送成功后更新会话摘要；改群名后同步会话摘要并发出事件
 
 UI 组件不 import `src/gateway`、不接触 WebSocket、不拼 Store path。以后新增 `RemoteChatGateway` 时只替换端口实现。
 
@@ -275,6 +291,12 @@ query: Signal<string>;
 listState: Signal<ConversationListState>;
 messagesByConversation: Signal<Readonly<Record<string, MessageViewState>>>;
 sendError: Signal<string | null>;
+groupSettings: Signal<Readonly<Record<string, GroupSettings>>>;
+groupSettingsError: Signal<string | null>;
+groupRoles: Signal<Readonly<Record<string, GroupRolesSettings>>>;
+groupRolesError: Signal<string | null>;
+groupMembers: Signal<Readonly<Record<string, readonly GroupMember[]>>>;
+groupMembersError: Signal<string | null>;
 ```
 
 动作：
@@ -284,6 +306,11 @@ sendError: Signal<string | null>;
 - `loadMessages(id, older)` / `loadOlderMessages()`：初载和历史上翻。
 - `sendMessage(text)`：先插入 `sending` 乐观消息，成功后变 `sent`，失败变 `failed`；失败文本保留并支持 `retryMessage()`。
 - `createGroup(name)`：登录且在线时创建群聊。
+- `loadGroupSettings(id)` / `saveGroupSettings(id, settings)`：加载和保存群名称、群号、可见性；保存成功后同步会话名。
+- `loadGroupRoles(id)` / `saveGroupRoles(id, settings)`：加载和保存角色 rank、权限和默认绑定。
+- `createGroupRole(id, name, rank)` / `deleteGroupRole(id, name)`：新建和删除角色，删除前检查使用中角色。
+- `updateGroupRoleBindings(id, bindings)`：更新成员/访客/前任群主默认角色。
+- `loadGroupMembers(id)` / `updateMemberRole(id, userId, role)`：成员列表和成员角色分配。
 - `login()` / `register()` / `enterGuest()` / `logout()`：账号状态。
 - `reconnect()`：连接状态条上的重试入口。
 - `canWrite` / `sendBlockedReason` / `writeBlockedReason`：游客、离线、无会话等写操作限制。
@@ -310,13 +337,16 @@ sidebarOpen: Signal<boolean>;
 - `desktopNotifications` / `messageSound` / `readReceipts` / `autoReconnect`：布尔开关。
 - `density`：`comfortable` / `compact`；紧凑模式会给根节点加 `xw-compact` class，减少会话和消息间距。
 
+设置弹窗使用左侧页签导航和搜索，每个页签独立滚动：通知、消息、外观、连接、关于。搜索会跨页匹配标题、说明和关键词；结果直接显示可操作的设置行，并在上方显示“设置 / 页签 / 选项”路径，不需要跳转页面。
+
 设置弹窗使用一套可复用控件：
 
 - [`Switch`](src/app/components/switch.ts)：`role=switch`，`.onChange()`、`.setChecked()`。
-- [`SegmentedControl`](src/app/components/segmented-control.ts)：按钮组单选。
-- [`SettingRow` / `SettingsSection`](src/app/components/settings-controls.ts)：标题、说明和右侧控件。
+- [`SegmentedControl`](src/app/components/segmented-control.ts)：任意数量枚举项、黑白滑块平滑切换。
+- [`Dropdown`](src/app/components/dropdown.ts)：自定义触发器 + 浮层 listbox，支持键盘导航和点击外部关闭，用于成员角色和默认角色绑定。
+- [`SettingRow` / `SettingsSection`](src/app/components/settings-controls.ts)：标题、说明和右侧控件；`stacked` 用于表单输入行。
 
-设置分区：通知、消息、外观、连接、关于。通知、声音、已读回执、自动重连目前只更新本地状态，尚未接入系统能力或 Gateway；密度已实际作用于界面。
+通知、声音、已读回执、自动重连目前只更新本地状态，尚未接入系统能力或 Gateway；密度已实际作用于界面。
 
 ### 群信息弹窗
 
@@ -325,8 +355,38 @@ sidebarOpen: Signal<boolean>;
 - 桌面：`min(920px, calc(100vw - 64px))`，高度约 `80vh`
 - 窄屏：全屏
 - 内部：左侧二级导航（概览/成员/邀请/申请/角色权限/设置）+ 右侧独立滚动内容
-- 角色权限页使用带最小宽度的表格布局，权限列有足够横向空间
+- 角色权限页使用左侧角色列表 + 右侧权限编辑区域，18 项权限分组展示并独立滚动
 - 打开聚焦关闭按钮；关闭前把焦点还给聊天头部的群信息按钮；`inert` / `aria-hidden` / Escape 与设置、账号弹窗一致
+
+### 群设置编辑
+
+[`GroupSettingsForm`](src/app/components/group-settings-form.ts) 挂在群信息弹窗的“设置”页签：
+
+- 加载并编辑群名称、群号、可见性。
+- 支持 dirty 状态、保存/取消、保存中、已保存和错误提示；保存按钮只在有修改时可用。
+- 群名称保存后同步会话列表和聊天头部；游客只读并显示原因。
+- 群号留空表示清除，非空至少 11 个字符。
+
+### 群角色、权限与成员
+
+[`GroupRolesEditor`](src/app/components/group-roles-editor.ts) 挂在“角色权限”页签，权限清单来自后端 `GroupStore` 的 18 个权限 key：
+
+- 角色：群主、管理员、成员、访客；默认 rank 分别为 1000 / 100 / 10 / 0。
+- 群主固定拥有全部 18 项权限，rank 1000，不可编辑。
+- 管理员默认 14 项、成员默认 6 项、访客默认 2 项；`applications.apply` 默认没有任何角色拥有。
+- 编辑非群主角色的 rank（0–999、整数、不能重复）和权限开关。
+- 新建角色：输入名称和 rank，从空权限开始。
+- 删除角色：群主、正在被成员使用、或作为默认成员/访客/前任群主角色使用的角色不能删除。
+- 默认角色绑定：成员角色、访客角色、前任群主角色，使用自定义下拉框。
+- 支持角色切换、dirty 状态、保存/取消、保存中、已保存、错误提示和游客只读。
+
+[`GroupMembersEditor`](src/app/components/group-members-editor.ts) 挂在“成员”页签：
+
+- 显示成员头像、名称和当前角色。
+- 非群主成员通过自定义下拉框直接切换角色；群主锁定。
+- 角色选项来自当前角色表，排除群主角色和访客默认角色。
+
+当前 Mock 仍未模拟后端“非群主只能修改低于自己 rank 的角色、且权限必须是自身权限子集”的限制。
 
 ### 之后的 Gateway 接入点
 
@@ -578,7 +638,7 @@ textArea.textAreaElement; // HTMLTextAreaElement
 
 ## 测试
 
-测试使用 happy-dom 提供 `document` / `HTMLElement` / 原生控件构造器，共 50 个测试。
+测试使用 happy-dom 提供 `document` / `HTMLElement` / 原生控件构造器，共 58 个测试。
 
 [`test/app.test.ts`](test/app.test.ts) 覆盖界面壳：
 
@@ -587,7 +647,8 @@ textArea.textAreaElement; // HTMLTextAreaElement
 - 会话切换、消息加载、空状态、发送/Enter/Shift+Enter、发送失败与重试；
 - 搜索过滤与搜索空态、列表加载失败、消息加载失败、空列表、离线连接状态；
 - 设置/账号/群信息三个弹窗互斥、焦点归还、inert、Escape；
-- 群信息大弹窗的页签与角色权限表；通讯录/插件 ModuleHost 切换；
+- 群信息大弹窗的页签；群设置编辑、保存和游客只读；角色新建/删除/默认绑定、18 项权限编辑和成员角色分配；通讯录/插件 ModuleHost 切换；
+- 设置分页导航、设置搜索和搜索结果跳转；
 - 窄屏抽屉；
 - `dispose()` 清空界面并释放 store。
 
@@ -596,8 +657,8 @@ textArea.textAreaElement; // HTMLTextAreaElement
 - [`test/component.test.ts`](test/component.test.ts)：Column/Row 子节点顺序、省略 options 的回调、链式修饰符、`className`/`attr`/`style`/`toggleClass`、重复 mount/unmount、子元件挂载状态、on/listen 生命周期、dispose。
 - [`test/controls.test.ts`](test/controls.test.ts)：Button/IconButton/Input/TextArea/Text 的元素类型、链式事件、图标与可访问名称、卸载后监听失效、输入值读写、onClick 替换。
 - [`test/widgets.test.ts`](test/widgets.test.ts)：`MessageItem` 状态渲染、`ConversationList` 订阅/高亮/过滤、`Composer` 自动增高与最大高度滚动、`AppRail` 的 `onXxx` 事件和选中态、`EmptyState`。
-- [`test/store.test.ts`](test/store.test.ts)：`ChatStore` 启动加载、游客写限制、登录后发送/建群、失败消息、列表/消息错误状态和 `UiStore`。
-- [`test/settings.test.ts`](test/settings.test.ts)：`Switch`、`SegmentedControl`、`SettingRow` / `SettingsSection` 的状态与事件。
+- [`test/store.test.ts`](test/store.test.ts)：`ChatStore` 启动加载、游客写限制、登录后发送/建群、群设置、角色权限/创建/删除/绑定、成员角色、失败消息、列表/消息错误状态和 `UiStore`。
+- [`test/settings.test.ts`](test/settings.test.ts)：`Switch`、`SegmentedControl`、`Dropdown`、`SettingRow` / `SettingsSection` 的状态与事件。
 - [`test/signal.test.ts`](test/signal.test.ts)：变化通知、相同值不通知、取消订阅。
 - [`test/reactive.test.ts`](test/reactive.test.ts)：Text 自动更新、多 Signal 依赖、unmount 停止更新、重新 mount 恢复、嵌套元件生命周期、dispose 后停止更新。
 
@@ -636,16 +697,17 @@ find dist -maxdepth 1 -type f
 
 - 仅使用本地 MockChatGateway，不连接真实 Gateway，也没有持久化；刷新页面会恢复 seed 数据。
 - 账号表单已接入 MockChatGateway，但没有真实后端、会话持久化和完整错误码处理。
-- 群信息弹窗已完成大弹窗、页签和空态壳；成员/邀请/申请仍是空态，角色权限页使用静态示例表，群设置不可编辑。
+- 群信息弹窗已完成大弹窗和页签；邀请/申请页塞入了示例数据，但还没有审批/邀请操作。群设置可编辑名称/群号/可见性；成员页可分配角色；角色权限页支持新建/删除角色、rank、18 项权限和默认角色绑定。Mock 尚未模拟群主/管理员只能修改低 rank 角色和权限子集的限制；后端目前没有独立删除角色接口，删除逻辑先在 Mock 中实现。
 - 通讯录/插件只有 ModuleHost 占位页，没有列表数据和交互。
 - 消息发送支持 sending/sent/failed/retry、游客禁用和连接错误条；还没有做服务端历史分页的滚动触发、新消息浮标和“不抢滚动”策略。
-- 设置控件已可用，但只有消息密度真正作用到界面；通知/声音/已读回执/自动重连只是本地 UI 状态，尚未接入系统能力或 Gateway，也未持久化。
+- 设置已分页并支持搜索；消息密度实际作用到界面，通知/声音/已读回执/自动重连只是本地 UI 状态，尚未接入系统能力或 Gateway，也未持久化。
 - 窄屏抽屉用 CSS 断点 + `UiStore.sidebarOpen` 控制，不监听 resize 做复杂布局。
 
 下一轮优先：
 
 1. 实现 `RemoteChatGateway`，把真实 `/ws` call/event 映射到现有端口；
 2. 补账号会话持久化和真实认证错误码映射（表单与状态已就绪）；
-3. 让群成员/邀请/申请/角色权限接入 mock 数据并补权限表交互；
-4. 补消息历史分页、新消息浮标和滚动策略；
-5. 补通讯录/插件真实模块页面。
+3. 让 Mock 模拟群主/管理员只能修改低 rank 角色和权限子集的限制；
+4. 让邀请/申请接入 mock 数据并补交互；
+5. 补消息历史分页、新消息浮标和滚动策略；
+6. 补通讯录/插件真实模块页面。
