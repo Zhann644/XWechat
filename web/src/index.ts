@@ -20,4 +20,6 @@ export {
   type ColumnOptions,
   type InputOptions,
   type RowOptions,
+  type TextContent,
 } from './components/index.js';
+export { Signal, type SignalListener } from './signal.js';

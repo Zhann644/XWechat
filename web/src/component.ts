@@ -215,6 +215,7 @@ export class Component {
     }
     this.#disposed = true;
     this.#deactivate();
+    this.onDispose();
     this.#element?.remove();
 
     const children = this.#children;
@@ -266,6 +267,15 @@ export class Component {
     };
   }
 
+  /** @internal 子类可覆盖：元件挂载完成时调用。 */
+  protected onMount(): void {}
+
+  /** @internal 子类可覆盖：元件卸载时调用。 */
+  protected onUnmount(): void {}
+
+  /** @internal 子类可覆盖：元件 dispose 时调用。 */
+  protected onDispose(): void {}
+
   #setStyle(property: string, value: string): this {
     this.#requireElement().style.setProperty(property, value);
     return this;
@@ -276,6 +286,7 @@ export class Component {
     for (const binding of this.#bindings) {
       this.#attach(binding);
     }
+    this.onMount();
     for (const child of this.#children) {
       if (child.isDisposed) {
         continue;
@@ -288,6 +299,7 @@ export class Component {
   }
 
   #deactivate(): void {
+    this.onUnmount();
     for (const binding of this.#bindings) {
       this.#detach(binding);
     }

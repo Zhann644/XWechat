@@ -10,4 +10,4 @@ export { Button, ButtonComponent } from './button.js';
 export { Column, ColumnComponent, type ColumnOptions } from './column.js';
 export { Input, InputComponent, type InputOptions } from './input.js';
 export { Row, RowComponent, type RowOptions } from './row.js';
-export { Text, TextComponent } from './text.js';
+export { Text, TextComponent, type TextContent } from './text.js';
