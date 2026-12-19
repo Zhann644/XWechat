@@ -71,10 +71,20 @@ export class RowComponent extends FlexComponent {
   }
 }
 
+export class EmptyComponent extends Component {
+  constructor() {
+    super('div');
+  }
+}
+
 export function Column(...children: Component[]): ColumnComponent {
   return new ColumnComponent().addChildren(children);
 }
 
 export function Row(...children: Component[]): RowComponent {
   return new RowComponent().addChildren(children);
+}
+
+export function Empty(): EmptyComponent {
+  return new EmptyComponent();
 }

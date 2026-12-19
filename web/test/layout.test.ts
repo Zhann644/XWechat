@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import './dom.js';
-import { Column, Row } from '@/core/index.js';
+import { Column, Empty, Row } from '@/core/index.js';
 
 test('布局链式方法可以设置尺寸、间距和居中', () => {
   const column = Column()
@@ -28,4 +28,7 @@ test('布局链式方法可以设置尺寸、间距和居中', () => {
   const centered = Column().center('both');
   assert.equal(centered.element.style.alignItems, 'center');
   assert.equal(centered.element.style.justifyContent, 'center');
+
+  const spacer = Empty().height(10);
+  assert.equal(spacer.element.style.height, '10px');
 });
