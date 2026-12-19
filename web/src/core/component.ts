@@ -112,6 +112,46 @@ export class Component {
     return this;
   }
 
+  width(size: Size): this {
+    return this.style('width', size);
+  }
+
+  height(size: Size): this {
+    return this.style('height', size);
+  }
+
+  min_width(size: Size): this {
+    return this.style('min-width', size);
+  }
+
+  min_height(size: Size): this {
+    return this.style('min-height', size);
+  }
+
+  max_width(size: Size): this {
+    return this.style('max-width', size);
+  }
+
+  max_height(size: Size): this {
+    return this.style('max-height', size);
+  }
+
+  margin(size: Size): this {
+    return this.style('margin', size);
+  }
+
+  grow(factor = 1): this {
+    return this.style('flex-grow', String(factor));
+  }
+
+  shrink(factor = 1): this {
+    return this.style('flex-shrink', String(factor));
+  }
+
+  basis(size: Size): this {
+    return this.style('flex-basis', size);
+  }
+
   on(
     type: string,
     listener: EventListener,

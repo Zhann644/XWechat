@@ -22,27 +22,52 @@ registerStyle(
   `,
 );
 
-export class ColumnComponent extends Component {
-  constructor() {
-    super('div');
-    this.className('xw-col');
+export type CenterAxis = 'horizontal' | 'vertical' | 'both';
+
+abstract class FlexComponent extends Component {
+  readonly #direction: 'row' | 'column';
+
+  protected constructor(tag: string, direction: 'row' | 'column') {
+    super(tag);
+    this.#direction = direction;
+    this.className(direction === 'row' ? 'xw-row' : 'xw-col');
   }
 
   padding(padding: Size): this {
     this.style('--xw-padding', padding);
+    return this;
+  }
+
+  gap(gap: Size): this {
+    this.style('--xw-gap', gap);
+    return this;
+  }
+
+  center(axis: CenterAxis = 'both'): this {
+    const horizontal = axis === 'horizontal' || axis === 'both';
+    const vertical = axis === 'vertical' || axis === 'both';
+
+    if (this.#direction === 'column') {
+      if (horizontal) this.style('align-items', 'center');
+      if (vertical) this.style('justify-content', 'center');
+    } else {
+      if (horizontal) this.style('justify-content', 'center');
+      if (vertical) this.style('align-items', 'center');
+    }
+
     return this;
   }
 }
 
-export class RowComponent extends Component {
+export class ColumnComponent extends FlexComponent {
   constructor() {
-    super('div');
-    this.className('xw-row');
+    super('div', 'column');
   }
+}
 
-  padding(padding: Size): this {
-    this.style('--xw-padding', padding);
-    return this;
+export class RowComponent extends FlexComponent {
+  constructor() {
+    super('div', 'row');
   }
 }
 

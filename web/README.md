@@ -28,9 +28,49 @@ src/main.ts      # 入口
 
 ```ts
 export function App(): Component {
-  return Column(Button('Click Me')).padding('0 700px 0 700px');
+  return Column(Row(Button('Click Me'))).padding('0 150px 0 150px');
 }
 ```
+
+## 布局方法
+
+`Component` 上可以直接链式设置尺寸：
+
+```ts
+Column(Row(Button('Click Me')))
+  .min_width(100)
+  .max_width(320)
+  .center('horizontal');
+```
+
+常用方法：
+
+```ts
+.width(240)
+.height(120)
+.min_width(100)
+.min_height(80)
+.max_width(320)
+.max_height(600)
+.margin(8)
+.grow()
+.shrink()
+.basis(200)
+```
+
+`Column` / `Row` 额外支持：
+
+```ts
+.padding(8)
+.gap(12)
+.center()                 // 两个方向
+.center('horizontal')
+.center('vertical')
+.center('both')
+```
+
+在 `Column` 里，`horizontal` 对应 `align-items: center`；
+在 `Row` 里，`horizontal` 对应 `justify-content: center`。
 
 ## 命令
 
