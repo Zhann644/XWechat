@@ -1,12 +1,11 @@
-import { installRegisteredStyles } from './core/style.js';
-import { installTheme } from './ui/theme.js';
+import { installRegisteredStyles } from '@/core/style.js';
+import { Hello } from '@/hello/hello.js';
+import { installTheme } from '@/ui/theme.js';
 
 installTheme();
 installRegisteredStyles();
 
 const target = document.querySelector<HTMLElement>('#app');
 if (target !== null) {
-  import('./app/app.js').then(({ createApp }) => {
-    createApp().mount(target);
-  });
+  Hello().mount(target);
 }

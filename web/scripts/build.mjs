@@ -34,9 +34,3 @@ await build({
   entryPoints: ['src/main.ts'],
   outfile: 'dist/main.js',
 });
-
-await build({
-  ...common,
-  entryPoints: ['src/hello/main.ts'],
-  outfile: 'dist/hello.js',
-});
