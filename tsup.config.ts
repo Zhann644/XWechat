@@ -1,12 +1,11 @@
 // tsup.config.ts
 import { defineConfig, type Options } from 'tsup';
 
-/** 可执行入口：kernel 服务端、gateway WebSocket 网关、Web 静态服务。 */
+/** 可执行入口：kernel 服务端、gateway WebSocket 网关。 */
 const hostEntry = {
   kernel: 'src/host/main.ts',
   gateway: 'src/gateway/index.ts',
   'gateway-console': 'src/gateway/console.ts',
-  web: 'web/server/main.ts',
 };
 const storesEntry = { stores: 'src/stores/index.ts' };
 
@@ -51,7 +50,6 @@ export default defineConfig(() => {
     case 'kernel':
     case 'gateway':
     case 'gateway-console':
-    case 'web':
       // 输出名跟入口走，产物保持 dist/<入口>.js。
       return build({ [entryName]: hostEntry[entryName] }, false, []);
     case 'stores':

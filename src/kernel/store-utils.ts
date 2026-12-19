@@ -107,8 +107,9 @@ export type StoreCallFn = MethodName<Store>;
  * 递归提取受 TypeScript 实例化深度限制，长路径可能编译失败，
  * 因此参数个数由路由表在运行时校验。
  */
-export type PathParams<Pattern extends string> =
-  Pattern extends string ? string[] : never;
+export type PathParams<Pattern extends string> = Pattern extends string
+  ? string[]
+  : never;
 
 /**
  * 数据驱动路由：fn + on + handle。

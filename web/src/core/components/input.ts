@@ -1,0 +1,66 @@
+import { Component } from '@/core/component.js';
+import { registerStyle } from '@/core/style.js';
+
+registerStyle(
+  'input',
+  `
+  .xw-input {
+    width: 100%;
+    box-sizing: border-box;
+    border: 1px solid var(--xw-border-strong);
+    outline: none;
+    background: var(--xw-input);
+    color: var(--xw-text);
+    font: inherit;
+  }
+  .xw-input::placeholder { color: var(--xw-text-faint); }
+  .xw-input:focus { border-color: var(--xw-focus); }
+  `,
+);
+
+export interface InputOptions {
+  placeholder?: string;
+  value?: string;
+  type?: string;
+}
+
+export class InputComponent extends Component {
+  constructor(options: InputOptions = {}) {
+    super('input');
+    this.className('xw-input');
+    this.inputElement.type = options.type ?? 'text';
+    if (options.placeholder !== undefined)
+      this.inputElement.placeholder = options.placeholder;
+    if (options.value !== undefined) this.inputElement.value = options.value;
+  }
+
+  onInput(listener: (event: InputEvent) => void): this {
+    this.on('input', (event) => {
+      listener(event as InputEvent);
+    });
+    return this;
+  }
+
+  onChange(listener: (event: Event) => void): this {
+    this.on('change', listener);
+    return this;
+  }
+
+  get inputElement(): HTMLInputElement {
+    return this.element as HTMLInputElement;
+  }
+
+  get value(): string {
+    return this.inputElement.value;
+  }
+
+  set value(value: string) {
+    this.inputElement.value = value;
+  }
+}
+
+export function Input(options: InputOptions | string = {}): InputComponent {
+  return new InputComponent(
+    typeof options === 'string' ? { placeholder: options } : options,
+  );
+}
