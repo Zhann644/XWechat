@@ -1,10 +1,5 @@
 export type MountTarget = HTMLElement | DocumentFragment;
 export type Size = number | string;
-export type ChildrenCallback = () => void;
-
-export interface FlexOptions {
-  readonly space?: Size;
-}
 
 interface Binding {
   readonly target: 'self' | EventTarget;
@@ -18,42 +13,13 @@ function cssSize(value: Size): string {
   return typeof value === 'number' ? `${value}px` : value;
 }
 
-let currentParent: Component | null = null;
-
-export function registerChild(child: Component): void {
-  currentParent?.addChild(child);
-}
-
-export function withChildren(
-  parent: Component,
-  callback: ChildrenCallback,
-): void {
-  const previous = currentParent;
-  currentParent = parent;
-  try {
-    callback();
-  } finally {
-    currentParent = previous;
-  }
-}
-
-export function withoutParent<T>(callback: () => T): T {
-  const previous = currentParent;
-  currentParent = null;
-  try {
-    return callback();
-  } finally {
-    currentParent = previous;
-  }
-}
-
 /**
  * 最小 DOM 元件基类：链式修饰、子元件、挂载/卸载生命周期。
- * 样式由元件自己 registerStyle，不使用全局 styles.ts。
+ * 挂载/卸载是幂等的；生命周期误用不会抛异常。
  */
 export class Component {
-  #element: HTMLElement | null;
-  #parent: MountTarget | null = null;
+  readonly #element: HTMLElement;
+  #parent: MountTarget | undefined;
   readonly #children: Component[] = [];
   readonly #bindings: Binding[] = [];
   #disposed = false;
@@ -65,11 +31,11 @@ export class Component {
   }
 
   get element(): HTMLElement {
-    return this.#requireElement();
+    return this.#element;
   }
 
   get isMounted(): boolean {
-    return this.#parent !== null;
+    return this.#parent !== undefined;
   }
 
   get isDisposed(): boolean {
@@ -77,88 +43,72 @@ export class Component {
   }
 
   mount(parent: MountTarget = document.body): this {
-    this.#assertUsable();
-    if (this.#parent === parent) {
-      return this;
-    }
-    if (this.#parent !== null) {
-      throw new Error('元件已挂载到另一个父节点。');
-    }
-    const element = this.#requireElement();
-    parent.appendChild(element);
+    if (this.#disposed || this.#parent === parent) return this;
+    if (this.#parent !== undefined) return this;
+
+    parent.appendChild(this.#element);
     this.#parent = parent;
-    for (const binding of this.#bindings) {
-      this.#attach(binding);
-    }
-    for (const child of this.#children) {
-      if (!child.isMounted) {
-        child.mount(element);
-      }
-    }
+    for (const binding of this.#bindings) this.#attach(binding);
+    for (const child of this.#children)
+      if (!child.isMounted) child.mount(this.#element);
+
     this.onMount();
     return this;
   }
 
   unmount(): this {
-    if (this.#parent === null) {
-      return this;
-    }
+    if (this.#parent === undefined) return this;
+
     this.onUnmount();
-    for (const child of this.#children) {
-      child.unmount();
-    }
-    for (const binding of this.#bindings) {
-      this.#detach(binding);
-    }
-    this.#element?.remove();
-    this.#parent = null;
+    for (const child of this.#children) child.unmount();
+    for (const binding of this.#bindings) this.#detach(binding);
+    this.#element.remove();
+    this.#parent = undefined;
     return this;
   }
 
   dispose(): void {
-    if (this.#disposed) {
-      return;
-    }
+    if (this.#disposed) return;
+
     this.unmount();
     this.#disposed = true;
     this.onDispose();
     const children = [...this.#children];
     this.#children.length = 0;
-    for (const child of children) {
-      child.dispose();
-    }
-    this.#element = null;
+    for (const child of children) child.dispose();
   }
 
-  addChild(child: Component): void {
-    this.#assertUsable();
-    if (child.#parent !== null || child.#disposed) {
-      throw new Error('子元件已被挂载或释放。');
-    }
+  addChild(child: Component): this {
+    if (this.#disposed || child.#disposed || child.#parent !== undefined)
+      return this;
     this.#children.push(child);
-    if (this.isMounted) {
-      child.mount(this.#requireElement());
-    }
+    if (this.isMounted) child.mount(this.#element);
+    return this;
+  }
+
+  addChildren(children: Component[]): this {
+    for (const child of children) this.addChild(child);
+    return this;
   }
 
   className(...names: string[]): this {
     const tokens = names.flatMap((name) => name.split(/\s+/)).filter(Boolean);
-    this.#requireElement().classList.add(...tokens);
+    this.#element.classList.add(...tokens);
     return this;
   }
 
   toggleClass(name: string, force?: boolean): this {
-    this.#requireElement().classList.toggle(name, force);
+    this.#element.classList.toggle(name, force);
     return this;
   }
 
   attr(name: string, value: string | number | boolean): this {
-    this.#requireElement().setAttribute(name, String(value));
+    this.#element.setAttribute(name, String(value));
     return this;
   }
 
   style(property: string, value: Size): this {
-    this.#requireElement().style.setProperty(property, cssSize(value));
+    this.#element.style.setProperty(property, cssSize(value));
     return this;
   }
 
@@ -167,17 +117,16 @@ export class Component {
     listener: EventListener,
     options?: AddEventListenerOptions | boolean,
   ): this {
-    this.#assertUsable();
-    this.#bindings.push({
+    if (this.#disposed) return this;
+    const binding: Binding = {
       target: 'self',
       type,
       listener,
       options,
       attached: false,
-    });
-    if (this.isMounted) {
-      this.#attach(this.#bindings[this.#bindings.length - 1]!);
-    }
+    };
+    this.#bindings.push(binding);
+    if (this.isMounted) this.#attach(binding);
     return this;
   }
 
@@ -187,22 +136,16 @@ export class Component {
     listener: EventListener,
     options?: AddEventListenerOptions | boolean,
   ): this {
-    this.#assertUsable();
-    this.#bindings.push({
+    if (this.#disposed) return this;
+    const binding: Binding = {
       target,
       type,
       listener,
       options,
       attached: false,
-    });
-    if (this.isMounted) {
-      this.#attach(this.#bindings[this.#bindings.length - 1]!);
-    }
-    return this;
-  }
-
-  protected buildChildren(callback: ChildrenCallback): this {
-    withChildren(this, callback);
+    };
+    this.#bindings.push(binding);
+    if (this.isMounted) this.#attach(binding);
     return this;
   }
 
@@ -213,41 +156,16 @@ export class Component {
   #attach(binding: Binding): void {
     if (binding.attached) return;
     const target =
-      binding.target === 'self'
-        ? this.#requireElement()
-        : binding.target;
-    target.addEventListener(
-      binding.type,
-      binding.listener,
-      binding.options,
-    );
+      binding.target === 'self' ? this.#element : binding.target;
+    target.addEventListener(binding.type, binding.listener, binding.options);
     binding.attached = true;
   }
 
   #detach(binding: Binding): void {
     if (!binding.attached) return;
     const target =
-      binding.target === 'self'
-        ? this.#requireElement()
-        : binding.target;
-    target.removeEventListener(
-      binding.type,
-      binding.listener,
-      binding.options,
-    );
+      binding.target === 'self' ? this.#element : binding.target;
+    target.removeEventListener(binding.type, binding.listener, binding.options);
     binding.attached = false;
-  }
-
-  #requireElement(): HTMLElement {
-    if (this.#disposed || this.#element === null) {
-      throw new Error('元件已释放，不能继续使用。');
-    }
-    return this.#element;
-  }
-
-  #assertUsable(): void {
-    if (this.#disposed) {
-      throw new Error('元件已释放，不能继续使用。');
-    }
   }
 }

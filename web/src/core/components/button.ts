@@ -1,4 +1,4 @@
-import { Component, registerChild } from '@/core/component.js';
+import { Component } from '@/core/component.js';
 import { registerStyle } from '@/core/style.js';
 
 registerStyle(
@@ -8,21 +8,26 @@ registerStyle(
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    height: 36px;
     margin: 0;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: inherit;
+    padding: 0 16px;
+    border: 1px solid var(--xw-border-strong);
+    border-radius: 10px;
+    background: var(--xw-primary);
+    color: var(--xw-primary-text);
     font: inherit;
+    font-size: 12px;
+    font-weight: 600;
     cursor: pointer;
   }
-  .xw-button:disabled { cursor: not-allowed; }
+  .xw-button:disabled { cursor: not-allowed; background: var(--xw-primary-disabled); }
+  .xw-button:hover:not(:disabled) { background: var(--xw-primary-hover); }
+  .xw-button:active:not(:disabled) { background: var(--xw-primary-active); }
+  .xw-button:focus-visible { outline: 2px solid var(--xw-primary-ring); outline-offset: 2px; }
   `,
 );
 
 export class ButtonComponent extends Component {
-  #clickOff: (() => void) | null = null;
-
   constructor(label: string | number = '') {
     super('button');
     this.className('xw-button');
@@ -35,21 +40,13 @@ export class ButtonComponent extends Component {
   }
 
   onClick(listener: (event: MouseEvent) => void): this {
-    this.#clickOff?.();
-    const handler: EventListener = (event) => {
+    this.on('click', (event) => {
       listener(event as MouseEvent);
-    };
-    this.on('click', handler);
-    // on() does not return an off; replace by rebuilding the binding is
-    // intentionally avoided in the new core. One listener is enough for
-    // the application code.
-    this.#clickOff = () => {};
+    });
     return this;
   }
 }
 
 export function Button(label: string | number = ''): ButtonComponent {
-  const button = new ButtonComponent(label);
-  registerChild(button);
-  return button;
+  return new ButtonComponent(label);
 }

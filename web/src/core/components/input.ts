@@ -1,4 +1,4 @@
-import { Component, registerChild } from '@/core/component.js';
+import { Component } from '@/core/component.js';
 import { registerStyle } from '@/core/style.js';
 
 registerStyle(
@@ -25,35 +25,24 @@ export interface InputOptions {
 }
 
 export class InputComponent extends Component {
-  #inputOff: (() => void) | null = null;
-  #changeOff: (() => void) | null = null;
-
   constructor(options: InputOptions = {}) {
     super('input');
     this.className('xw-input');
     this.inputElement.type = options.type ?? 'text';
-    if (options.placeholder !== undefined) {
+    if (options.placeholder !== undefined)
       this.inputElement.placeholder = options.placeholder;
-    }
-    if (options.value !== undefined) {
-      this.inputElement.value = options.value;
-    }
+    if (options.value !== undefined) this.inputElement.value = options.value;
   }
 
   onInput(listener: (event: InputEvent) => void): this {
-    this.#inputOff?.();
-    const handler: EventListener = (event) => {
+    this.on('input', (event) => {
       listener(event as InputEvent);
-    };
-    this.on('input', handler);
-    this.#inputOff = () => {};
+    });
     return this;
   }
 
   onChange(listener: (event: Event) => void): this {
-    this.#changeOff?.();
     this.on('change', listener);
-    this.#changeOff = () => {};
     return this;
   }
 
@@ -71,8 +60,7 @@ export class InputComponent extends Component {
 }
 
 export function Input(options: InputOptions | string = {}): InputComponent {
-  const normalized = typeof options === 'string' ? { placeholder: options } : options;
-  const input = new InputComponent(normalized);
-  registerChild(input);
-  return input;
+  return new InputComponent(
+    typeof options === 'string' ? { placeholder: options } : options,
+  );
 }

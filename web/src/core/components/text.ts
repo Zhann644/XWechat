@@ -1,4 +1,4 @@
-import { Component, registerChild } from '@/core/component.js';
+import { Component } from '@/core/component.js';
 import { collect, type AnySignal } from '@/core/signal.js';
 import { registerStyle } from '@/core/style.js';
 
@@ -61,33 +61,26 @@ export class TextComponent extends Component {
     }
     for (const dependency of this.#dependencies) {
       const existing = this.#unsubscribers.get(dependency);
-      if (existing === undefined) {
+      if (existing === undefined)
         this.#unsubscribers.set(
           dependency,
           dependency.subscribe(() => {
             this.render();
           }),
         );
-      }
     }
-    for (const [dependency, unsubscribe] of [...this.#unsubscribers]) {
+    for (const [dependency, unsubscribe] of [...this.#unsubscribers])
       if (!this.#dependencies.has(dependency)) {
         unsubscribe();
         this.#unsubscribers.delete(dependency);
       }
-    }
   }
 
   private unsubscribeAll(): void {
-    for (const unsubscribe of this.#unsubscribers.values()) {
-      unsubscribe();
-    }
+    for (const unsubscribe of this.#unsubscribers.values()) unsubscribe();
     this.#unsubscribers.clear();
-  }
-}
+  }}
 
 export function Text(content: TextContent = ''): TextComponent {
-  const text = new TextComponent(content);
-  registerChild(text);
-  return text;
+  return new TextComponent(content);
 }

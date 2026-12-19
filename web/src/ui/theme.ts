@@ -16,7 +16,13 @@ const THEME_CSS = `
   --xw-overlay: rgba(0, 0, 0, 0.55);
   --xw-danger: #d17a7a;
   --xw-primary: #f0f0f1;
+  --xw-primary-hover: #ffffff;
+  --xw-primary-active: #d4d4d8;
+  --xw-primary-disabled: #6f6f76;
   --xw-primary-text: #111113;
+  --xw-primary-soft: rgba(240, 240, 241, 0.1);
+  --xw-primary-border: rgba(240, 240, 241, 0.28);
+  --xw-primary-ring: rgba(240, 240, 241, 0.38);
   --xw-shadow: 0 24px 80px rgba(0, 0, 0, 0.5);
   --xw-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
   --xw-duration: 0.2s;
@@ -60,9 +66,7 @@ button { color: inherit; }
 `;
 
 export function installTheme(doc: Document = document): void {
-  if (doc.querySelector('style[data-xw-theme]') !== null) {
-    return;
-  }
+  if (doc.querySelector('style[data-xw-theme]')) return;
   const style = doc.createElement('style');
   style.setAttribute('data-xw-theme', '');
   style.textContent = THEME_CSS;

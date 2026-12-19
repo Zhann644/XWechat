@@ -1,6 +1,6 @@
 # XWechat Web
 
-现在这里只有一个干净的 Hello World 脚手架。
+当前是最小前端脚手架：一个 `App` 入口加一个按钮。
 
 ## 运行
 
@@ -19,19 +19,24 @@ http://localhost:5173/
 
 ## 你要改的地方
 
-主要改这两个文件：
-
 ```text
-src/hello/hello.ts   # Hello World 组件
-src/main.ts          # 入口
+src/app/app.ts   # 当前页面
+src/main.ts      # 入口
 ```
 
-`hello.ts` 里用的是项目自己的 `Column / Text / Button / Signal`。
+`app.ts` 当前内容是：
+
+```ts
+export function App(): Component {
+  return Column(Button('Click Me')).padding('0 700px 0 700px');
+}
+```
 
 ## 命令
 
 ```bash
 npm run typecheck
+npm run lint
 npm test
 npm run build
 ```
@@ -52,10 +57,14 @@ dist/main.js
 
 ```text
 src/
+├── app/app.ts     # 当前应用
 ├── core/          # Component / Signal / 基础元件
 ├── ui/theme.ts    # 主题 tokens
-├── hello/hello.ts # Hello World
 └── main.ts
 ```
 
-当前入口只挂载 `Hello`。聊天、设置、群信息等旧应用代码已经全部清除。
+## 说明
+
+- 当前入口只挂载 `App`。
+- 聊天、设置、群信息等旧应用代码已经全部清除。
+- lint 使用根目录的 ESLint 规则，已通过。

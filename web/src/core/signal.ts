@@ -1,6 +1,6 @@
 type Listener<T> = (value: T) => void;
 
-let collector: Set<AnySignal> | null = null;
+let collector: Set<AnySignal> | undefined;
 
 export type AnySignal = Signal<unknown>;
 
@@ -19,13 +19,9 @@ export class Signal<T> {
   }
 
   set value(next: T) {
-    if (Object.is(this.#value, next)) {
-      return;
-    }
+    if (Object.is(this.#value, next)) return;
     this.#value = next;
-    for (const listener of [...this.#listeners]) {
-      listener(next);
-    }
+    for (const listener of [...this.#listeners]) listener(next);
   }
 
   update(updater: (value: T) => T): void {

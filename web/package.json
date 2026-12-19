@@ -9,8 +9,9 @@
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
+    "lint": "npx eslint src test",
     "build": "node scripts/build.mjs",
-    "test": "node --import tsx --test test/hello.test.ts",
+    "test": "node --import tsx --test test/application.test.ts",
     "start": "node scripts/serve.mjs",
     "dev": "npm run build && npm run start"
   },

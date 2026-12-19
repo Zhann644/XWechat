@@ -1,4 +1,4 @@
-import { Component, registerChild } from '@/core/component.js';
+import { Component } from '@/core/component.js';
 import { registerStyle } from '@/core/style.js';
 
 registerStyle(
@@ -29,15 +29,11 @@ export class TextAreaComponent extends Component {
   constructor(options: TextAreaOptions = {}) {
     super('textarea');
     this.className('xw-textarea');
-    if (options.placeholder !== undefined) {
+    if (options.placeholder !== undefined)
       this.textAreaElement.placeholder = options.placeholder;
-    }
-    if (options.value !== undefined) {
+    if (options.value !== undefined)
       this.textAreaElement.value = options.value;
-    }
-    if (options.rows !== undefined) {
-      this.textAreaElement.rows = options.rows;
-    }
+    if (options.rows !== undefined) this.textAreaElement.rows = options.rows;
   }
 
   onInput(listener: (event: InputEvent) => void): this {
@@ -63,8 +59,7 @@ export class TextAreaComponent extends Component {
 export function TextArea(
   options: TextAreaOptions | string = {},
 ): TextAreaComponent {
-  const normalized = typeof options === 'string' ? { placeholder: options } : options;
-  const textarea = new TextAreaComponent(normalized);
-  registerChild(textarea);
-  return textarea;
+  return new TextAreaComponent(
+    typeof options === 'string' ? { placeholder: options } : options,
+  );
 }

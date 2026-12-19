@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import './dom.js';
 
 export const tick = async (ms = 0): Promise<void> => {
@@ -9,11 +10,11 @@ export function query<T extends Element = Element>(
   selector: string,
 ): T {
   const element = root.querySelector<T>(selector);
-  if (element === null) throw new Error(`Missing element: ${selector}`);
+  assert.ok(element, `Missing element: ${selector}`);
   return element;
 }
 
 export function click(element: Element): void {
-  if (!(element instanceof HTMLElement)) throw new Error('Element is not clickable.');
+  assert.ok(element instanceof HTMLElement, 'Element is not clickable.');
   element.click();
 }
