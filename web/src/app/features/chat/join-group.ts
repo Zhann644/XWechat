@@ -1,10 +1,10 @@
-import { Button, Column, Input, Text } from '../../../core/index.js';
-import { registerStyle } from '../../../core/style.js';
+import { Button, Column, Input, Text } from '@/core/index.js';
+import { registerStyle } from '@/core/style.js';
 import {
   DialogHeader,
   ModalFrame,
   type ModalFrameComponent,
-} from '../../ui/primitives.js';
+} from '@/app/ui/primitives.js';
 
 registerStyle('join-group', `
   .xw-join-body { gap: 12px; padding: 18px 20px 20px; }

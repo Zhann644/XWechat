@@ -12,7 +12,7 @@ import type {
   LoginInput,
   MessagePage,
   RegisterInput,
-} from '../model/index.js';
+} from '@/app/model/index.js';
 
 export type GatewayEvent =
   | { readonly type: 'auth'; readonly state: AuthState }

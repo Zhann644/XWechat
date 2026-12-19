@@ -7,9 +7,9 @@ import {
   Text,
   TextComponent,
   type TextContent,
-} from '../../core/index.js';
-import { registerChild, withChildren, type ChildrenCallback } from '../../core/component.js';
-import { registerStyle } from '../../core/style.js';
+} from '@/core/index.js';
+import { registerChild, withChildren, type ChildrenCallback } from '@/core/component.js';
+import { registerStyle } from '@/core/style.js';
 
 export type IconName =
   | 'chat' | 'users' | 'plugin' | 'gear' | 'user' | 'plus'

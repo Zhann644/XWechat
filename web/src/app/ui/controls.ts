@@ -9,9 +9,9 @@ import {
   TextComponent,
   type Component,
   type InputComponent,
-} from '../../core/index.js';
-import { registerChild, withoutParent } from '../../core/component.js';
-import { registerStyle } from '../../core/style.js';
+} from '@/core/index.js';
+import { registerChild, withoutParent } from '@/core/component.js';
+import { registerStyle } from '@/core/style.js';
 import { Icon } from './primitives.js';
 
 registerStyle('switch', `
@@ -31,10 +31,11 @@ export class SwitchComponent extends ButtonComponent {
     this.#checked = options.checked ?? false;
     this.className('xw-switch').attr('role', 'switch').attr('aria-label', options.label);
     this.buildChildren(() => {
-      const track = Column({ space: 0 });
+      const track = Column({ space: 0 }, () => {
+        const knob = Text('');
+        knob.className('xw-switch-knob');
+      });
       track.className('xw-switch-track');
-      const knob = Text('');
-      knob.className('xw-switch-knob');
     });
     this.sync();
     this.onClick(() => { this.setChecked(!this.#checked); this.#onChange?.(this.#checked); });

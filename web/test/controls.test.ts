@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import './dom.js';
-import { installRegisteredStyles } from '../src/core/style.js';
-import { installTheme } from '../src/ui/theme.js';
-import { Dropdown } from '../src/app/ui/controls.js';
+import { installRegisteredStyles } from '@/core/style.js';
+import { installTheme } from '@/ui/theme.js';
+import { Dropdown } from '@/app/ui/controls.js';
 import { tick } from './helpers.js';
 
 installTheme();

@@ -8,9 +8,9 @@ import {
   Text,
   type Component,
   type InputComponent,
-} from '../../../core/index.js';
-import { registerChild, withoutParent } from '../../../core/component.js';
-import { registerStyle } from '../../../core/style.js';
+} from '@/core/index.js';
+import { registerChild, withoutParent } from '@/core/component.js';
+import { registerStyle } from '@/core/style.js';
 import {
   GROUP_PERMISSIONS,
   groupRoleLabel,
@@ -21,21 +21,21 @@ import {
   type GroupRolesSettings,
   type GroupSettings,
   type GroupTab,
-} from '../../model/index.js';
-import type { AppController } from '../../controller.js';
+} from '@/app/model/index.js';
+import type { AppController } from '@/app/controller.js';
 import {
   Avatar,
   DialogHeader,
   EmptyState,
   ModalFrame,
   type ModalFrameComponent,
-} from '../../ui/primitives.js';
+} from '@/app/ui/primitives.js';
 import {
   Dropdown,
   EditorActions,
   Segmented,
   Switch,
-} from '../../ui/controls.js';
+} from '@/app/ui/controls.js';
 
 registerStyle('group', `
   .xw-group-body { flex: 1 1 auto; display: flex; min-height: 0; align-items: stretch; }
@@ -119,14 +119,15 @@ export class GroupModalComponent {
         leading: () => { Avatar(() => controller.chat.activeConversation?.initials ?? '·', 'md'); },
       });
       const body = Row({ space: 0 }, () => {
-        const nav = Column({ space: 2 });
+        const nav = Column({ space: 2 }, () => {
+          for (const tab of TABS) {
+            const button = Button(tab.label);
+            button.className('xw-group-nav-button').attr('data-testid', `group-tab-${tab.id}`);
+            button.onClick(() => { this.#tab = tab.id; controller.ui.setGroupTab(tab.id); this.syncNav(); this.render(); });
+            this.#buttons.set(tab.id, button);
+          }
+        });
         nav.className('xw-group-nav');
-        for (const tab of TABS) {
-          const button = Button(tab.label);
-          button.className('xw-group-nav-button').attr('data-testid', `group-tab-${tab.id}`);
-          button.onClick(() => { this.#tab = tab.id; controller.ui.setGroupTab(tab.id); this.syncNav(); this.render(); });
-          this.#buttons.set(tab.id, button);
-        }
         content = Column({ space: 0 });
         content.className('xw-group-content xw-scroll');
       });

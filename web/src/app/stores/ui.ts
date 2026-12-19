@@ -1,5 +1,5 @@
-import { Signal } from '../../core/signal.js';
-import type { GroupTab, ModuleId, PanelId } from '../model/index.js';
+import { Signal } from '@/core/signal.js';
+import type { GroupTab, ModuleId, PanelId } from '@/app/model/index.js';
 
 export class UiStore {
   readonly activeModule = new Signal<ModuleId>('chats');

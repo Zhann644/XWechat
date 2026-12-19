@@ -8,17 +8,17 @@ import {
   TextArea,
   type Component,
   type TextAreaComponent,
-} from '../../../core/index.js';
-import { registerChild, withoutParent } from '../../../core/component.js';
-import { registerStyle } from '../../../core/style.js';
-import type { ChatMessage, ConversationSummary } from '../../model/index.js';
-import type { SessionStore } from '../../stores/session.js';
-import type { ChatStore } from '../../stores/chat.js';
+} from '@/core/index.js';
+import { registerChild, withoutParent } from '@/core/component.js';
+import { registerStyle } from '@/core/style.js';
+import type { ChatMessage, ConversationSummary } from '@/app/model/index.js';
+import type { SessionStore } from '@/app/stores/session.js';
+import type { ChatStore } from '@/app/stores/chat.js';
 import {
   Avatar, Badge, EmptyState, Icon, IconButton,
-} from '../../ui/primitives.js';
-import { SearchField, type SearchFieldComponent } from '../../ui/controls.js';
-import { ActionMenu } from '../../ui/action-menu.js';
+} from '@/app/ui/primitives.js';
+import { SearchField, type SearchFieldComponent } from '@/app/ui/controls.js';
+import { ActionMenu } from '@/app/ui/action-menu.js';
 
 registerStyle('chat-list', `
   .xw-sidebar { width: 288px; flex: 0 0 288px; min-height: 0; border-right: 1px solid var(--xw-border); background: var(--xw-panel); }

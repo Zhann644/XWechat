@@ -4,24 +4,24 @@ import {
   Row,
   Text,
   type Component,
-} from '../../../core/index.js';
-import { withoutParent } from '../../../core/component.js';
-import { registerStyle } from '../../../core/style.js';
-import type { SettingsPageId } from '../../model/index.js';
-import type { SettingsStore } from '../../stores/settings.js';
+} from '@/core/index.js';
+import { withoutParent } from '@/core/component.js';
+import { registerStyle } from '@/core/style.js';
+import type { SettingsPageId } from '@/app/model/index.js';
+import type { SettingsStore } from '@/app/stores/settings.js';
 import {
   DialogHeader,
   ModalFrame,
   type ModalFrameComponent,
-} from '../../ui/primitives.js';
+} from '@/app/ui/primitives.js';
 import {
   SearchField,
   Segmented,
   SettingRow,
   Switch,
   type SearchFieldComponent,
-} from '../../ui/controls.js';
-import { Button } from '../../../core/index.js';
+} from '@/app/ui/controls.js';
+import { Button } from '@/core/index.js';
 
 interface PageMeta {
   readonly id: SettingsPageId;

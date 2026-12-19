@@ -3,7 +3,7 @@ import test from 'node:test';
 import {
   click, inputText, mountApp, query, queryAll, tick,
 } from './helpers.js';
-import type { AppHandle } from '../src/app/app.js';
+import type { AppHandle } from '@/app/app.js';
 
 async function login(app: AppHandle): Promise<void> {
   app.controller.ui.openPanel('account');
@@ -108,6 +108,10 @@ test('群信息弹窗有角色、成员、邀请和申请', async () => {
     app.controller.ui.openPanel('group');
     await tick(20);
     const modal = query(app.element, '[data-testid="group-modal"]');
+    assert.equal(
+      queryAll(query(modal, '.xw-group-nav'), '[data-testid^="group-tab-"]').length,
+      6,
+    );
     assert.equal(queryAll(modal, '[data-testid^="role-item-"]').length, 4);
     assert.equal(queryAll(modal, '.xw-switch').length, 18);
     click(query(modal, '[data-testid="role-item-admin"]'));

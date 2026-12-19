@@ -1,7 +1,7 @@
 import './dom.js';
-import { createApp, type AppHandle } from '../src/app/app.js';
-import { installRegisteredStyles } from '../src/core/style.js';
-import { installTheme } from '../src/ui/theme.js';
+import { createApp, type AppHandle } from '@/app/app.js';
+import { installRegisteredStyles } from '@/core/style.js';
+import { installTheme } from '@/ui/theme.js';
 
 export const tick = async (ms = 0): Promise<void> => {
   await new Promise((resolve) => setTimeout(resolve, ms));

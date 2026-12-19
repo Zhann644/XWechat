@@ -1,5 +1,5 @@
-import { Signal } from '../../core/signal.js';
-import type { Density } from '../model/index.js';
+import { Signal } from '@/core/signal.js';
+import type { Density } from '@/app/model/index.js';
 
 export class SettingsStore {
   readonly desktopNotifications = new Signal(true);

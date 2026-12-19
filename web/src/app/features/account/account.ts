@@ -7,15 +7,15 @@ import {
   Text,
   TextComponent,
   type InputComponent,
-} from '../../../core/index.js';
-import { registerStyle } from '../../../core/style.js';
-import type { SessionStore } from '../../stores/session.js';
+} from '@/core/index.js';
+import { registerStyle } from '@/core/style.js';
+import type { SessionStore } from '@/app/stores/session.js';
 import {
   Avatar,
   DialogHeader,
   ModalFrame,
   type ModalFrameComponent,
-} from '../../ui/primitives.js';
+} from '@/app/ui/primitives.js';
 
 registerStyle('account', `
   .xw-account-body { padding: 18px 20px 20px; }

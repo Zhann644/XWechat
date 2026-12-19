@@ -1,4 +1,4 @@
-import type { ColumnComponent } from '../core/index.js';
+import type { ColumnComponent } from '@/core/index.js';
 import { MockChatGateway } from './gateway/mock-chat-gateway.js';
 import { AppController } from './controller.js';
 import { AppShell } from './features/shell/shell.js';

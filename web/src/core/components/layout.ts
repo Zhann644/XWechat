@@ -4,8 +4,8 @@ import {
   withChildren,
   type ChildrenCallback,
   type FlexOptions,
-} from '../component.js';
-import { registerStyle } from '../style.js';
+} from '@/core/component.js';
+import { registerStyle } from '@/core/style.js';
 
 registerStyle(
   'layout',

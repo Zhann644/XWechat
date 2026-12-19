@@ -15,8 +15,8 @@ import type {
   LoginInput,
   MessagePage,
   RegisterInput,
-} from '../model/index.js';
-import { GROUP_PERMISSIONS } from '../model/index.js';
+} from '@/app/model/index.js';
+import { GROUP_PERMISSIONS } from '@/app/model/index.js';
 import type { ChatGateway, GatewayEvent, SendMessageInput } from './chat-gateway.js';
 
 const ALL_PERMISSIONS: readonly GroupPermission[] = GROUP_PERMISSIONS.map((item) => item.key);

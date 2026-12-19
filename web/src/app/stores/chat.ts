@@ -1,8 +1,8 @@
-import { Signal } from '../../core/signal.js';
+import { Signal } from '@/core/signal.js';
 import type {
   ChatMessage, ConversationListState, ConversationSummary, MessageViewState,
-} from '../model/index.js';
-import type { ChatGateway, GatewayEvent } from '../gateway/chat-gateway.js';
+} from '@/app/model/index.js';
+import type { ChatGateway, GatewayEvent } from '@/app/gateway/chat-gateway.js';
 import type { SessionStore } from './session.js';
 
 const EMPTY: MessageViewState = { status: 'idle', messages: [], error: null };

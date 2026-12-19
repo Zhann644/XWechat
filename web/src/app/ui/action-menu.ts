@@ -1,6 +1,6 @@
-import { Button, ButtonComponent, Column, ColumnComponent, Text } from '../../core/index.js';
-import { registerChild, withoutParent } from '../../core/component.js';
-import { registerStyle } from '../../core/style.js';
+import { Button, ButtonComponent, Column, ColumnComponent, Text } from '@/core/index.js';
+import { registerChild, withoutParent } from '@/core/component.js';
+import { registerStyle } from '@/core/style.js';
 import { Icon, type IconName } from './primitives.js';
 
 export interface ActionMenuItem {

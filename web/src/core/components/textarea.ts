@@ -1,5 +1,5 @@
-import { Component, registerChild } from '../component.js';
-import { registerStyle } from '../style.js';
+import { Component, registerChild } from '@/core/component.js';
+import { registerStyle } from '@/core/style.js';
 
 registerStyle(
   'textarea',

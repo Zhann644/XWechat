@@ -1,7 +1,7 @@
-import { Signal } from '../../core/signal.js';
-import type { AuthState, ConnectionState, LoginInput, RegisterInput } from '../model/index.js';
-import { isConnectionWritable } from '../model/connection.js';
-import type { ChatGateway, GatewayEvent } from '../gateway/chat-gateway.js';
+import { Signal } from '@/core/signal.js';
+import type { AuthState, ConnectionState, LoginInput, RegisterInput } from '@/app/model/index.js';
+import { isConnectionWritable } from '@/app/model/connection.js';
+import type { ChatGateway, GatewayEvent } from '@/app/gateway/chat-gateway.js';
 
 export class SessionStore {
   readonly auth = new Signal<AuthState>({ status: 'booting', session: null, error: null });

@@ -1,9 +1,9 @@
-import { Signal } from '../../core/signal.js';
+import { Signal } from '@/core/signal.js';
 import type {
   GroupApplication, GroupInvite, GroupMember, GroupRoleBindings,
   GroupRolesSettings, GroupSettings,
-} from '../model/index.js';
-import type { ChatGateway } from '../gateway/chat-gateway.js';
+} from '@/app/model/index.js';
+import type { ChatGateway } from '@/app/gateway/chat-gateway.js';
 import type { SessionStore } from './session.js';
 
 export class GroupStore {

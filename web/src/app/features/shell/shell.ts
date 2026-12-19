@@ -3,35 +3,35 @@ import {
   ColumnComponent,
   Row,
   RowComponent,
-} from '../../../core/index.js';
-import { registerChild } from '../../../core/component.js';
-import { registerStyle } from '../../../core/style.js';
-import type { ModuleId, PanelId } from '../../model/index.js';
-import type { AppController } from '../../controller.js';
+} from '@/core/index.js';
+import { registerChild } from '@/core/component.js';
+import { registerStyle } from '@/core/style.js';
+import type { ModuleId, PanelId } from '@/app/model/index.js';
+import type { AppController } from '@/app/controller.js';
 import {
   EmptyState,
   IconButton,
   type EmptyStateComponent,
-} from '../../ui/primitives.js';
+} from '@/app/ui/primitives.js';
 import {
   ChatPanel,
   Sidebar,
   type ChatPanelComponent,
   type SidebarComponent,
-} from '../chat/chat.js';
-import { JoinGroupModal, type JoinGroupModalComponent } from '../chat/join-group.js';
+} from '@/app/features/chat/chat.js';
+import { JoinGroupModal, type JoinGroupModalComponent } from '@/app/features/chat/join-group.js';
 import {
   AccountModal,
   type AccountModalComponent,
-} from '../account/account.js';
+} from '@/app/features/account/account.js';
 import {
   SettingsModal,
   type SettingsModalComponent,
-} from '../settings/settings.js';
+} from '@/app/features/settings/settings.js';
 import {
   GroupModal,
   type GroupModalComponent,
-} from '../group/group.js';
+} from '@/app/features/group/group.js';
 
 registerStyle('shell', `
   .xw-app { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; overflow: hidden; }

@@ -1,6 +1,6 @@
-import { Component, registerChild } from '../component.js';
-import { collect, type AnySignal } from '../signal.js';
-import { registerStyle } from '../style.js';
+import { Component, registerChild } from '@/core/component.js';
+import { collect, type AnySignal } from '@/core/signal.js';
+import { registerStyle } from '@/core/style.js';
 
 registerStyle(
   'text',
