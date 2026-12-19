@@ -216,9 +216,7 @@ test(
       assertOk(resultOf(cases, results, 'gidof', 'open', 'owner', 'r'));
       assertOk(resultOf(cases, results, 'gidof', 'open', 'guest', 'r'));
 
-      assertOk(
-        resultOf(cases, results, 'private/messages', 'watch', 'member'),
-      );
+      assertOk(resultOf(cases, results, 'private/messages', 'watch', 'member'));
       assertError(
         resultOf(cases, results, 'private/messages', 'watch', 'outsider'),
       );

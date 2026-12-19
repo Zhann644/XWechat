@@ -304,27 +304,27 @@ probe 报告只写 `tests/matrix/.generated/`，不进 git。
 
 ## 环境变量
 
-| 变量                     | 作用                                                          |
-| ------------------------ | ------------------------------------------------------------- |
-| `XWECHAT_SOCKET`         | kernel unix socket 路径，默认 `/tmp/xwechat-kernel.sock`      |
-| `XWECHAT_CONTROL_SOCKET` | kernel control socket，默认 `/tmp/xwechat-control.sock`       |
-| `XWECHAT_DATA_DIR`       | 数据根目录，默认 `./data`                                     |
-| `XWECHAT_DB`             | AccountStore 的 SQLite 路径，默认 `<data>/accounts.db`        |
-| `XWECHAT_GROUPS_DIR`     | GroupStore 的根目录，默认 `<data>/groups`                     |
-| `XWECHAT_GATEWAY_HOST`   | gateway 监听地址；默认 `127.0.0.1`                            |
-| `XWECHAT_GATEWAY_PORT`   | gateway 监听端口；默认 `3081`                                 |
+| 变量                     | 作用                                                     |
+| ------------------------ | -------------------------------------------------------- |
+| `XWECHAT_SOCKET`         | kernel unix socket 路径，默认 `/tmp/xwechat-kernel.sock` |
+| `XWECHAT_CONTROL_SOCKET` | kernel control socket，默认 `/tmp/xwechat-control.sock`  |
+| `XWECHAT_DATA_DIR`       | 数据根目录，默认 `./data`                                |
+| `XWECHAT_DB`             | AccountStore 的 SQLite 路径，默认 `<data>/accounts.db`   |
+| `XWECHAT_GROUPS_DIR`     | GroupStore 的根目录，默认 `<data>/groups`                |
+| `XWECHAT_GATEWAY_HOST`   | gateway 监听地址；默认 `127.0.0.1`                       |
+| `XWECHAT_GATEWAY_PORT`   | gateway 监听端口；默认 `3081`                            |
 
 ## 脚本
 
-| 脚本                                                                        | 作用                                              |
-| --------------------------------------------------------------------------- | ------------------------------------------------- |
-| `build`                                                                     | 构建 kernel/gateway 入口与 `dist/stores.js`       |
-| `build:kernel` / `build:gateway` / `build:gateway-console` / `build:stores` | 单入口构建                                        |
-| `typecheck`                                                                 | 根 `tsc --noEmit`                                 |
-| `lint`                                                                      | `eslint src tests`                                |
-| `test` / `test:matrix` / `test:probe`                                       | 全量测试 / 矩阵测试 / probe                       |
-| `format`                                                                    | prettier                                          |
-| `start:kernel` / `start:gateway` / `start:gateway-console`                  | 前台运行对应入口，由 Taskify 托管                |
+| 脚本                                                                        | 作用                                        |
+| --------------------------------------------------------------------------- | ------------------------------------------- |
+| `build`                                                                     | 构建 kernel/gateway 入口与 `dist/stores.js` |
+| `build:kernel` / `build:gateway` / `build:gateway-console` / `build:stores` | 单入口构建                                  |
+| `typecheck`                                                                 | 根 `tsc --noEmit`                           |
+| `lint`                                                                      | `eslint src tests`                          |
+| `test` / `test:matrix` / `test:probe`                                       | 全量测试 / 矩阵测试 / probe                 |
+| `format`                                                                    | prettier                                    |
+| `start:kernel` / `start:gateway` / `start:gateway-console`                  | 前台运行对应入口，由 Taskify 托管           |
 
 ## 当前限制
 
