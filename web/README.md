@@ -21,6 +21,64 @@ npm start
 npm run dev
 ```
 
+## Hello World（给你自己写）
+
+已经准备了一个独立的最小入口，不会影响主应用：
+
+- 你要改的文件：`web/src/hello/hello.ts`
+- 入口：`web/src/hello/main.ts`
+- 页面：`http://localhost:5173/hello.html`
+- 构建产物：`dist/hello.js`
+
+运行：
+
+```bash
+cd web
+npm run build
+npm start
+```
+
+然后打开：
+
+```text
+http://localhost:5173/hello.html
+```
+
+`hello.ts` 里只有：
+
+- 一个 `Column`
+- 一个 `Text`
+- 一个 `Button`
+- 一个 `Signal` 计数
+
+改这个文件保存后重新 `npm run build` 即可。
+
+## 导入规则
+
+跨目录不再写 `../`，统一用 `@/`：
+
+```ts
+// 好
+import { Column } from '@/core/index.js';
+import { ChatStore } from '@/app/stores/chat.js';
+
+// 不要
+import { ChatStore } from '../../stores/chat.js';
+```
+
+同目录内继续用 `./`：
+
+```ts
+import { Avatar } from './avatar.js';
+```
+
+规则：
+
+- 同一目录：`./xxx.js`
+- 跨目录：`@/xxx/xxx.js`（`@` 指向 `web/src`）
+- 不再使用 `../`
+- 改 import 时，`tsconfig.json` 的 `paths` 和 `scripts/build.mjs` 的 alias 已经配好
+
 ## 新架构
 
 ```text
@@ -45,6 +103,9 @@ web/src/
 │   │   └── group/            # 群信息：概览/成员/邀请/申请/角色/设置
 │   ├── controller.ts         # 组合根
 │   └── app.ts                # createApp
+├── hello/
+│   ├── hello.ts              # Hello World 示例，给你自己改
+│   └── main.ts               # Hello World 入口
 └── main.ts                   # 安装主题/样式并挂载
 ```
 
@@ -128,7 +189,7 @@ this.className('xw-button');
 npm test
 ```
 
-当前 7 个集成测试，覆盖：
+当前 8 个集成测试，覆盖：
 
 - 会话加载/切换/发送
 - `+` 菜单建群
@@ -137,6 +198,7 @@ npm test
 - 群角色/成员/邀请/申请
 - 角色权限保存、新建、删除
 - 自定义下拉框
+- Hello World 挂载与点击
 
 测试使用 happy-dom 提供 DOM。
 
