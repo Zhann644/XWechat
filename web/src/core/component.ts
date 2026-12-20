@@ -48,8 +48,11 @@ export class Component {
     parent.appendChild(this.#element);
     this.#parent = parent;
     for (const binding of this.#bindings) this.#attach(binding);
-    for (const child of this.#children)
-      if (!child.isMounted) child.mount(this.#element);
+    for (const child of this.#children) {
+      if (child.isMounted) continue;
+      child.mount(this.#element);
+      if (child.isMounted) this.onChildMount(child);
+    }
 
     this.onMount();
     return this;
@@ -59,7 +62,11 @@ export class Component {
     if (this.#parent === undefined) return this;
 
     this.onUnmount();
-    for (const child of this.#children) child.unmount();
+    for (const child of this.#children) {
+      if (!child.isMounted) continue;
+      child.unmount();
+      this.onChildUnmount(child);
+    }
     for (const binding of this.#bindings) this.#detach(binding);
     this.#element.remove();
     this.#parent = undefined;
@@ -72,6 +79,7 @@ export class Component {
     this.unmount();
     this.#disposed = true;
     this.onDispose();
+    this.#bindings.length = 0;
     const children = [...this.#children];
     this.#children.length = 0;
     for (const child of children) child.dispose();
@@ -81,7 +89,21 @@ export class Component {
     if (this.#disposed || child.#disposed || child.#parent !== undefined)
       return this;
     this.#children.push(child);
-    if (this.isMounted) child.mount(this.#element);
+    if (this.isMounted) {
+      child.mount(this.#element);
+      if (child.isMounted) this.onChildMount(child);
+    }
+    return this;
+  }
+
+  removeChild(child: Component): this {
+    const index = this.#children.indexOf(child);
+    if (index === -1) return this;
+    this.#children.splice(index, 1);
+    if (child.isMounted) {
+      child.unmount();
+      this.onChildUnmount(child);
+    }
     return this;
   }
 
@@ -239,10 +261,6 @@ export class Component {
     return this.style('left', value);
   }
 
-  scrollbar(): this {
-    return this.className('xw-scroll');
-  }
-
   on(type: string, listener: EventListener): this {
     if (this.#disposed) return this;
     const binding: Binding = {
@@ -269,9 +287,48 @@ export class Component {
     return this;
   }
 
+  off(type: string, listener?: EventListener): this {
+    if (this.#disposed) return this;
+    this.#removeBindings(
+      (binding) =>
+        binding.target === 'self' &&
+        binding.type === type &&
+        (listener === undefined || binding.listener === listener),
+    );
+    return this;
+  }
+
+  unlisten(
+    target: EventTarget,
+    type: string,
+    listener?: EventListener,
+  ): this {
+    if (this.#disposed) return this;
+    this.#removeBindings(
+      (binding) =>
+        binding.target !== 'self' &&
+        binding.target === target &&
+        binding.type === type &&
+        (listener === undefined || binding.listener === listener),
+    );
+    return this;
+  }
+
   protected onMount(): void {}
   protected onUnmount(): void {}
   protected onDispose(): void {}
+  protected onChildMount(_child: Component): void {}
+  protected onChildUnmount(_child: Component): void {}
+  protected onListenerAttach(
+    _target: EventTarget | 'self',
+    _type: string,
+    _listener: EventListener,
+  ): void {}
+  protected onListenerDetach(
+    _target: EventTarget | 'self',
+    _type: string,
+    _listener: EventListener,
+  ): void {}
 
   #attach(binding: Binding): void {
     if (binding.attached) return;
@@ -279,6 +336,7 @@ export class Component {
       binding.target === 'self' ? this.#element : binding.target;
     target.addEventListener(binding.type, binding.listener);
     binding.attached = true;
+    this.onListenerAttach(binding.target, binding.type, binding.listener);
   }
 
   #detach(binding: Binding): void {
@@ -287,5 +345,15 @@ export class Component {
       binding.target === 'self' ? this.#element : binding.target;
     target.removeEventListener(binding.type, binding.listener);
     binding.attached = false;
+    this.onListenerDetach(binding.target, binding.type, binding.listener);
+  }
+
+  #removeBindings(match: (binding: Binding) => boolean): void {
+    const kept: Binding[] = [];
+    for (const binding of this.#bindings)
+      if (match(binding)) this.#detach(binding);
+      else kept.push(binding);
+    this.#bindings.length = 0;
+    this.#bindings.push(...kept);
   }
 }

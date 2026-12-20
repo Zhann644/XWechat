@@ -18,8 +18,7 @@ export class ChatListBodyComponent extends ColumnComponent {
       .min_height(0)
       .gap(2)
       .padding('0 8px 12px')
-      .overflowY('auto')
-      .scrollbar();
+      .overflowY('auto');
 
     this.#unsubscribers.push(
       state.query.subscribe(() => this.render()),

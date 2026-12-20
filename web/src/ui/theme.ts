@@ -43,19 +43,19 @@ button, input, textarea { font: inherit; }
 button { color: inherit; }
 ::selection { background: rgba(255, 255, 255, 0.16); }
 
-.xw-scroll {
+* {
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
 }
-.xw-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
-.xw-scroll::-webkit-scrollbar-track { background: transparent; }
-.xw-scroll::-webkit-scrollbar-thumb {
+*::-webkit-scrollbar { width: 6px; height: 6px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb {
   border: 1px solid transparent;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.16);
   background-clip: content-box;
 }
-.xw-scroll::-webkit-scrollbar-button { display: none; }
+*::-webkit-scrollbar-button { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

@@ -15,8 +15,7 @@ export class ComposerComponent extends RowComponent {
       .border('0')
       .background('transparent')
       .fontSize(12.5)
-      .lineHeight(1.5)
-      .scrollbar();
+      .lineHeight(1.5);
     input.attr('data-testid', 'composer-input');
 
     const resize = () => {
