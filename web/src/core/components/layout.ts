@@ -19,6 +19,9 @@ registerStyle(
     gap: var(--xw-gap, 0);
     padding: var(--xw-padding, 0);
   }
+  .xw-empty {
+    flex: 1;
+  }
   `,
 );
 
@@ -41,6 +44,13 @@ abstract class FlexComponent extends Component {
   gap(gap: Size): this {
     this.style('--xw-gap', gap);
     return this;
+  }
+
+  flex(value: number | string = 1): this {
+    return this.style(
+      'flex',
+      typeof value === 'number' ? String(value) : value,
+    );
   }
 
   center(axis: CenterAxis = 'both'): this {
@@ -74,6 +84,7 @@ export class RowComponent extends FlexComponent {
 export class EmptyComponent extends Component {
   constructor() {
     super('div');
+    this.className('xw-empty');
   }
 }
 

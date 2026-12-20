@@ -31,4 +31,11 @@ test('布局链式方法可以设置尺寸、间距和居中', () => {
 
   const spacer = Empty().height(10);
   assert.equal(spacer.element.style.height, '10px');
+
+  const flex = Column().flex(2);
+  assert.equal(flex.element.style.flexGrow, '2');
+  const flexShrink = Row().flex('0 1 auto');
+  assert.equal(flexShrink.element.style.flexShrink, '1');
+  const flexDefault = Column().flex();
+  assert.equal(flexDefault.element.style.flexGrow, '1');
 });
