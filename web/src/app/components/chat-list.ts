@@ -49,7 +49,8 @@ export class ChatListComponent extends ColumnComponent {
       .min_height(0)
       .gap(2)
       .padding('0 8px 12px')
-      .overflowY('auto');
+      .overflowY('auto')
+      .scrollbar();
     this.#list = list;
 
     this.addChild(head);

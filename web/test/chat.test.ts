@@ -50,6 +50,13 @@ test('聊天界面可以选择会话、搜索和发送消息', () => {
     5,
   );
 
+  const box = query(element, '[data-testid="composer-box"]');
+  assert.ok(box.querySelector('[data-testid="composer-input"]'));
+  assert.ok(box.querySelector('[data-testid="composer-send"]'));
+  assert.ok(
+    box.querySelector('[data-testid="composer-send"] [data-icon="arrow-up"]'),
+  );
+
   const input = query<HTMLTextAreaElement>(
     element,
     '[data-testid="composer-input"]',
@@ -62,6 +69,37 @@ test('聊天界面可以选择会话、搜索和发送消息', () => {
       .textContent ?? '',
     /新消息/,
   );
+
+  root.dispose();
+  parent.remove();
+});
+
+test('输入框会随内容自动增高，超过上限后内部滚动', () => {
+  const root = App();
+  const parent = document.createElement('div');
+  document.body.append(parent);
+  root.mount(parent);
+  const element = root.element;
+
+  const input = query<HTMLTextAreaElement>(
+    element,
+    '[data-testid="composer-input"]',
+  );
+  Object.defineProperty(input, 'scrollHeight', {
+    configurable: true,
+    value: 100,
+  });
+  inputText(input, '第一行\n第二行');
+  assert.equal(input.style.height, '100px');
+  assert.equal(input.style.overflowY, 'hidden');
+
+  Object.defineProperty(input, 'scrollHeight', {
+    configurable: true,
+    value: 180,
+  });
+  inputText(input, '更长的内容');
+  assert.equal(input.style.height, '120px');
+  assert.equal(input.style.overflowY, 'auto');
 
   root.dispose();
   parent.remove();

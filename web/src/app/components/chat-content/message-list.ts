@@ -18,7 +18,8 @@ export class MessageListComponent extends ColumnComponent {
       .min_height(0)
       .gap(14)
       .padding('20px 24px')
-      .overflowY('auto');
+      .overflowY('auto')
+      .scrollbar();
 
     this.#unsubscribers.push(
       state.activeId.subscribe(() => this.render()),
