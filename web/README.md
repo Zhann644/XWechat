@@ -84,7 +84,7 @@ Icon('plus').size(20);
 
 ```text
 plus, minus, close, search, menu, settings, user, users,
-message, send, check, chevron-down, chevron-up,
+message, send, arrow-up, check, chevron-down, chevron-up,
 chevron-left, chevron-right, more-horizontal, edit, trash,
 copy, link, refresh, info, bell, sun, moon, home, folder,
 file, heart, star
