@@ -18,3 +18,11 @@ export function click(element: Element): void {
   assert.ok(element instanceof HTMLElement, 'Element is not clickable.');
   element.click();
 }
+
+export function inputText(
+  input: HTMLInputElement | HTMLTextAreaElement,
+  value: string,
+): void {
+  input.value = value;
+  input.dispatchEvent(new window.Event('input', { bubbles: true }));
+}

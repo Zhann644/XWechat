@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import './dom.js';
+import { App } from '@/app/app.js';
+import { installRegisteredStyles } from '@/core/style.js';
+import { installTheme } from '@/ui/theme.js';
+import { click, inputText, query } from './helpers.js';
+
+installTheme();
+installRegisteredStyles();
+
+test('聊天界面可以选择会话、搜索和发送消息', () => {
+  const root = App();
+  const parent = document.createElement('div');
+  document.body.append(parent);
+  root.mount(parent);
+  const element = root.element;
+
+  assert.equal(
+    element.querySelectorAll('[data-testid="chat-item"]').length,
+    5,
+  );
+  assert.equal(
+    query(element, '[data-testid="chat-title"]').textContent,
+    'XWechat 设计群',
+  );
+
+  click(query(element, '[data-testid="chat-item"][data-id="web"]'));
+  assert.equal(
+    query(element, '[data-testid="chat-title"]').textContent,
+    'Web 重写小组',
+  );
+  assert.equal(
+    element.querySelectorAll('[data-testid="message-bubble"]').length,
+    3,
+  );
+
+  const search = query<HTMLInputElement>(
+    element,
+    '[data-testid="chat-search"]',
+  );
+  inputText(search, '重写');
+  assert.equal(
+    element.querySelectorAll('[data-testid="chat-item"]').length,
+    1,
+  );
+  inputText(search, '');
+  assert.equal(
+    element.querySelectorAll('[data-testid="chat-item"]').length,
+    5,
+  );
+
+  const input = query<HTMLTextAreaElement>(
+    element,
+    '[data-testid="composer-input"]',
+  );
+  inputText(input, '新消息');
+  click(query(element, '[data-testid="composer-send"]'));
+  assert.match(element.textContent ?? '', /新消息/);
+  assert.match(
+    query(element, '[data-testid="chat-item"][data-id="web"]')
+      .textContent ?? '',
+    /新消息/,
+  );
+
+  root.dispose();
+  parent.remove();
+});
