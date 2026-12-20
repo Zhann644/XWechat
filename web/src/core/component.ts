@@ -219,6 +219,30 @@ export class Component {
     return this.style('cursor', value);
   }
 
+  position(value: string): this {
+    return this.style('position', value);
+  }
+
+  top(value: Size): this {
+    return this.style('top', value);
+  }
+
+  right(value: Size): this {
+    return this.style('right', value);
+  }
+
+  bottom(value: Size): this {
+    return this.style('bottom', value);
+  }
+
+  left(value: Size): this {
+    return this.style('left', value);
+  }
+
+  scrollbar(): this {
+    return this.className('xw-scroll');
+  }
+
   on(type: string, listener: EventListener): this {
     if (this.#disposed) return this;
     const binding: Binding = {
