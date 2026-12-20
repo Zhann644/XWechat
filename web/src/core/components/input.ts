@@ -18,20 +18,21 @@ registerStyle(
   `,
 );
 
-export interface InputOptions {
-  placeholder?: string;
-  value?: string;
-  type?: string;
-}
-
 export class InputComponent extends Component {
-  constructor(options: InputOptions = {}) {
+  constructor() {
     super('input');
     this.className('xw-input');
-    this.inputElement.type = options.type ?? 'text';
-    if (options.placeholder !== undefined)
-      this.inputElement.placeholder = options.placeholder;
-    if (options.value !== undefined) this.inputElement.value = options.value;
+    this.inputElement.type = 'text';
+  }
+
+  placeholder(value: string): this {
+    this.inputElement.placeholder = value;
+    return this;
+  }
+
+  type(value: string): this {
+    this.inputElement.type = value;
+    return this;
   }
 
   onInput(listener: (event: InputEvent) => void): this {
@@ -59,8 +60,6 @@ export class InputComponent extends Component {
   }
 }
 
-export function Input(options: InputOptions | string = {}): InputComponent {
-  return new InputComponent(
-    typeof options === 'string' ? { placeholder: options } : options,
-  );
+export function Input(): InputComponent {
+  return new InputComponent();
 }

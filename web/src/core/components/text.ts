@@ -1,6 +1,6 @@
-import { Component } from '@/core/component.js';
 import { collect, type AnySignal } from '@/core/signal.js';
 import { registerStyle } from '@/core/style.js';
+import { TypographyComponent } from '@/core/components/typography.js';
 
 registerStyle(
   'text',
@@ -11,7 +11,7 @@ registerStyle(
 
 export type TextContent = string | number | (() => string | number);
 
-export class TextComponent extends Component {
+export class TextComponent extends TypographyComponent {
   #content: TextContent;
   #dependencies: ReadonlySet<AnySignal> = new Set();
   readonly #unsubscribers = new Map<AnySignal, () => void>();
@@ -79,7 +79,8 @@ export class TextComponent extends Component {
   private unsubscribeAll(): void {
     for (const unsubscribe of this.#unsubscribers.values()) unsubscribe();
     this.#unsubscribers.clear();
-  }}
+  }
+}
 
 export function Text(content: TextContent = ''): TextComponent {
   return new TextComponent(content);

@@ -5,7 +5,6 @@ interface Binding {
   readonly target: 'self' | EventTarget;
   readonly type: string;
   readonly listener: EventListener;
-  readonly options: AddEventListenerOptions | boolean | undefined;
   attached: boolean;
 }
 
@@ -152,17 +151,12 @@ export class Component {
     return this.style('flex-basis', size);
   }
 
-  on(
-    type: string,
-    listener: EventListener,
-    options?: AddEventListenerOptions | boolean,
-  ): this {
+  on(type: string, listener: EventListener): this {
     if (this.#disposed) return this;
     const binding: Binding = {
       target: 'self',
       type,
       listener,
-      options,
       attached: false,
     };
     this.#bindings.push(binding);
@@ -170,18 +164,12 @@ export class Component {
     return this;
   }
 
-  listen(
-    target: EventTarget,
-    type: string,
-    listener: EventListener,
-    options?: AddEventListenerOptions | boolean,
-  ): this {
+  listen(target: EventTarget, type: string, listener: EventListener): this {
     if (this.#disposed) return this;
     const binding: Binding = {
       target,
       type,
       listener,
-      options,
       attached: false,
     };
     this.#bindings.push(binding);
@@ -197,7 +185,7 @@ export class Component {
     if (binding.attached) return;
     const target =
       binding.target === 'self' ? this.#element : binding.target;
-    target.addEventListener(binding.type, binding.listener, binding.options);
+    target.addEventListener(binding.type, binding.listener);
     binding.attached = true;
   }
 
@@ -205,7 +193,7 @@ export class Component {
     if (!binding.attached) return;
     const target =
       binding.target === 'self' ? this.#element : binding.target;
-    target.removeEventListener(binding.type, binding.listener, binding.options);
+    target.removeEventListener(binding.type, binding.listener);
     binding.attached = false;
   }
 }

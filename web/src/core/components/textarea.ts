@@ -1,5 +1,5 @@
-import { Component } from '@/core/component.js';
 import { registerStyle } from '@/core/style.js';
+import { TypographyComponent } from '@/core/components/typography.js';
 
 registerStyle(
   'textarea',
@@ -19,21 +19,20 @@ registerStyle(
   `,
 );
 
-export interface TextAreaOptions {
-  placeholder?: string;
-  value?: string;
-  rows?: number;
-}
-
-export class TextAreaComponent extends Component {
-  constructor(options: TextAreaOptions = {}) {
+export class TextAreaComponent extends TypographyComponent {
+  constructor() {
     super('textarea');
     this.className('xw-textarea');
-    if (options.placeholder !== undefined)
-      this.textAreaElement.placeholder = options.placeholder;
-    if (options.value !== undefined)
-      this.textAreaElement.value = options.value;
-    if (options.rows !== undefined) this.textAreaElement.rows = options.rows;
+  }
+
+  placeholder(value: string): this {
+    this.textAreaElement.placeholder = value;
+    return this;
+  }
+
+  rows(value: number): this {
+    this.textAreaElement.rows = value;
+    return this;
   }
 
   onInput(listener: (event: InputEvent) => void): this {
@@ -56,10 +55,6 @@ export class TextAreaComponent extends Component {
   }
 }
 
-export function TextArea(
-  options: TextAreaOptions | string = {},
-): TextAreaComponent {
-  return new TextAreaComponent(
-    typeof options === 'string' ? { placeholder: options } : options,
-  );
+export function TextArea(): TextAreaComponent {
+  return new TextAreaComponent();
 }
