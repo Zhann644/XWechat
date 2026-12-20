@@ -1,10 +1,11 @@
-import { Column, IconButton } from '@/core/index.js';
+import { Column } from '@/core/index.js';
+import { SidebarIcon } from './sidebar-icon.js';
 
 export function SidebarNav() {
   return Column(
-    IconButton('message', '聊天').variant('primary').size(40).iconSize(20),
-    IconButton('users', '通讯录').size(40).iconSize(20),
-    IconButton('folder', '文件').size(40).iconSize(20),
+    SidebarIcon('message', '聊天').variant('selected'),
+    SidebarIcon('users', '通讯录'),
+    SidebarIcon('plugin', '插件'),
   )
     .gap(8)
     .alignItems('center');

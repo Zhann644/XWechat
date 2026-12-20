@@ -311,7 +311,7 @@ Icon('plus').size(20);
 
 ```text
 plus, minus, close, search, menu, settings, user, users,
-message, send, arrow-up, check, chevron-down, chevron-up,
+message, send, arrow-up, plugin, check, chevron-down, chevron-up,
 chevron-left, chevron-right, more-horizontal, edit, trash,
 copy, link, refresh, info, bell, sun, moon, home, folder,
 file, heart, star
@@ -337,7 +337,7 @@ IconButton('trash', '删除').variant('danger');
 |---|---|
 | `.size(size)` | 按钮尺寸，默认 36 |
 | `.iconSize(size)` | 图标尺寸，默认 18 |
-| `.variant('ghost' \| 'primary' \| 'danger')` | 视觉变体，默认 `ghost` |
+| `.variant('ghost' \| 'primary' \| 'danger' \| 'selected')` | 视觉变体，默认 `ghost` |
 | `.setDisabled(boolean)` | 禁用按钮 |
 | `.onClick(listener)` | 继承自 Button |
 

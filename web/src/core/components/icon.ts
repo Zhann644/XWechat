@@ -13,6 +13,7 @@ export const ICON_NAMES = [
   'message',
   'send',
   'arrow-up',
+  'plugin',
   'check',
   'chevron-down',
   'chevron-up',
@@ -54,6 +55,8 @@ const ICON_PATHS: Record<IconName, string> = {
     '<path d="M21 11.5a8.5 8.5 0 0 1-12.28 7.55L3 20.5l1.45-5.15A8.5 8.5 0 1 1 21 11.5Z"/>',
   send: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
   'arrow-up': '<path d="M12 19V5"/><path d="m5 12 7-7 7 7"/>',
+  plugin:
+    '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/><path d="M17.5 3 21 6.5 17.5 10 14 6.5Z"/>',
   check: '<path d="m5 12 4 4L19 6"/>',
   'chevron-down': '<path d="m6 9 6 6 6-6"/>',
   'chevron-up': '<path d="m6 15 6-6 6 6"/>',

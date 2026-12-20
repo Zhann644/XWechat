@@ -1,7 +1,8 @@
-import { Column, IconButton } from '@/core/index.js';
+import { Column } from '@/core/index.js';
+import { SidebarIcon } from './sidebar-icon.js';
 
 export function SidebarFooter() {
-  return Column(IconButton('settings', '设置').size(40).iconSize(20))
+  return Column(SidebarIcon('settings', '设置'), SidebarIcon('user', '用户'))
     .gap(8)
     .alignItems('center');
 }

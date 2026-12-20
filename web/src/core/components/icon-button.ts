@@ -2,7 +2,7 @@ import { ButtonComponent } from '@/core/components/button.js';
 import { Icon, type IconName } from '@/core/components/icon.js';
 import { registerStyle } from '@/core/style.js';
 
-export type IconButtonVariant = 'ghost' | 'primary' | 'danger';
+export type IconButtonVariant = 'ghost' | 'primary' | 'danger' | 'selected';
 
 registerStyle(
   'icon-button',
@@ -51,6 +51,14 @@ registerStyle(
     background: var(--xw-primary-soft);
     color: var(--xw-danger);
   }
+  .xw-icon-button.is-selected {
+    background: var(--xw-primary-soft);
+    color: var(--xw-text);
+  }
+  .xw-icon-button.is-selected:hover:not(:disabled) {
+    background: var(--xw-active);
+    color: var(--xw-text);
+  }
   `,
 );
 
@@ -80,6 +88,7 @@ export class IconButtonComponent extends ButtonComponent {
   variant(variant: IconButtonVariant): this {
     this.toggleClass('is-primary', variant === 'primary');
     this.toggleClass('is-danger', variant === 'danger');
+    this.toggleClass('is-selected', variant === 'selected');
     return this;
   }
 

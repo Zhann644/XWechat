@@ -84,7 +84,7 @@ Icon('plus').size(20);
 
 ```text
 plus, minus, close, search, menu, settings, user, users,
-message, send, arrow-up, check, chevron-down, chevron-up,
+message, send, arrow-up, plugin, check, chevron-down, chevron-up,
 chevron-left, chevron-right, more-horizontal, edit, trash,
 copy, link, refresh, info, bell, sun, moon, home, folder,
 file, heart, star
@@ -105,7 +105,7 @@ IconButton('trash', '删除').variant('danger');
 - `aria-label` 和 `title`
 - 图标子元件
 - `onClick`
-- `variant('ghost' | 'primary' | 'danger')`
+- `variant('ghost' | 'primary' | 'danger' | 'selected')`
 - `setDisabled(true | false)`
 
 ## 文本样式
