@@ -10,6 +10,7 @@ registerStyle(
   .xw-icon-button {
     width: var(--xw-icon-button-size, 36px);
     height: var(--xw-icon-button-size, 36px);
+    flex: 0 0 auto;
     padding: 0;
     border-color: transparent;
     border-radius: 10px;

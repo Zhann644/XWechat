@@ -3,7 +3,7 @@ import {
   Text,
   type Component,
 } from '@/core/index.js';
-import { ChatListItem } from '@/app/components/chat-list/item.js';
+import { ChatListItem } from '@/app/components/chat-list/pages/chats/item.js';
 import type { ChatState } from '@/app/state.js';
 
 export class ChatListBodyComponent extends ColumnComponent {

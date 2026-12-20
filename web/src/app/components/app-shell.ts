@@ -1,11 +1,14 @@
 import { Row } from '@/core/index.js';
-import { ChatContent } from '@/app/components/chat-content/index.js';
-import { ChatList } from '@/app/components/chat-list/index.js';
+import { ChatContent } from '@/app/components/chat-content/chat-content.js';
+import { ChatList } from '@/app/components/chat-list/chat-list.js';
 import { Sidebar } from '@/app/components/sidebar/index.js';
 import type { ChatState } from '@/app/state.js';
 
 export function AppShell(state: ChatState) {
-  return Row(Sidebar(), ChatList(state), ChatContent(state))
+  const chatcontent = ChatContent(state);
+  const chatlist = ChatList(state, chatcontent);
+
+  return Row(Sidebar(chatlist), chatlist, chatcontent)
     .alignItems('stretch')
     .min_width(0)
     .min_height(0)

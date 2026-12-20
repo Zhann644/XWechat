@@ -24,6 +24,9 @@ test('聊天界面可以选择会话、搜索和发送消息', () => {
     query(element, '[data-testid="chat-title"]').textContent,
     'XWechat 设计群',
   );
+  const more = query<HTMLElement>(element, '[aria-label="更多"]');
+  assert.equal(more.style.borderRadius, '50%');
+  assert.equal(window.getComputedStyle(more).flexShrink, '0');
 
   click(query(element, '[data-testid="chat-item"][data-id="web"]'));
   assert.equal(
@@ -53,6 +56,11 @@ test('聊天界面可以选择会话、搜索和发送消息', () => {
   const box = query(element, '[data-testid="composer-box"]');
   assert.ok(box.querySelector('[data-testid="composer-input"]'));
   assert.ok(box.querySelector('[data-testid="composer-send"]'));
+  assert.equal(
+    query<HTMLElement>(element, '[data-testid="composer-send"]').style
+      .borderRadius,
+    '50%',
+  );
   assert.ok(
     box.querySelector('[data-testid="composer-send"] [data-icon="arrow-up"]'),
   );

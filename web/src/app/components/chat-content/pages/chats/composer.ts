@@ -38,7 +38,7 @@ export class ComposerComponent extends RowComponent {
       .variant('primary')
       .size(30)
       .iconSize(16)
-      .borderRadius(15)
+      .borderRadius('50%')
       .position('absolute')
       .right(3)
       .bottom(3)
