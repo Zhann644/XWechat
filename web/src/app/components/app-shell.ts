@@ -1,6 +1,6 @@
 import { Row } from '@/core/index.js';
 import { ChatContent } from '@/app/components/chat-content/index.js';
-import { ChatList } from '@/app/components/chat-list.js';
+import { ChatList } from '@/app/components/chat-list/index.js';
 import { Sidebar } from '@/app/components/sidebar/index.js';
 import type { ChatState } from '@/app/state.js';
 
