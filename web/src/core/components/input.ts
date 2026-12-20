@@ -1,5 +1,5 @@
-import { Component } from '@/core/component.js';
 import { registerStyle } from '@/core/style.js';
+import { TypographyComponent } from '@/core/components/typography.js';
 
 registerStyle(
   'input',
@@ -18,7 +18,7 @@ registerStyle(
   `,
 );
 
-export class InputComponent extends Component {
+export class InputComponent extends TypographyComponent {
   constructor() {
     super('input');
     this.className('xw-input');

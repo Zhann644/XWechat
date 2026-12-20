@@ -9,7 +9,6 @@ registerStyle(
     flex-direction: column;
     min-width: 0;
     gap: var(--xw-gap, 0);
-    padding: var(--xw-padding, 0);
   }
   .xw-row {
     display: flex;
@@ -17,7 +16,6 @@ registerStyle(
     align-items: center;
     min-width: 0;
     gap: var(--xw-gap, 0);
-    padding: var(--xw-padding, 0);
   }
   .xw-empty {
     flex: 1;
@@ -34,11 +32,6 @@ abstract class FlexComponent extends Component {
     super(tag);
     this.#direction = direction;
     this.className(direction === 'row' ? 'xw-row' : 'xw-col');
-  }
-
-  padding(padding: Size): this {
-    this.style('--xw-padding', padding);
-    return this;
   }
 
   gap(gap: Size): this {

@@ -15,8 +15,8 @@ test('布局链式方法可以设置尺寸、间距和居中', () => {
   assert.equal(column.element.style.minWidth, '100px');
   assert.equal(column.element.style.width, '240px');
   assert.equal(column.element.style.maxWidth, '320px');
-  assert.equal(column.element.style.padding, '');
-  assert.equal(column.element.style.getPropertyValue('--xw-padding'), '8px');
+  assert.equal(column.element.style.padding, '8px');
+  assert.equal(column.element.style.getPropertyValue('--xw-padding'), '');
   assert.equal(column.element.style.getPropertyValue('--xw-gap'), '12px');
   assert.equal(column.element.style.alignItems, 'center');
   assert.equal(column.element.style.justifyContent, '');

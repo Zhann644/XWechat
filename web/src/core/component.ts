@@ -151,6 +151,74 @@ export class Component {
     return this.style('flex-basis', size);
   }
 
+  padding(value: Size): this {
+    return this.style('padding', value);
+  }
+
+  display(value: string): this {
+    return this.style('display', value);
+  }
+
+  alignItems(value: string): this {
+    return this.style('align-items', value);
+  }
+
+  justifyContent(value: string): this {
+    return this.style('justify-content', value);
+  }
+
+  flexDirection(value: string): this {
+    return this.style('flex-direction', value);
+  }
+
+  alignSelf(value: string): this {
+    return this.style('align-self', value);
+  }
+
+  background(value: string): this {
+    return this.style('background', value);
+  }
+
+  border(value: string): this {
+    return this.style('border', value);
+  }
+
+  borderTop(value: string): this {
+    return this.style('border-top', value);
+  }
+
+  borderRight(value: string): this {
+    return this.style('border-right', value);
+  }
+
+  borderBottom(value: string): this {
+    return this.style('border-bottom', value);
+  }
+
+  borderLeft(value: string): this {
+    return this.style('border-left', value);
+  }
+
+  borderRadius(value: Size): this {
+    return this.style('border-radius', value);
+  }
+
+  overflow(value: string): this {
+    return this.style('overflow', value);
+  }
+
+  overflowX(value: string): this {
+    return this.style('overflow-x', value);
+  }
+
+  overflowY(value: string): this {
+    return this.style('overflow-y', value);
+  }
+
+  cursor(value: string): this {
+    return this.style('cursor', value);
+  }
+
   on(type: string, listener: EventListener): this {
     if (this.#disposed) return this;
     const binding: Binding = {
