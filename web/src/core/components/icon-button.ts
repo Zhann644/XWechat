@@ -21,7 +21,7 @@ registerStyle(
     background: var(--xw-hover);
     color: var(--xw-text);
   }
-  .xw-icon-button:active:not(:disabled) { background: var(--xw-active); }
+  .xw-icon-button:active:not(:disabled) { background: var(--xw-hover); }
   .xw-icon-button:focus-visible {
     outline: 2px solid var(--xw-primary-ring);
     outline-offset: 2px;
@@ -57,7 +57,11 @@ registerStyle(
     color: var(--xw-text);
   }
   .xw-icon-button.is-selected:hover:not(:disabled) {
-    background: var(--xw-active);
+    background: var(--xw-primary-soft);
+    color: var(--xw-text);
+  }
+  .xw-icon-button.is-selected:active:not(:disabled) {
+    background: var(--xw-primary-soft);
     color: var(--xw-text);
   }
   `,

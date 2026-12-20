@@ -37,7 +37,9 @@ export class ChatListItemComponent extends RowComponent {
 
     const active = conversation.id === state.activeId.value;
     this.background(active ? 'var(--xw-active)' : 'transparent');
-    this.on('mouseenter', () => this.background('var(--xw-hover)'));
+    this.on('mouseenter', () =>
+      this.background(active ? 'var(--xw-active)' : 'var(--xw-hover)'),
+    );
     this.on('mouseleave', () =>
       this.background(active ? 'var(--xw-active)' : 'transparent'),
     );
