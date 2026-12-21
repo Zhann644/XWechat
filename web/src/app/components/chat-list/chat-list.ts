@@ -1,8 +1,8 @@
 import {
-  Column,
   ColumnComponent,
-  Signal,
-  type Component,
+  Empty,
+  Pages,
+  type PagesComponent,
 } from '@/core/index.js';
 import { ChatsPage } from '@/app/components/chat-list/pages/chats/chats.js';
 import type { ChatContentComponent } from '@/app/components/chat-content/chat-content.js';
@@ -13,10 +13,8 @@ export type ChatListPage = 'chats' | 'contacts' | 'plugins';
 export class ChatListComponent extends ColumnComponent {
   readonly #state: ChatState;
   readonly #content: ChatContentComponent;
-  readonly #host: ColumnComponent;
-  readonly #views: Component[] = [];
+  readonly #pages: PagesComponent;
   readonly #unsubscribers: Array<() => void> = [];
-  readonly #page = new Signal<ChatListPage>('chats');
 
   constructor(state: ChatState, content: ChatContentComponent) {
     super();
@@ -28,53 +26,41 @@ export class ChatListComponent extends ColumnComponent {
       .borderRight('1px solid var(--xw-border)')
       .background('var(--xw-panel)');
 
-    const host = Column().flex(1).min_height(0);
-    this.#host = host;
-    this.addChild(host);
+    const pages = Pages();
+    pages.page('chats', () => ChatsPage(state));
+    pages.page('contacts', () => Empty());
+    pages.page('plugins', () => Empty());
+    this.#pages = pages;
+    this.addChild(pages);
+
     this.#unsubscribers.push(
-      this.#page.subscribe(() => this.renderPage()),
       this.#state.activeId.subscribe(() => {
         this.#content.page(this.#state.activeId.value);
       }),
     );
-    this.renderPage();
     this.#content.page(this.#state.activeId.value);
   }
 
   get currentPage(): ChatListPage {
-    return this.#page.value;
+    return this.#pages.currentPage as ChatListPage;
   }
 
   subscribePage(listener: (page: ChatListPage) => void): () => void {
-    return this.#page.subscribe(listener);
+    return this.#pages.subscribePage((page) => {
+      listener(page as ChatListPage);
+    });
   }
 
   page(page: ChatListPage): this {
-    if (this.#page.value === page) return this;
-    if (this.#page.value === 'chats') this.#state.query.value = '';
-    this.#page.value = page;
+    if (this.#pages.currentPage === page) return this;
+    if (this.#pages.currentPage === 'chats') this.#state.query.value = '';
+    this.#pages.select(page);
     return this;
   }
 
   protected override onDispose(): void {
     for (const unsubscribe of this.#unsubscribers) unsubscribe();
     this.#unsubscribers.length = 0;
-    this.disposePage();
-  }
-
-  private renderPage(): void {
-    this.disposePage();
-    this.#host.element.replaceChildren();
-
-    if (this.#page.value !== 'chats') return;
-    const view = ChatsPage(this.#state);
-    view.mount(this.#host.element);
-    this.#views.push(view);
-  }
-
-  private disposePage(): void {
-    for (const view of this.#views) view.dispose();
-    this.#views.length = 0;
   }
 }
 

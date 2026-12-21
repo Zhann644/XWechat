@@ -11,6 +11,7 @@
 - **不使用 option 对象**：配置全部使用链式方法。
 - **跨目录使用 `@/`**，同目录使用 `./`，不使用 `../`。
 - **滚动条样式全局应用**：由主题统一提供，不再需要单独的滚动条方法。
+- **返回值显式标注**：命名函数、工厂函数、类方法和 getter 都写返回类型；内联回调和构造器不标。
 
 `Size` 是 `number | string`。大多数尺寸方法里：
 
@@ -393,6 +394,28 @@ Modal(Empty());
 
 ---
 
+## Pages
+
+通用页面切换容器，按照 key 管理页面组件：
+
+```ts
+const pages = Pages()
+  .page('first', () => FirstPage())
+  .page('second', () => SecondPage());
+```
+
+| 方法/成员 | 说明 |
+|---|---|
+| `Pages()` | 创建页面容器 |
+| `.page(key, content)` | 注册页面，content 可以是 `Component` 或 `() => Component` |
+| `.select(key)` | 切换到指定页面 |
+| `.currentPage` | 当前页面 key |
+| `.subscribePage(listener)` | 订阅页面切换 |
+
+页面组件按需创建，只挂载当前页面；切换时卸载旧页面，切回时复用原页面组件。所有页面在 `Pages` 释放时一并释放。
+
+---
+
 ## Tabs
 
 ```ts
@@ -410,6 +433,7 @@ const tabs = Tabs()
 
 左侧是纵向文字分页，右侧是当前分页内容；默认选中第一个分页。
 两个区域都支持独立滚动，可以用 `.height()` 或 `.max_height()` 限制整体高度。
+Tabs 内部使用 Pages 管理右侧内容，只挂载当前页。
 
 ```ts
 const tabs = Tabs()

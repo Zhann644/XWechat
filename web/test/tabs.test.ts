@@ -19,26 +19,29 @@ test('Tabs 左侧文字分页可以切换右侧内容', () => {
   const element = tabs.element;
 
   const triggers = element.querySelectorAll('.xw-tabs-trigger');
-  const panels = element.querySelectorAll('.xw-tabs-panel');
+  const firstPanel = query(element, '.xw-pages-panel.is-active');
   assert.equal(triggers.length, 2);
-  assert.equal(panels.length, 2);
   assert.equal(tabs.activeIndex, 0);
   assert.ok(triggers[0]?.classList.contains('is-active'));
-  assert.ok(panels[0]?.classList.contains('is-active'));
   assert.ok(!triggers[1]?.classList.contains('is-active'));
-  assert.ok(!panels[1]?.classList.contains('is-active'));
+  assert.match(firstPanel.textContent ?? '', /常规内容/);
 
   click(query(element, '[role="tab"]:nth-of-type(2)'));
   assert.equal(tabs.activeIndex, 1);
   assert.ok(!triggers[0]?.classList.contains('is-active'));
   assert.ok(triggers[1]?.classList.contains('is-active'));
-  assert.ok(!panels[0]?.classList.contains('is-active'));
-  assert.ok(panels[1]?.classList.contains('is-active'));
+  assert.match(
+    query(element, '.xw-pages-panel.is-active').textContent ?? '',
+    /安全内容/,
+  );
 
   tabs.select(0);
   assert.equal(tabs.activeIndex, 0);
   assert.ok(triggers[0]?.classList.contains('is-active'));
-  assert.ok(panels[0]?.classList.contains('is-active'));
+  assert.match(
+    query(element, '.xw-pages-panel.is-active').textContent ?? '',
+    /常规内容/,
+  );
 
   tabs.dispose();
   parent.remove();

@@ -7,6 +7,7 @@ export * from './textarea.js';
 export * from './icon.js';
 export * from './icon-button.js';
 export * from './modal.js';
+export * from './pages.js';
 export * from './tabs.js';
 export * from './menu.js';
 export * from './dropdown.js';

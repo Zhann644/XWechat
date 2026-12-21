@@ -4,6 +4,7 @@ import {
   ColumnComponent,
   RowComponent,
 } from '@/core/components/layout.js';
+import { Pages, type PagesComponent } from '@/core/components/pages.js';
 import type { Component } from '@/core/component.js';
 import { registerStyle } from '@/core/style.js';
 
@@ -51,38 +52,22 @@ registerStyle(
     background: var(--xw-primary-soft);
     color: var(--xw-text);
   }
-  .xw-tabs-content {
-    flex: 1;
-    min-width: 0;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-  }
-  .xw-tabs-panel {
-    display: none;
-    flex: 1;
-    min-width: 0;
-    min-height: 0;
+  .xw-tabs-content .xw-pages-panel {
     overflow-y: auto;
-  }
-  .xw-tabs-panel.is-active {
-    display: flex;
-    flex-direction: column;
   }
   `,
 );
 
 interface TabEntry {
   readonly trigger: ButtonComponent;
-  readonly panel: ColumnComponent;
+  readonly key: string;
 }
 
 export class TabsComponent extends RowComponent {
   readonly #nav: ColumnComponent;
-  readonly #content: ColumnComponent;
+  readonly #pages: PagesComponent;
   readonly #tabs: TabEntry[] = [];
-  #active = -1;
+  readonly #unsubscribe: () => void;
 
   constructor() {
     super();
@@ -92,53 +77,56 @@ export class TabsComponent extends RowComponent {
       .className('xw-tabs-nav')
       .attr('role', 'tablist')
       .attr('aria-orientation', 'vertical');
-    const content = Column().className('xw-tabs-content');
+    const pages = Pages().className('xw-tabs-content');
     this.#nav = nav;
-    this.#content = content;
+    this.#pages = pages;
     this.addChild(nav);
-    this.addChild(content);
+    this.addChild(pages);
+    this.#unsubscribe = pages.subscribePage(() => this.sync());
   }
 
   get activeIndex(): number {
-    return this.#active;
+    const current = this.#pages.currentPage;
+    if (current === undefined) return -1;
+    return this.#tabs.findIndex((tab) => tab.key === current);
   }
 
   tab(label: string, content: Component): this {
     const index = this.#tabs.length;
+    const key = String(index);
     const trigger = Button(label)
       .className('xw-tabs-trigger')
       .attr('role', 'tab')
       .attr('aria-selected', false);
     trigger.onClick(() => this.select(index));
 
-    const panel = Column(content)
-      .className('xw-tabs-panel')
-      .attr('role', 'tabpanel');
-
-    this.#tabs.push({ trigger, panel });
+    content.attr('role', 'tabpanel');
+    this.#tabs.push({ trigger, key });
     this.#nav.addChild(trigger);
-    this.#content.addChild(panel);
-
-    if (index === 0) this.select(0);
+    this.#pages.page(key, content);
+    this.sync();
     return this;
   }
 
   select(index: number): this {
-    if (
-      index === this.#active ||
-      index < 0 ||
-      index >= this.#tabs.length
-    )
-      return this;
-
-    this.#active = index;
-    this.#tabs.forEach((tab, tabIndex) => {
-      const active = tabIndex === index;
-      tab.trigger.toggleClass('is-active', active);
-      tab.panel.toggleClass('is-active', active);
-      tab.trigger.attr('aria-selected', active);
-    });
+    if (index < 0 || index >= this.#tabs.length) return this;
+    const key = this.#tabs[index]?.key;
+    if (key === undefined) return this;
+    this.#pages.select(key);
     return this;
+  }
+
+  protected override onDispose(): void {
+    this.#unsubscribe();
+  }
+
+  private sync(): void {
+    const current = this.#pages.currentPage;
+    for (const tab of this.#tabs) {
+      const active = tab.key === current;
+      tab.trigger.toggleClass('is-active', active);
+      tab.trigger.attr('aria-selected', active);
+    }
   }
 }
 

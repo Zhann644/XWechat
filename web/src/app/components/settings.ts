@@ -7,6 +7,7 @@ import {
   Switch,
   Tabs,
   Text,
+  type ColumnComponent,
   type Component,
 } from '@/core/index.js';
 
@@ -31,7 +32,10 @@ const SETTINGS_LINES = Array.from(
     `第 ${index + 1} 行：这里是一段用于测试滚动的设置说明，内容足够长时可以滚动查看。`,
 ).join('\n\n');
 
-function field(label: string, control: Component) {
+function field(
+  label: string,
+  control: Component,
+): ColumnComponent {
   return Column(
     Text(label)
       .color('var(--xw-text-muted)')
@@ -41,7 +45,7 @@ function field(label: string, control: Component) {
   ).gap(6);
 }
 
-export function Settings() {
+export function Settings(): ColumnComponent {
   const title = Text('设置')
     .color('var(--xw-text)')
     .fontSize(16)

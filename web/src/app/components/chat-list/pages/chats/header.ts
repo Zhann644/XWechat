@@ -1,7 +1,14 @@
-import { Column, Row, IconButton, Input, Text } from '@/core/index.js';
+import {
+  Column,
+  Row,
+  IconButton,
+  Input,
+  Text,
+  type ColumnComponent,
+} from '@/core/index.js';
 import type { ChatState } from '@/app/state.js';
 
-export function ChatListHeader(state: ChatState) {
+export function ChatListHeader(state: ChatState): ColumnComponent {
   const search = Input()
     .placeholder('搜索会话')
     .height(34)

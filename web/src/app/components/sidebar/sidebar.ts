@@ -1,10 +1,10 @@
-import { Column, Empty } from '@/core/index.js';
+import { Column, Empty, type ColumnComponent } from '@/core/index.js';
 import { SidebarFooter } from '@/app/components/sidebar/footer.js';
 import { SidebarLogo } from '@/app/components/sidebar/logo.js';
 import { SidebarNav } from '@/app/components/sidebar/nav.js';
 import { ChatListComponent } from '@/app/components/chat-list/chat-list.js';
 
-export function Sidebar(chatlist: ChatListComponent) {
+export function Sidebar(chatlist: ChatListComponent): ColumnComponent {
   return Column(
     SidebarLogo(),
     SidebarNav(chatlist),

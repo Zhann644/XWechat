@@ -1,7 +1,7 @@
 import {
-  Column,
   ColumnComponent,
-  type Component,
+  Pages,
+  type PagesComponent,
 } from '@/core/index.js';
 import { ChatsPage } from '@/app/components/chat-content/pages/chats/chats.js';
 import type { ChatState } from '@/app/state.js';
@@ -9,53 +9,31 @@ import type { ChatState } from '@/app/state.js';
 export type ChatContentPage = string;
 
 export class ChatContentComponent extends ColumnComponent {
-  readonly #state: ChatState;
-  readonly #host: ColumnComponent;
-  readonly #views: Component[] = [];
-  #page: ChatContentPage;
+  readonly #pages: PagesComponent;
 
   constructor(state: ChatState) {
     super();
-    this.#state = state;
-    this.#page = state.activeId.value;
     this.flex(1)
       .min_width(0)
       .height('100%')
       .background('var(--xw-bg)');
 
-    const host = Column().flex(1).min_height(0);
-    this.#host = host;
-    this.addChild(host);
-    this.renderPage();
+    const pages = Pages();
+    for (const conversation of state.conversations.value)
+      pages.page(conversation.id, () => ChatsPage(state));
+    pages.select(state.activeId.value);
+    this.#pages = pages;
+    this.addChild(pages);
   }
 
   get currentPage(): ChatContentPage {
-    return this.#page;
+    return this.#pages.currentPage as ChatContentPage;
   }
 
   page(page: ChatContentPage): this {
-    if (this.#page === page) return this;
-    this.#page = page;
-    this.renderPage();
+    if (this.#pages.currentPage === page) return this;
+    this.#pages.select(page);
     return this;
-  }
-
-  protected override onDispose(): void {
-    this.disposePage();
-  }
-
-  private renderPage(): void {
-    this.disposePage();
-    this.#host.element.replaceChildren();
-
-    const view = ChatsPage(this.#state);
-    view.mount(this.#host.element);
-    this.#views.push(view);
-  }
-
-  private disposePage(): void {
-    for (const view of this.#views) view.dispose();
-    this.#views.length = 0;
   }
 }
 

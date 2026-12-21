@@ -1,6 +1,6 @@
-import { Text } from '@/core/index.js';
+import { Text, type TextComponent } from '@/core/index.js';
 
-export function SidebarLogo() {
+export function SidebarLogo(): TextComponent {
   return Text('XW')
     .display('inline-flex')
     .alignItems('center')

@@ -49,7 +49,7 @@ test('设置按钮打开设置弹窗并显示 Tabs', async () => {
 
   const triggers = panel.querySelectorAll('[role="tab"]');
   assert.equal(triggers.length, 13);
-  assert.ok(panel?.querySelectorAll('.xw-tabs-panel').length === 13);
+  assert.equal(panel?.querySelectorAll('.xw-pages-panel').length, 1);
   assert.ok(panel?.querySelector('.xw-input'));
   assert.ok(panel?.querySelector('.xw-dropdown'));
   assert.ok(panel?.querySelector('.xw-checkbox'));
