@@ -8,12 +8,14 @@ import type { ChatState } from '@/app/state.js';
 
 export class MessageListComponent extends ColumnComponent {
   readonly #state: ChatState;
+  readonly #id: string;
   readonly #views: Component[] = [];
   readonly #unsubscribers: Array<() => void> = [];
 
-  constructor(state: ChatState) {
+  constructor(state: ChatState, id: string) {
     super();
     this.#state = state;
+    this.#id = id;
     this.flex(1)
       .min_height(0)
       .gap(14)
@@ -21,7 +23,6 @@ export class MessageListComponent extends ColumnComponent {
       .overflowY('auto');
 
     this.#unsubscribers.push(
-      state.activeId.subscribe(() => this.render()),
       state.messages.subscribe(() => this.render()),
     );
     this.render();
@@ -41,13 +42,7 @@ export class MessageListComponent extends ColumnComponent {
     this.disposeViews();
     this.element.replaceChildren();
 
-    const conversation = this.#state.activeConversation;
-    if (conversation === undefined) {
-      this.mountEmpty('没有会话');
-      return;
-    }
-
-    const messages = this.#state.messages.value[conversation.id] ?? [];
+    const messages = this.#state.messages.value[this.#id] ?? [];
     if (messages.length === 0) {
       this.mountEmpty('还没有消息');
       return;
@@ -81,6 +76,9 @@ export class MessageListComponent extends ColumnComponent {
   }
 }
 
-export function MessageList(state: ChatState): MessageListComponent {
-  return new MessageListComponent(state);
+export function MessageList(
+  state: ChatState,
+  id: string,
+): MessageListComponent {
+  return new MessageListComponent(state, id);
 }

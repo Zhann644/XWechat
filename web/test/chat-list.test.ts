@@ -6,12 +6,12 @@ import { ChatContent } from '@/app/components/chat-content/chat-content.js';
 import { ChatState } from '@/app/state.js';
 import { installRegisteredStyles } from '@/core/style.js';
 import { installTheme } from '@/ui/theme.js';
-import { click, query } from './helpers.js';
+import { click, query, tick } from './helpers.js';
 
 installTheme();
 installRegisteredStyles();
 
-test('聊天列表可以在页面之间切换', () => {
+test('聊天列表可以在页面之间切换', async () => {
   const state = new ChatState();
   const content = ChatContent(state);
   const list = ChatList(state, content);
@@ -19,6 +19,10 @@ test('聊天列表可以在页面之间切换', () => {
   document.body.append(parent);
   list.mount(parent);
   const element = list.element;
+  const search = query<HTMLInputElement>(
+    element,
+    '[data-testid="chat-search"]',
+  );
 
   assert.equal(
     query(element, '[data-testid="chat-list-title"]').textContent,
@@ -30,6 +34,7 @@ test('聊天列表可以在页面之间切换', () => {
   );
 
   state.query.value = '重写';
+  assert.equal(search.value, '重写');
   assert.equal(
     element.querySelectorAll('[data-testid="chat-item"]').length,
     1,
@@ -38,11 +43,12 @@ test('聊天列表可以在页面之间切换', () => {
   list.page('contacts');
   assert.equal(list.currentPage, 'contacts');
   assert.equal(content.currentPage, 'design');
+  assert.equal(state.query.value, '重写');
+  await tick(220);
   assert.equal(
     element.querySelectorAll('[data-testid="chat-item"]').length,
     0,
   );
-  assert.equal(state.query.value, '');
 
   list.page('plugins');
   assert.equal(list.currentPage, 'plugins');
@@ -50,6 +56,9 @@ test('聊天列表可以在页面之间切换', () => {
 
   list.page('chats');
   assert.equal(list.currentPage, 'chats');
+  assert.equal(state.query.value, '');
+  await tick(220);
+  assert.equal(search.value, '');
   assert.equal(
     query(element, '[data-testid="chat-list-title"]').textContent,
     '聊天',

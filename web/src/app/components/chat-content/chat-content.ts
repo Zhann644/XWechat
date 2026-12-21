@@ -18,9 +18,11 @@ export class ChatContentComponent extends ColumnComponent {
       .height('100%')
       .background('var(--xw-bg)');
 
-    const pages = Pages();
+    const pages = Pages().leave('up').enter('up');
     for (const conversation of state.conversations.value)
-      pages.page(conversation.id, () => ChatsPage(state));
+      pages.page(conversation.id, () =>
+        ChatsPage(state, conversation.id),
+      );
     pages.select(state.activeId.value);
     this.#pages = pages;
     this.addChild(pages);

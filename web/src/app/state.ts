@@ -95,9 +95,11 @@ export class ChatState {
   #sequence = 0;
 
   get activeConversation(): Conversation | undefined {
-    return this.conversations.value.find(
-      (item) => item.id === this.activeId.value,
-    );
+    return this.conversationById(this.activeId.value);
+  }
+
+  conversationById(id: string): Conversation | undefined {
+    return this.conversations.value.find((item) => item.id === id);
   }
 
   get visibleConversations(): readonly Conversation[] {

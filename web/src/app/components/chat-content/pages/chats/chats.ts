@@ -5,15 +5,18 @@ import { MessageList } from '@/app/components/chat-content/pages/chats/message-l
 import type { ChatState } from '@/app/state.js';
 
 export class ChatsPageComponent extends ColumnComponent {
-  constructor(state: ChatState) {
+  constructor(state: ChatState, id: string) {
     super();
     this.flex(1).min_height(0);
-    this.addChild(ChatHeader(state));
-    this.addChild(MessageList(state));
+    this.addChild(ChatHeader(state, id));
+    this.addChild(MessageList(state, id));
     this.addChild(Composer(state));
   }
 }
 
-export function ChatsPage(state: ChatState): ChatsPageComponent {
-  return new ChatsPageComponent(state);
+export function ChatsPage(
+  state: ChatState,
+  id: string,
+): ChatsPageComponent {
+  return new ChatsPageComponent(state, id);
 }

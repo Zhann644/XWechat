@@ -2,6 +2,7 @@ import {
   Checkbox,
   Column,
   Dropdown,
+  Empty,
   Input,
   Row,
   Switch,
@@ -9,6 +10,7 @@ import {
   Text,
   type ColumnComponent,
   type Component,
+  type RowComponent,
 } from '@/core/index.js';
 
 const SETTINGS_TABS = [
@@ -35,14 +37,17 @@ const SETTINGS_LINES = Array.from(
 function field(
   label: string,
   control: Component,
-): ColumnComponent {
-  return Column(
+): RowComponent {
+  return Row(
     Text(label)
       .color('var(--xw-text-muted)')
-      .fontSize(11)
+      .fontSize(12.5)
       .fontWeight(500),
-    control,
-  ).gap(6);
+    Empty(),
+    Column(control).width(170).shrink(0).alignItems('flex-end'),
+  )
+    .gap(12)
+    .alignItems('center');
 }
 
 export function Settings(): ColumnComponent {
@@ -68,15 +73,9 @@ export function Settings(): ColumnComponent {
         .item('深色', 'dark')
         .item('浅色', 'light'),
     ),
-    Row(
-      Checkbox(),
-      Text('记住登录状态').color('var(--xw-text)').fontSize(12),
-    ).gap(8),
-    Row(
-      Switch(),
-      Text('启用通知').color('var(--xw-text)').fontSize(12),
-    ).gap(8),
-  ).gap(14);
+    field('记住登录状态', Checkbox()),
+    field('启用通知', Switch()),
+  ).gap(24);
 
   const tabs = Tabs().tab('控件', controls);
   for (const label of SETTINGS_TABS)

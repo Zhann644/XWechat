@@ -411,8 +411,26 @@ const pages = Pages()
 | `.select(key)` | 切换到指定页面 |
 | `.currentPage` | 当前页面 key |
 | `.subscribePage(listener)` | 订阅页面切换 |
+| `.leave(direction)` | 设置旧页面退出方向，默认 `down` |
+| `.enter(direction)` | 设置新页面进入方向，默认 `up` |
 
-页面组件按需创建，只挂载当前页面；切换时卸载旧页面，切回时复用原页面组件。所有页面在 `Pages` 释放时一并释放。
+`direction` 可选：`up`、`down`、`left`、`right`、`none`。方向表示页面移动方向，`none` 表示只淡入淡出。
+
+默认是向下退出、向上进入。退出方向设置为 x 轴、进入方向设置为 y 轴的例子：
+
+```ts
+const pages = Pages().leave('left').enter('down');
+```
+
+页面组件按需创建，只挂载当前页面。切换时先让旧页面淡出，退出动画结束后卸载，再挂载新页面并淡入；两个页面不会同时出现，避免相似布局元素互相重叠造成抖动。切换回来时复用原页面组件。所有页面在 `Pages` 释放时一并释放。
+
+页面内容应按照自己的 key 取数据，不要依赖全局选中状态；否则旧页面在淡出期间会跟着全局状态变化，看起来像是瞬间切换而不是淡出。
+
+聊天内容区使用向上退出、向上进入：
+
+```ts
+const pages = Pages().leave('up').enter('up');
+```
 
 ---
 

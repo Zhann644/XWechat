@@ -53,7 +53,7 @@ export class ChatListComponent extends ColumnComponent {
 
   page(page: ChatListPage): this {
     if (this.#pages.currentPage === page) return this;
-    if (this.#pages.currentPage === 'chats') this.#state.query.value = '';
+    if (page === 'chats') this.#state.query.value = '';
     this.#pages.select(page);
     return this;
   }

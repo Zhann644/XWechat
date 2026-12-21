@@ -4,12 +4,12 @@ import './dom.js';
 import { Tabs, Text } from '@/core/index.js';
 import { installRegisteredStyles } from '@/core/style.js';
 import { installTheme } from '@/ui/theme.js';
-import { click, query } from './helpers.js';
+import { click, query, tick } from './helpers.js';
 
 installTheme();
 installRegisteredStyles();
 
-test('Tabs 左侧文字分页可以切换右侧内容', () => {
+test('Tabs 左侧文字分页可以切换右侧内容', async () => {
   const tabs = Tabs()
     .tab('常规', Text('常规内容'))
     .tab('安全', Text('安全内容'));
@@ -30,6 +30,7 @@ test('Tabs 左侧文字分页可以切换右侧内容', () => {
   assert.equal(tabs.activeIndex, 1);
   assert.ok(!triggers[0]?.classList.contains('is-active'));
   assert.ok(triggers[1]?.classList.contains('is-active'));
+  await tick(220);
   assert.match(
     query(element, '.xw-pages-panel.is-active').textContent ?? '',
     /安全内容/,
@@ -38,6 +39,7 @@ test('Tabs 左侧文字分页可以切换右侧内容', () => {
   tabs.select(0);
   assert.equal(tabs.activeIndex, 0);
   assert.ok(triggers[0]?.classList.contains('is-active'));
+  await tick(220);
   assert.match(
     query(element, '.xw-pages-panel.is-active').textContent ?? '',
     /常规内容/,

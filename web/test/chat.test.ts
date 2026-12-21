@@ -4,12 +4,12 @@ import './dom.js';
 import { App } from '@/app/app.js';
 import { installRegisteredStyles } from '@/core/style.js';
 import { installTheme } from '@/ui/theme.js';
-import { click, inputText, query } from './helpers.js';
+import { click, inputText, query, tick } from './helpers.js';
 
 installTheme();
 installRegisteredStyles();
 
-test('聊天界面可以选择会话、搜索和发送消息', () => {
+test('聊天界面可以选择会话、搜索和发送消息', async () => {
   const root = App();
   const parent = document.createElement('div');
   document.body.append(parent);
@@ -29,6 +29,7 @@ test('聊天界面可以选择会话、搜索和发送消息', () => {
   assert.equal(window.getComputedStyle(more).flexShrink, '0');
 
   click(query(element, '[data-testid="chat-item"][data-id="web"]'));
+  await tick(220);
   assert.equal(
     query(element, '[data-testid="chat-title"]').textContent,
     'Web 重写小组',
