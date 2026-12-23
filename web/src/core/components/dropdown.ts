@@ -207,7 +207,7 @@ export class DropdownComponent extends Component {
     this.#menu.toggleClass('is-closing', false);
     this.#menu.toggleClass('is-open', true);
     if (this.isMounted) {
-      this.element.ownerDocument.body.appendChild(this.#menu.element);
+      this.menuParent().appendChild(this.#menu.element);
       this.positionMenu();
     }
     return this;
@@ -231,7 +231,7 @@ export class DropdownComponent extends Component {
 
   protected override onMount(): void {
     if (this.#open && this.isMounted) {
-      this.element.ownerDocument.body.appendChild(this.#menu.element);
+      this.menuParent().appendChild(this.#menu.element);
       this.positionMenu();
     }
   }
@@ -239,6 +239,13 @@ export class DropdownComponent extends Component {
   protected override onUnmount(): void {
     if (this.#open) this.close();
     this.finishClose();
+  }
+
+  private menuParent(): HTMLElement {
+    const dialog = this.element.closest('dialog');
+    return dialog instanceof HTMLElement
+      ? dialog
+      : this.element.ownerDocument.body;
   }
 
   private finishClose(): void {

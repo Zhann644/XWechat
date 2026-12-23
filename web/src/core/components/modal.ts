@@ -1,6 +1,9 @@
-import { Component } from '@/core/component.js';
-import { IconButton } from '@/core/components/icon-button.js';
-import { Column } from '@/core/components/layout.js';
+import { Component, type Size } from '@/core/component.js';
+import {
+  IconButton,
+  type IconButtonComponent,
+} from '@/core/components/icon-button.js';
+import { Column, type ColumnComponent } from '@/core/components/layout.js';
 import { registerStyle } from '@/core/style.js';
 
 const CLOSE_DURATION = 180;
@@ -11,20 +14,38 @@ registerStyle(
   .xw-modal {
     position: fixed;
     inset: 0;
-    z-index: 1000;
+    width: 100vw;
+    height: 100vh;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 24px;
+    border: 0;
+    background: transparent;
+    color: var(--xw-text);
+    overflow: hidden;
+    opacity: 0;
+  }
+  .xw-modal[open] {
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 24px;
+  }
+  .xw-modal::backdrop {
     background: var(--xw-overlay);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
-    opacity: 0;
   }
   .xw-modal.is-open {
     animation: xw-modal-fade-in var(--xw-duration) var(--xw-ease) forwards;
   }
+  .xw-modal.is-open::backdrop {
+    animation: xw-modal-fade-in var(--xw-duration) var(--xw-ease) forwards;
+  }
   .xw-modal.is-closing {
+    animation: xw-modal-fade-out ${CLOSE_DURATION}ms ease-in forwards;
+  }
+  .xw-modal.is-closing::backdrop {
     animation: xw-modal-fade-out ${CLOSE_DURATION}ms ease-in forwards;
   }
   .xw-modal-panel {
@@ -32,6 +53,7 @@ registerStyle(
     display: flex;
     flex-direction: column;
     width: min(480px, 100%);
+    max-width: calc(100vw - 48px);
     height: min(560px, calc(100vh - 48px));
     max-height: calc(100vh - 48px);
     border: 1px solid var(--xw-border-strong);
@@ -74,12 +96,15 @@ registerStyle(
 );
 
 export class ModalComponent extends Component {
+  readonly #panel: ColumnComponent;
+  readonly #content: ColumnComponent;
+  readonly #closeButton: IconButtonComponent;
   #open = true;
   #closeTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(content: Component) {
-    super('div');
-    this.className('xw-modal').attr('role', 'presentation');
+    super('dialog');
+    this.className('xw-modal');
 
     const body = Column(content).className('xw-modal-content');
     const closeButton = IconButton('close', '关闭')
@@ -92,17 +117,43 @@ export class ModalComponent extends Component {
     closeButton.onClick(() => this.close());
 
     const panel = Column(body, closeButton)
-      .className('xw-modal-panel')
-      .attr('role', 'dialog')
-      .attr('aria-modal', true);
+      .className('xw-modal-panel');
+    this.#panel = panel;
+    this.#content = body;
+    this.#closeButton = closeButton;
 
     this.addChild(panel);
     this.mount();
+    this.on('cancel', (event) => {
+      event.preventDefault();
+      this.close();
+    });
+    this.showModal();
     this.toggleClass('is-open', true);
   }
 
   get isOpen(): boolean {
     return this.#open;
+  }
+
+  panelWidth(size: Size): this {
+    this.#panel.width(size);
+    return this;
+  }
+
+  panelHeight(size: Size): this {
+    this.#panel.height(size);
+    return this;
+  }
+
+  contentPadding(size: Size): this {
+    this.#content.padding(size);
+    return this;
+  }
+
+  showClose(show = true): this {
+    this.#closeButton.display(show ? 'inline-flex' : 'none');
+    return this;
   }
 
   close(): this {
@@ -118,11 +169,22 @@ export class ModalComponent extends Component {
     return this;
   }
 
+  protected override onUnmount(): void {
+    const dialog = this.element as HTMLDialogElement;
+    if (dialog.open) dialog.close();
+  }
+
   protected override onDispose(): void {
     if (this.#closeTimer !== undefined) {
       clearTimeout(this.#closeTimer);
       this.#closeTimer = undefined;
     }
+  }
+
+  private showModal(): void {
+    const dialog = this.element as HTMLDialogElement;
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+    else dialog.setAttribute('open', '');
   }
 }
 

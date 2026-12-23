@@ -12,6 +12,9 @@ installRegisteredStyles();
 
 test('Modal 创建即打开，关闭后释放且不能再次打开', async () => {
   const modal = Modal(Text('弹窗内容'));
+  const dialog = modal.element as HTMLDialogElement;
+  assert.equal(dialog.tagName, 'DIALOG');
+  assert.equal(dialog.open, true);
   assert.equal(modal.isOpen, true);
   assert.ok(modal.isMounted);
   assert.ok(modal.element.classList.contains('is-open'));
@@ -35,6 +38,21 @@ test('Modal 创建即打开，关闭后释放且不能再次打开', async () =>
   modal.dispose();
 });
 
+test('Modal 使用原生 dialog 并可以通过 cancel 关闭', async () => {
+  const modal = Modal(Text('弹窗内容'));
+  const dialog = modal.element as HTMLDialogElement;
+  assert.equal(dialog.tagName, 'DIALOG');
+  assert.equal(dialog.open, true);
+
+  dialog.dispatchEvent(new window.Event('cancel', { cancelable: true }));
+  assert.equal(modal.isOpen, false);
+  assert.ok(modal.element.classList.contains('is-closing'));
+
+  await new Promise((resolve) => setTimeout(resolve, 220));
+  assert.equal(dialog.open, false);
+  assert.equal(modal.isDisposed, true);
+});
+
 test('设置按钮打开设置弹窗并显示 Tabs', async () => {
   const root = App();
   const parent = document.createElement('div');
@@ -54,6 +72,15 @@ test('设置按钮打开设置弹窗并显示 Tabs', async () => {
   assert.ok(panel?.querySelector('.xw-dropdown'));
   assert.ok(panel?.querySelector('.xw-checkbox'));
   assert.ok(panel?.querySelector('.xw-switch'));
+  const dropdownTrigger = query<HTMLElement>(
+    panel as HTMLElement,
+    '.xw-dropdown-trigger',
+  );
+  click(dropdownTrigger);
+  const dropdownMenu = document.querySelector('.xw-dropdown-menu.is-open');
+  assert.ok(dropdownMenu);
+  assert.ok(panel?.contains(dropdownMenu));
+  click(dropdownTrigger);
   click(triggers[1] as HTMLElement);
   assert.ok(triggers[1]?.classList.contains('is-active'));
 
