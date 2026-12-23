@@ -13,3 +13,4 @@ export * from './menu.js';
 export * from './dropdown.js';
 export * from './checkbox.js';
 export * from './switch.js';
+export * from './spinner.js';
