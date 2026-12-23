@@ -7,14 +7,25 @@
 ```bash
 cd web
 npm install
-npm run build
-npm start
+npm run dev
 ```
 
 打开：
 
 ```text
 http://localhost:5173/
+```
+
+`npm run dev` 会同时启动：
+
+- `dev:server`：静态文件服务和 `/ws` 转发
+- `dev:client`：监听 `src/` 并自动重新构建 `dist/`
+
+修改 UI 代码后刷新浏览器即可，不需要重启 Web 服务器。也可以分开运行：
+
+```bash
+npm run dev:server
+npm run dev:client
 ```
 
 ## 你要改的地方

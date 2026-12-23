@@ -45,8 +45,9 @@ function isWatchEventKind(value: unknown): value is WatchEventKind {
 }
 
 function defaultGatewayUrl(): string {
-  const host = window.location.hostname || '127.0.0.1';
-  return `ws://${host}:3081/ws`;
+  if (window.location.host === '') return 'ws://127.0.0.1:3081/ws';
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${protocol}//${window.location.host}/ws`;
 }
 
 export class GatewayClient implements GatewayEndpoint {

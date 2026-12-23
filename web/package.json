@@ -11,8 +11,11 @@
     "typecheck": "tsc -p tsconfig.json",
     "lint": "npx eslint src",
     "build": "node scripts/build.mjs",
+    "dev:client": "node scripts/watch.mjs",
+    "dev:server": "node scripts/serve.mjs",
+    "dev": "node scripts/dev.mjs",
     "start": "node scripts/serve.mjs",
-    "dev": "npm run build && npm run start"
+    "watch": "node scripts/watch.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
