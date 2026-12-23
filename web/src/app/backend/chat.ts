@@ -127,6 +127,71 @@ export class ChatService {
     return mid;
   }
 
+  async createGroup(name: string): Promise<GatewayReply> {
+    const opened = await this.#store.open('/group/create', true, false);
+    if (!opened.ok) return opened;
+
+    const fd = opened.value;
+    if (typeof fd !== 'string')
+      return { ok: false, error: 'invalid file descriptor' };
+
+    const gidReply = await this.#store.readTextFd(fd);
+    await this.#store.close(fd);
+    if (
+      !gidReply.ok ||
+      typeof gidReply.value !== 'string' ||
+      gidReply.value === ''
+    )
+      return { ok: false, error: gidReply.error ?? '无法创建群聊' };
+
+    const gid = gidReply.value;
+    const named = await this.#store.open(groupPath(gid, '/name'), true, true);
+    if (!named.ok) return named;
+
+    const nameFd = named.value;
+    if (typeof nameFd !== 'string')
+      return { ok: false, error: 'invalid file descriptor' };
+
+    const written = await this.#store.writeText(nameFd, name, false);
+    const closed = await this.#store.close(nameFd);
+    if (!written.ok) return written;
+    if (!closed.ok) return closed;
+    return { ok: true, value: gid };
+  }
+
+  async joinGroup(gxid: string, code: string): Promise<GatewayReply> {
+    const gidReply = await this.#store.readText(
+      `/group/gidof/${encodeURIComponent(gxid)}`,
+    );
+    if (
+      !gidReply.ok ||
+      typeof gidReply.value !== 'string' ||
+      gidReply.value === ''
+    )
+      return { ok: false, error: gidReply.error ?? '找不到该群聊' };
+
+    const gid = gidReply.value;
+    const opened = await this.#store.open(
+      groupPath(
+        gid,
+        `/invites/${encodeURIComponent(code)}`,
+      ),
+      false,
+      true,
+    );
+    if (!opened.ok) return opened;
+
+    const fd = opened.value;
+    if (typeof fd !== 'string')
+      return { ok: false, error: 'invalid file descriptor' };
+
+    const written = await this.#store.writeText(fd, '', false);
+    const closed = await this.#store.close(fd);
+    if (!written.ok) return written;
+    if (!closed.ok) return closed;
+    return { ok: true, value: gid };
+  }
+
   async watchMessages(
     gid: string,
     listener: (event: GatewayEvent) => void,

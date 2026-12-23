@@ -8,6 +8,7 @@ import type {
   BackendMessage,
   ChatService,
 } from '@/app/backend/chat.js';
+import type { GatewayReply } from '@/app/backend/gateway.js';
 
 export interface Conversation {
   readonly id: string;
@@ -170,6 +171,39 @@ export class ChatState {
 
   async initialize(): Promise<void> {
     if (this.auth !== undefined) await this.auth.initialize();
+  }
+
+  async refreshGroups(): Promise<GatewayReply> {
+    if (this.#chat === undefined || this.auth === undefined)
+      return { ok: false, error: '当前未连接后端' };
+    await this.loadRemote();
+    return { ok: true };
+  }
+
+  async createGroup(name: string): Promise<GatewayReply> {
+    const chat = this.#chat;
+    if (chat === undefined || this.auth === undefined)
+      return { ok: false, error: '当前未连接后端' };
+
+    const created = await chat.createGroup(name);
+    if (!created.ok) return created;
+    await this.loadRemote();
+    if (typeof created.value === 'string' && created.value !== '')
+      this.select(created.value);
+    return created;
+  }
+
+  async joinGroup(gxid: string, code: string): Promise<GatewayReply> {
+    const chat = this.#chat;
+    if (chat === undefined || this.auth === undefined)
+      return { ok: false, error: '当前未连接后端' };
+
+    const joined = await chat.joinGroup(gxid, code);
+    if (!joined.ok) return joined;
+    await this.loadRemote();
+    if (typeof joined.value === 'string' && joined.value !== '')
+      this.select(joined.value);
+    return joined;
   }
 
   dispose(): void {
