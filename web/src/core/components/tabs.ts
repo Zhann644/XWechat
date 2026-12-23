@@ -67,7 +67,7 @@ export class TabsComponent extends RowComponent {
   readonly #nav: ColumnComponent;
   readonly #pages: PagesComponent;
   readonly #tabs: TabEntry[] = [];
-  readonly #unsubscribe: () => void;
+  #unsubscribe: (() => void) | undefined;
 
   constructor() {
     super();
@@ -82,7 +82,21 @@ export class TabsComponent extends RowComponent {
     this.#pages = pages;
     this.addChild(nav);
     this.addChild(pages);
-    this.#unsubscribe = pages.subscribePage(() => this.sync());
+  }
+
+  protected override onMount(): void {
+    this.#unsubscribe = this.#pages.subscribePage(() => this.sync());
+    this.sync();
+  }
+
+  protected override onUnmount(): void {
+    this.#unsubscribe?.();
+    this.#unsubscribe = undefined;
+  }
+
+  protected override onDispose(): void {
+    this.#unsubscribe?.();
+    this.#unsubscribe = undefined;
   }
 
   get activeIndex(): number {
@@ -114,10 +128,6 @@ export class TabsComponent extends RowComponent {
     if (key === undefined) return this;
     this.#pages.select(key);
     return this;
-  }
-
-  protected override onDispose(): void {
-    this.#unsubscribe();
   }
 
   private sync(): void {

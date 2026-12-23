@@ -32,7 +32,11 @@ export class ChatListComponent extends ColumnComponent {
     pages.page('plugins', () => Empty());
     this.#pages = pages;
     this.addChild(pages);
+    this.#content.page(this.#state.activeId.value);
+  }
 
+  protected override onMount(): void {
+    if (this.#unsubscribers.length > 0) return;
     this.#unsubscribers.push(
       this.#state.activeId.subscribe(() => {
         this.#content.page(this.#state.activeId.value);
@@ -58,7 +62,15 @@ export class ChatListComponent extends ColumnComponent {
     return this;
   }
 
+  protected override onUnmount(): void {
+    this.disposeSubscriptions();
+  }
+
   protected override onDispose(): void {
+    this.disposeSubscriptions();
+  }
+
+  private disposeSubscriptions(): void {
     for (const unsubscribe of this.#unsubscribers) unsubscribe();
     this.#unsubscribers.length = 0;
   }

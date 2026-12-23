@@ -4,14 +4,18 @@ import {
   IconButton,
   Input,
   Text,
+  type InputComponent,
 } from '@/core/index.js';
 import type { ChatState } from '@/app/state.js';
 
 export class ChatListHeaderComponent extends ColumnComponent {
-  readonly #unsubscribe: () => void;
+  readonly #state: ChatState;
+  readonly #search: InputComponent;
+  #unsubscribe: (() => void) | undefined;
 
   constructor(state: ChatState) {
     super();
+    this.#state = state;
     this.shrink(0).gap(10).padding('16px 14px 10px');
 
     const search = Input()
@@ -25,6 +29,7 @@ export class ChatListHeaderComponent extends ColumnComponent {
     search.onInput(() => {
       state.query.value = search.value;
     });
+    this.#search = search;
 
     const plus = IconButton('plus', '更多')
       .variant('primary')
@@ -40,15 +45,26 @@ export class ChatListHeaderComponent extends ColumnComponent {
 
     this.addChild(title);
     this.addChild(Row(search, plus));
+  }
 
-    this.#unsubscribe = state.query.subscribe(() => {
-      if (search.value !== state.query.value)
-        search.value = state.query.value;
-    });
+  protected override onMount(): void {
+    this.#unsubscribe = this.#state.query.subscribe(() => this.sync());
+    this.sync();
+  }
+
+  protected override onUnmount(): void {
+    this.#unsubscribe?.();
+    this.#unsubscribe = undefined;
   }
 
   protected override onDispose(): void {
-    this.#unsubscribe();
+    this.#unsubscribe?.();
+    this.#unsubscribe = undefined;
+  }
+
+  private sync(): void {
+    if (this.#search.value !== this.#state.query.value)
+      this.#search.value = this.#state.query.value;
   }
 }
 

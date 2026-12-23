@@ -19,24 +19,38 @@ export class ChatListBodyComponent extends ColumnComponent {
       .gap(2)
       .padding('0 8px 12px')
       .overflowY('auto');
+  }
 
-    this.#unsubscribers.push(
-      state.query.subscribe(() => this.render()),
-      state.activeId.subscribe(() => this.render()),
-      state.conversations.subscribe(() => this.render()),
-    );
+  protected override onMount(): void {
+    this.subscribe();
     this.render();
   }
 
+  protected override onUnmount(): void {
+    this.unsubscribe();
+  }
+
   protected override onDispose(): void {
+    this.unsubscribe();
+    this.disposeViews();
+  }
+
+  private subscribe(): void {
+    if (this.#unsubscribers.length > 0) return;
+    this.#unsubscribers.push(
+      this.#state.query.subscribe(() => this.render()),
+      this.#state.activeId.subscribe(() => this.render()),
+      this.#state.conversations.subscribe(() => this.render()),
+    );
+  }
+
+  private unsubscribe(): void {
     for (const unsubscribe of this.#unsubscribers) unsubscribe();
     this.#unsubscribers.length = 0;
-    this.disposeViews();
   }
 
   private render(): void {
     this.disposeViews();
-    this.element.replaceChildren();
 
     const conversations = this.#state.visibleConversations;
     if (conversations.length === 0) {
@@ -45,20 +59,23 @@ export class ChatListBodyComponent extends ColumnComponent {
         .color('var(--xw-text-faint)')
         .fontSize(11.5)
         .textAlign('center');
-      empty.mount(this.element);
+      this.addChild(empty);
       this.#views.push(empty);
       return;
     }
 
     for (const conversation of conversations) {
       const item = ChatListItem(this.#state, conversation);
-      item.mount(this.element);
+      this.addChild(item);
       this.#views.push(item);
     }
   }
 
   private disposeViews(): void {
-    for (const view of this.#views) view.dispose();
+    for (const view of this.#views) {
+      this.removeChild(view);
+      view.dispose();
+    }
     this.#views.length = 0;
   }
 }

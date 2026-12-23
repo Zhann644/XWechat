@@ -12,7 +12,8 @@ type SidebarNavMeta = {
 
 export class SidebarNavComponent extends ColumnComponent {
   readonly #nav: SidebarNavMeta[];
-  readonly #unsubscribe: () => void;
+  readonly #chatlist: ChatListComponent;
+  #unsubscribe: (() => void) | undefined;
 
   constructor(chatlist: ChatListComponent) {
     super();
@@ -22,20 +23,33 @@ export class SidebarNavComponent extends ColumnComponent {
       { comp: SidebarIcon('plugin', '插件'), page: 'plugins' },
     ];
     this.#nav = nav;
+    this.#chatlist = chatlist;
 
     nav.forEach((meta) => {
       meta.comp.onClick(() => chatlist.page(meta.page));
     });
 
-    this.#unsubscribe = chatlist.subscribePage((page) => this.sync(page));
     this.sync(chatlist.currentPage);
     nav.forEach((meta) => this.addChild(meta.comp));
 
     this.gap(8).alignItems('center');
   }
 
+  protected override onMount(): void {
+    this.#unsubscribe = this.#chatlist.subscribePage((page) =>
+      this.sync(page),
+    );
+    this.sync(this.#chatlist.currentPage);
+  }
+
+  protected override onUnmount(): void {
+    this.#unsubscribe?.();
+    this.#unsubscribe = undefined;
+  }
+
   protected override onDispose(): void {
-    this.#unsubscribe();
+    this.#unsubscribe?.();
+    this.#unsubscribe = undefined;
   }
 
   private sync(page: ChatListPage): void {

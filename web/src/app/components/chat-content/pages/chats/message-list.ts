@@ -21,26 +21,37 @@ export class MessageListComponent extends ColumnComponent {
       .gap(14)
       .padding('20px 24px')
       .overflowY('auto');
-
-    this.#unsubscribers.push(
-      state.messages.subscribe(() => this.render()),
-    );
-    this.render();
   }
 
   protected override onMount(): void {
+    this.subscribe();
+    this.render();
     this.scrollToBottom();
   }
 
+  protected override onUnmount(): void {
+    this.unsubscribe();
+  }
+
   protected override onDispose(): void {
+    this.unsubscribe();
+    this.disposeViews();
+  }
+
+  private subscribe(): void {
+    if (this.#unsubscribers.length > 0) return;
+    this.#unsubscribers.push(
+      this.#state.messages.subscribe(() => this.render()),
+    );
+  }
+
+  private unsubscribe(): void {
     for (const unsubscribe of this.#unsubscribers) unsubscribe();
     this.#unsubscribers.length = 0;
-    this.disposeViews();
   }
 
   private render(): void {
     this.disposeViews();
-    this.element.replaceChildren();
 
     const messages = this.#state.messages.value[this.#id] ?? [];
     if (messages.length === 0) {
@@ -50,7 +61,7 @@ export class MessageListComponent extends ColumnComponent {
 
     for (const message of messages) {
       const item = MessageItem(message);
-      item.mount(this.element);
+      this.addChild(item);
       this.#views.push(item);
     }
     this.scrollToBottom();
@@ -62,12 +73,15 @@ export class MessageListComponent extends ColumnComponent {
       .color('var(--xw-text-faint)')
       .fontSize(11.5)
       .textAlign('center');
-    empty.mount(this.element);
+    this.addChild(empty);
     this.#views.push(empty);
   }
 
   private disposeViews(): void {
-    for (const view of this.#views) view.dispose();
+    for (const view of this.#views) {
+      this.removeChild(view);
+      view.dispose();
+    }
     this.#views.length = 0;
   }
 
