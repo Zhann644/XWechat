@@ -8,7 +8,7 @@ export function AppShell(state: ChatState): RowComponent {
   const chatcontent = ChatContent(state);
   const chatlist = ChatList(state, chatcontent);
 
-  return Row(Sidebar(chatlist), chatlist, chatcontent)
+  return Row(Sidebar(chatlist, state.auth), chatlist, chatcontent)
     .alignItems('stretch')
     .min_width(0)
     .min_height(0)

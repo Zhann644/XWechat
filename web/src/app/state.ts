@@ -1,4 +1,13 @@
 import { Signal } from '@/core/index.js';
+import type {
+  AuthService,
+  AuthSession,
+} from '@/app/backend/auth.js';
+import type {
+  BackendConversation,
+  BackendMessage,
+  ChatService,
+} from '@/app/backend/chat.js';
 
 export interface Conversation {
   readonly id: string;
@@ -83,16 +92,63 @@ const INITIAL_MESSAGES: Readonly<Record<string, readonly ChatMessage[]>> = {
   ],
 };
 
+function initialsOf(name: string): string {
+  return Array.from(name.trim())[0] ?? '#';
+}
+
+function messageTime(timestamp: number): string {
+  if (timestamp <= 0) return '';
+  const date = new Date(timestamp);
+  const now = new Date();
+  if (
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate()
+  )
+    return `${String(date.getHours()).padStart(2, '0')}:${String(
+      date.getMinutes(),
+    ).padStart(2, '0')}`;
+  return `${date.getMonth() + 1}/${date.getDate()}`;
+}
+
 export class ChatState {
-  readonly conversations = new Signal<readonly Conversation[]>(
-    INITIAL_CONVERSATIONS,
-  );
-  readonly activeId = new Signal('design');
-  readonly messages = new Signal<
+  readonly conversations: Signal<readonly Conversation[]>;
+  readonly activeId: Signal<string>;
+  readonly messages: Signal<
     Readonly<Record<string, readonly ChatMessage[]>>
-  >(INITIAL_MESSAGES);
+  >;
   readonly query = new Signal('');
+  readonly auth: AuthService | undefined;
+  readonly #chat: ChatService | undefined;
+  readonly #authUnsubscribe: (() => void) | undefined;
+  readonly #activeUnsubscribe: (() => void) | undefined;
   #sequence = 0;
+  #generation = 0;
+  #watchFd: string | undefined;
+  #watchGid: string | undefined;
+  #watchRequest = 0;
+
+  constructor(auth?: AuthService, chat?: ChatService) {
+    this.auth = auth;
+    this.#chat = chat;
+    const remote = auth !== undefined && chat !== undefined;
+    this.conversations = new Signal<readonly Conversation[]>(
+      remote ? [] : INITIAL_CONVERSATIONS,
+    );
+    this.activeId = new Signal(remote ? '' : 'design');
+    this.messages = new Signal<
+      Readonly<Record<string, readonly ChatMessage[]>>
+    >(remote ? {} : INITIAL_MESSAGES);
+
+    if (auth !== undefined && chat !== undefined) {
+      this.#authUnsubscribe = auth.session.subscribe((session) => {
+        this.handleSession(session);
+      });
+      this.#activeUnsubscribe = this.activeId.subscribe(() => {
+        void this.syncWatch();
+      });
+    }
+  }
 
   get activeConversation(): Conversation | undefined {
     return this.conversationById(this.activeId.value);
@@ -112,6 +168,17 @@ export class ChatState {
     );
   }
 
+  async initialize(): Promise<void> {
+    if (this.auth !== undefined) await this.auth.initialize();
+  }
+
+  dispose(): void {
+    this.#authUnsubscribe?.();
+    this.#activeUnsubscribe?.();
+    this.#generation += 1;
+    void this.stopWatch();
+  }
+
   select(id: string): void {
     if (this.conversations.value.some((item) => item.id === id))
       this.activeId.value = id;
@@ -122,6 +189,14 @@ export class ChatState {
     const conversation = this.activeConversation;
     if (content === '' || conversation === undefined) return;
 
+    if (this.#chat === undefined || this.auth === undefined) {
+      this.sendLocal(conversation, content);
+      return;
+    }
+    void this.sendRemote(conversation.id, content);
+  }
+
+  private sendLocal(conversation: Conversation, content: string): void {
     this.#sequence += 1;
     const message: ChatMessage = {
       id: `m-${this.#sequence}`,
@@ -141,6 +216,169 @@ export class ChatState {
         ? { ...item, preview: `我：${content}`, time: message.time }
         : item,
     );
+  }
+
+  private async sendRemote(gid: string, content: string): Promise<void> {
+    const chat = this.#chat;
+    if (chat === undefined) return;
+    const sent = await chat.sendMessage(gid, content);
+    if (sent.ok) await this.refreshMessages(gid);
+  }
+
+  private handleSession(session: AuthSession | undefined): void {
+    this.#generation += 1;
+    if (session === undefined) {
+      void this.stopWatch();
+      this.conversations.value = [];
+      this.messages.value = {};
+      this.activeId.value = '';
+      return;
+    }
+    void this.loadRemote();
+  }
+
+  private async loadRemote(): Promise<void> {
+    const chat = this.#chat;
+    const auth = this.auth;
+    if (chat === undefined || auth === undefined) return;
+
+    const session = auth.session.value;
+    if (session === undefined) return;
+    const generation = this.#generation;
+    const loaded = await chat.loadConversations();
+    if (generation !== this.#generation) return;
+    if (auth.session.value === undefined) return;
+
+    if (!loaded.ok) {
+      this.conversations.value = [];
+      this.messages.value = {};
+      this.activeId.value = '';
+      return;
+    }
+
+    const uid = session.uid;
+    const conversations = loaded.conversations.map((group) =>
+      this.mapConversation(group, uid),
+    );
+    const messages: Record<string, readonly ChatMessage[]> = {};
+    for (const group of loaded.conversations)
+      messages[group.id] = group.messages.map((message) =>
+        this.mapMessage(message, uid),
+      );
+
+    this.messages.value = messages;
+    this.conversations.value = conversations;
+    const current = this.activeId.value;
+    const active = conversations.some((item) => item.id === current)
+      ? current
+      : (conversations[0]?.id ?? '');
+    if (this.activeId.value !== active) this.activeId.value = active;
+    else await this.syncWatch();
+  }
+
+  private async refreshMessages(gid: string): Promise<void> {
+    const chat = this.#chat;
+    if (chat === undefined) return;
+    const loaded = await chat.loadMessages(gid);
+    if (!loaded.ok) return;
+
+    const uid = this.auth?.session.value?.uid ?? '';
+    const messages = loaded.messages.map((message) =>
+      this.mapMessage(message, uid),
+    );
+    this.messages.value = { ...this.messages.value, [gid]: messages };
+    const last = loaded.messages[loaded.messages.length - 1];
+    this.updateConversationPreview(gid, last, uid);
+  }
+
+  private updateConversationPreview(
+    gid: string,
+    last: BackendMessage | undefined,
+    uid: string,
+  ): void {
+    const preview =
+      last === undefined
+        ? '还没有消息'
+        : `${last.sender === uid ? '我：' : ''}${last.text}`;
+    const time = last === undefined ? '' : messageTime(last.createdAt);
+    this.conversations.value = this.conversations.value.map((item) =>
+      item.id === gid ? { ...item, preview, time } : item,
+    );
+  }
+
+  private async syncWatch(): Promise<void> {
+    const chat = this.#chat;
+    const auth = this.auth;
+    if (
+      chat === undefined ||
+      auth === undefined ||
+      auth.session.value === undefined
+    ) {
+      await this.stopWatch();
+      return;
+    }
+
+    const gid = this.activeId.value;
+    if (gid === '') {
+      await this.stopWatch();
+      return;
+    }
+    if (this.#watchFd !== undefined && this.#watchGid === gid) return;
+
+    await this.stopWatch();
+    const request = ++this.#watchRequest;
+    const watched = await chat.watchMessages(gid, () => {
+      if (this.activeId.value === gid) void this.refreshMessages(gid);
+    });
+    if (!watched.ok || typeof watched.value !== 'string') return;
+    if (request !== this.#watchRequest || this.activeId.value !== gid) {
+      await chat.unwatch(watched.value);
+      return;
+    }
+    this.#watchFd = watched.value;
+    this.#watchGid = gid;
+  }
+
+  private async stopWatch(): Promise<void> {
+    this.#watchRequest += 1;
+    const fd = this.#watchFd;
+    this.#watchFd = undefined;
+    this.#watchGid = undefined;
+    if (fd !== undefined && this.#chat !== undefined)
+      await this.#chat.unwatch(fd);
+  }
+
+  private mapConversation(
+    group: BackendConversation,
+    uid: string,
+  ): Conversation {
+    const last = group.messages[group.messages.length - 1];
+    return {
+      id: group.id,
+      name: group.name,
+      initials: initialsOf(group.name),
+      memberCount: group.memberCount,
+      preview:
+        last === undefined
+          ? '还没有消息'
+          : `${last.sender === uid ? '我：' : ''}${last.text}`,
+      time: last === undefined ? '' : messageTime(last.createdAt),
+    };
+  }
+
+  private mapMessage(
+    message: BackendMessage,
+    uid: string,
+  ): ChatMessage {
+    const mine = message.sender === uid;
+    return {
+      id: message.id,
+      author: mine ? '我' : message.author,
+      initials: mine ? '我' : message.initials,
+      text: message.text,
+      mine,
+      time: messageTime(message.createdAt),
+    };
   }
 
   private now(): string {

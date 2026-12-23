@@ -12,6 +12,10 @@ import {
   type InputComponent,
   type TextComponent,
 } from '@/core/index.js';
+import type {
+  AuthOutcome,
+  AuthService,
+} from '@/app/backend/auth.js';
 
 export type AuthMode = 'login' | 'register';
 
@@ -72,7 +76,13 @@ function field(label: string, control: InputComponent): ColumnComponent {
   ).gap(6);
 }
 
-function LoginForm(onSubmit: () => void): ColumnComponent {
+function LoginForm(
+  onSubmit: (account: string, password: string) => void,
+): ColumnComponent {
+  const account = authInput('UID 或 UXID', 'text');
+  const password = authInput('请输入密码', 'password');
+  account.attr('data-testid', 'login-account');
+  password.attr('data-testid', 'login-password');
   return Column(
     Text('登录')
       .color('var(--xw-text)')
@@ -80,22 +90,37 @@ function LoginForm(onSubmit: () => void): ColumnComponent {
       .fontWeight(650)
       .attr('data-testid', 'login-title'),
     Text('欢迎回到 XWechat').color('var(--xw-text-muted)').fontSize(11),
-    field('邮箱', authInput('you@example.com', 'email')),
-    field('密码', authInput('请输入密码', 'password')),
+    field('账号', account),
+    field('密码', password),
     Row(
       Checkbox(),
       Text('记住我').color('var(--xw-text-muted)').fontSize(12),
     ).gap(8),
     Button('登录')
       .width('100%')
-      .onClick(onSubmit)
+      .onClick(() => onSubmit(account.value, password.value))
       .attr('data-testid', 'login-submit'),
   )
     .gap(14)
     .attr('data-testid', 'login-form');
 }
 
-function RegisterForm(onSubmit: () => void): ColumnComponent {
+function RegisterForm(
+  onSubmit: (
+    nickname: string,
+    email: string,
+    uxid: string,
+    password: string,
+  ) => void,
+): ColumnComponent {
+  const nickname = authInput('请输入昵称', 'text');
+  const email = authInput('you@example.com', 'email');
+  const uxid = authInput('至少 11 位', 'text');
+  const password = authInput('请输入密码', 'password');
+  nickname.attr('data-testid', 'register-nickname');
+  email.attr('data-testid', 'register-email');
+  uxid.attr('data-testid', 'register-uxid');
+  password.attr('data-testid', 'register-password');
   return Column(
     Text('注册')
       .color('var(--xw-text)')
@@ -105,16 +130,24 @@ function RegisterForm(onSubmit: () => void): ColumnComponent {
     Text('创建一个新的 XWechat 账号')
       .color('var(--xw-text-muted)')
       .fontSize(11),
-    field('昵称', authInput('请输入昵称', 'text')),
-    field('邮箱', authInput('you@example.com', 'email')),
-    field('密码', authInput('至少 8 位', 'password')),
+    field('昵称', nickname),
+    field('UXID', uxid),
+    field('邮箱', email),
+    field('密码', password),
     Row(
       Checkbox(),
       Text('我同意服务条款').color('var(--xw-text-muted)').fontSize(12),
     ).gap(8),
     Button('注册')
       .width('100%')
-      .onClick(onSubmit)
+      .onClick(() =>
+        onSubmit(
+          nickname.value,
+          email.value,
+          uxid.value,
+          password.value,
+        ),
+      )
       .attr('data-testid', 'register-submit'),
   )
     .gap(12)
@@ -125,33 +158,42 @@ export class LoginComponent extends RowComponent {
   readonly #content: RowComponent;
   readonly #loader: ColumnComponent;
   readonly #loadingText: TextComponent;
+  readonly #error: TextComponent;
   readonly #loginForm: ColumnComponent;
   readonly #registerForm: ColumnComponent;
   readonly #cover: ColumnComponent;
   readonly #coverTitle: TextComponent;
   readonly #coverDescription: TextComponent;
   readonly #coverButton: ButtonComponent;
+  readonly #auth: AuthService | undefined;
   #mode: AuthMode = 'login';
   #loading = false;
   #onDone: (() => void) | undefined;
   #fadeTimer: ReturnType<typeof setTimeout> | undefined;
   #finishTimer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor() {
+  constructor(auth?: AuthService) {
     super();
+    this.#auth = auth;
     this.flex(1)
       .min_height(0)
       .position('relative')
       .alignItems('stretch')
       .overflow('hidden');
 
-    const loginForm = LoginForm(() => this.submit())
+    const loginForm = LoginForm((account, password) => {
+      this.handleLogin(account, password);
+    })
       .flex(1)
       .min_width(0)
       .padding('36px 32px 36px 40px')
       .style('transition', 'opacity 520ms var(--xw-ease)')
       .style('opacity', '1');
-    const registerForm = RegisterForm(() => this.submit())
+    const registerForm = RegisterForm(
+      (nickname, email, uxid, password) => {
+        this.handleRegister(nickname, email, uxid, password);
+      },
+    )
       .flex(1)
       .min_width(0)
       .padding('36px 40px 36px 32px')
@@ -234,9 +276,23 @@ export class LoginComponent extends RowComponent {
       .style('transition', 'opacity 240ms var(--xw-ease)');
     loader.attr('data-testid', 'auth-loading');
 
+    const error = Text('')
+      .color('var(--xw-danger)')
+      .fontSize(11.5)
+      .textAlign('center')
+      .position('absolute')
+      .left(0)
+      .right(0)
+      .bottom(18)
+      .style('opacity', '0')
+      .style('pointer-events', 'none')
+      .style('transition', 'opacity 180ms var(--xw-ease)');
+    error.attr('data-testid', 'auth-error');
+
     this.#content = content;
     this.#loader = loader;
     this.#loadingText = loadingText;
+    this.#error = error;
     this.#loginForm = loginForm;
     this.#registerForm = registerForm;
     this.#cover = cover;
@@ -246,6 +302,7 @@ export class LoginComponent extends RowComponent {
 
     this.addChild(content);
     this.addChild(loader);
+    this.addChild(error);
   }
 
   get mode(): AuthMode {
@@ -284,6 +341,7 @@ export class LoginComponent extends RowComponent {
         : '注册一个账号，开始使用 XWechat',
     );
     this.#coverButton.text(register ? '去登录' : '去注册');
+    this.#error.style('opacity', '0');
     return this;
   }
 
@@ -297,10 +355,60 @@ export class LoginComponent extends RowComponent {
 
   private submit(): void {
     if (this.#loading) return;
-    this.#loading = true;
-    this.#loadingText.text(
+    this.beginLoading(
       this.#mode === 'login' ? '正在登录，请稍候...' : '正在注册，请稍候...',
+      LOADING_DURATION,
     );
+  }
+
+  private handleLogin(account: string, password: string): void {
+    const auth = this.#auth;
+    if (auth === undefined) {
+      this.submit();
+      return;
+    }
+    void this.runAuth(
+      () => auth.login(account, password),
+      '正在登录，请稍候...',
+    );
+  }
+
+  private handleRegister(
+    nickname: string,
+    email: string,
+    uxid: string,
+    password: string,
+  ): void {
+    const auth = this.#auth;
+    if (auth === undefined) {
+      this.submit();
+      return;
+    }
+    void this.runAuth(
+      () => auth.register(nickname, email, uxid, password),
+      '正在注册，请稍候...',
+    );
+  }
+
+  private async runAuth(
+    request: () => Promise<AuthOutcome>,
+    text: string,
+  ): Promise<void> {
+    if (this.#loading) return;
+    this.beginLoading(text);
+    const result = await request();
+    if (this.isDisposed) return;
+    if (result.ok) {
+      this.#onDone?.();
+      return;
+    }
+    this.fail(result.error ?? '操作失败');
+  }
+
+  private beginLoading(text: string, completeAfter?: number): void {
+    this.#loading = true;
+    this.#loadingText.text(text);
+    this.#error.style('opacity', '0');
     this.#content
       .style('pointer-events', 'none')
       .style('opacity', '0')
@@ -309,11 +417,23 @@ export class LoginComponent extends RowComponent {
     this.#fadeTimer = setTimeout(() => {
       this.#fadeTimer = undefined;
       this.#loader.style('opacity', '1');
+      if (completeAfter === undefined) return;
       this.#finishTimer = setTimeout(() => {
         this.#finishTimer = undefined;
         this.#onDone?.();
-      }, LOADING_DURATION);
+      }, completeAfter);
     }, FADE_DURATION);
+  }
+
+  private fail(message: string): void {
+    this.clearTimers();
+    this.#loading = false;
+    this.#loader.style('opacity', '0');
+    this.#content
+      .style('pointer-events', 'auto')
+      .style('opacity', '1')
+      .style('transform', 'translateY(0px)');
+    this.#error.text(message).style('opacity', '1');
   }
 
   private clearTimers(): void {
@@ -328,6 +448,6 @@ export class LoginComponent extends RowComponent {
   }
 }
 
-export function Login(): LoginComponent {
-  return new LoginComponent();
+export function Login(auth?: AuthService): LoginComponent {
+  return new LoginComponent(auth);
 }
