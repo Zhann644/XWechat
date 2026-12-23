@@ -1,10 +1,12 @@
 import type {
   StoreCallRequest,
   StoreCallResult,
-  StoreFd,
-  WatchEvent,
 } from '@kernel';
-import type { Credential } from '@utils/cred';
+import type {
+  ClientFrame as SharedClientFrame,
+  Credential,
+  ServerFrame as SharedServerFrame,
+} from '@shared/protocol';
 
 /**
  * 客户端请求：参数里没有开头的 Credential。
@@ -24,22 +26,6 @@ export type ClientCallRequest = WithoutCredential<StoreCallRequest>;
  * - credential 可选：客户端可以先带游客 token，gateway 缓存后就可以省略；
  * - request 里不带 Credential，gateway 用 credential / 缓存的身份补进去。
  */
-export type ClientFrame = {
-  readonly kind: 'call';
-  readonly id: string;
-  readonly credential?: Credential;
-  readonly request: ClientCallRequest;
-};
+export type ClientFrame = SharedClientFrame<ClientCallRequest>;
 
-export type ServerFrame =
-  | { readonly kind: 'error'; readonly error: string }
-  | {
-      readonly kind: 'return';
-      readonly id: string;
-      readonly result: StoreCallResult;
-    }
-  | {
-      readonly kind: 'event';
-      readonly watch: StoreFd;
-      readonly event: WatchEvent;
-    };
+export type ServerFrame = SharedServerFrame<StoreCallResult>;

@@ -3,6 +3,16 @@ import { MethodName, MethodUnion } from '@utils/method';
 import { Path } from '@utils/path';
 import { Kernel } from './kernel';
 import { Store } from './store';
+import type {
+  StoreCallError as SharedStoreCallError,
+  StoreCallResult as SharedStoreCallResult,
+  StoreError as SharedStoreError,
+  StoreFd as SharedStoreFd,
+  StoreResult as SharedStoreResult,
+  WatchEvent as SharedWatchEvent,
+  WatchEventKind as SharedWatchEventKind,
+  WireBytes as SharedWireBytes,
+} from '@shared/protocol';
 
 // ----- constructor
 
@@ -47,7 +57,7 @@ export const StorePath = { of };
  * 不透明句柄 id。运行时就是 string，但类型上不与普通字符串互通，
  * 免得 open() 的路径和 read() 的句柄互相传错时编译器一声不吭。
  */
-export type StoreFd = string;
+export type StoreFd = SharedStoreFd;
 
 export const StoreFd = {
   generate(): StoreFd {
@@ -57,21 +67,10 @@ export const StoreFd = {
 
 // ----- error/result
 
-export type StoreError =
-  | 'not a directory'
-  | 'is a directory'
-  | 'not found'
-  | 'already exists'
-  | 'fd already exists'
-  | 'fd not exists'
-  | 'directory not empty'
-  | 'invalid argument'
-  | 'permission denied';
+export type StoreError = SharedStoreError;
 
 /** ok() 的无参重载返回 StoreResult<void>，此时 value 就是 undefined。 */
-export type StoreResult<T> =
-  | { readonly ok: true; readonly value: T }
-  | { readonly ok: false; readonly error: StoreError };
+export type StoreResult<T> = SharedStoreResult<T>;
 
 function ok(): StoreResult<void>;
 function ok<T>(value: T): StoreResult<T>;
@@ -134,16 +133,13 @@ export type StoreRoute<
   readonly handle: StoreRouteHandler<Fn, Pattern>;
 };
 
-export type StoreCallError =
-  'call failed' | 'master store not exists' | 'store method not exists';
+export type StoreCallError = SharedStoreCallError;
 
 /**
  * invoke 的 Ok 载荷：store 方法返回的那个 Result（业务结果），
  * 外层 Result 只表示"传输是否成功"。所以这里是 StoreResult<unknown>。
  */
-export type StoreCallResult =
-  | { readonly ok: true; value: StoreResult<unknown> }
-  | { readonly ok: false; error: StoreCallError };
+export type StoreCallResult = SharedStoreCallResult;
 
 export const StoreCallResult = {
   ok(value: StoreResult<unknown>): StoreCallResult {
@@ -161,7 +157,7 @@ export const StoreCallResult = {
  */
 export type Bytes = Uint8Array;
 
-export type WireBytes = { readonly data: string; readonly __bytes: 'Bytes' };
+export type WireBytes = SharedWireBytes;
 
 export const Bytes = {
   empty: new Uint8Array(0) as Bytes,
@@ -245,7 +241,7 @@ export const ReadDirOptions = {
 
 // ----- watch
 
-export type WatchEventKind = 'created' | 'updated' | 'deleted' | 'renamed';
+export type WatchEventKind = SharedWatchEventKind;
 
 /** Store 发布的相对事件；Kernel 补成绝对路径并加 seq。 */
 export type StoreEvent = {
@@ -256,13 +252,7 @@ export type StoreEvent = {
 };
 
 /** 对外可见的事件：path 是绝对路径。 */
-export type WatchEvent = {
-  readonly kind: WatchEventKind;
-  readonly path: string;
-  readonly from?: string;
-  readonly at: number;
-  readonly seq: number;
-};
+export type WatchEvent = SharedWatchEvent;
 
 export type WatchOptions = {
   /** 默认 false：只监听 path 自身和直接子项。 */

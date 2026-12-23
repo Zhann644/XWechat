@@ -11,6 +11,10 @@ import { StoreHandle } from '@std/fd';
 import { StoreRouter } from '@std/route';
 import { readdirPage } from '@utils/pagination';
 import {
+  GROUP_PERMISSIONS,
+  type GroupPermission,
+} from '@shared/group-contract';
+import {
   Bytes,
   Kernel,
   ReadDirOptions,
@@ -40,25 +44,7 @@ import {
  * 这是当前 GroupStore 实现；src/stores/group.ts 只是兼容出口。
  */
 
-type Permission =
-  | 'group.read'
-  | 'group.editName'
-  | 'group.editGxid'
-  | 'group.readSettings'
-  | 'group.editSettings'
-  | 'group.dissolve'
-  | 'members.read'
-  | 'members.manage'
-  | 'members.write'
-  | 'members.leave'
-  | 'messages.read'
-  | 'messages.write'
-  | 'invites.manage'
-  | 'applications.apply'
-  | 'applications.read'
-  | 'applications.manage'
-  | 'owner.transfer'
-  | 'roles.manage';
+type Permission = GroupPermission;
 
 type Role = {
   rank: number;
@@ -104,26 +90,7 @@ const GROUP_FIELDS = new Set([
   'applications',
 ]);
 
-const ALL_PERMISSIONS: readonly Permission[] = [
-  'group.read',
-  'group.editName',
-  'group.editGxid',
-  'group.readSettings',
-  'group.editSettings',
-  'group.dissolve',
-  'members.read',
-  'members.manage',
-  'members.write',
-  'members.leave',
-  'messages.read',
-  'messages.write',
-  'invites.manage',
-  'applications.apply',
-  'applications.read',
-  'applications.manage',
-  'owner.transfer',
-  'roles.manage',
-];
+const ALL_PERMISSIONS = GROUP_PERMISSIONS;
 
 const PERMISSIONS = new Set<string>(ALL_PERMISSIONS);
 

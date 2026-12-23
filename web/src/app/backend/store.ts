@@ -4,6 +4,7 @@ import type {
   GatewayEvent,
   GatewayReply,
 } from './gateway.js';
+import type { WireBytes } from '@shared/protocol';
 
 const READ_LIMIT = 1048576;
 const FD_READ_LIMIT = 65536;
@@ -18,7 +19,7 @@ function pathNode(path: string): PathNode {
   return { absolute: path, relative: path };
 }
 
-function encodeBytes(text: string): { readonly __bytes: 'Bytes'; readonly data: string } {
+function encodeBytes(text: string): WireBytes {
   const bytes = new TextEncoder().encode(text);
   let binary = '';
   for (const byte of bytes) binary += String.fromCharCode(byte);

@@ -1,7 +1,11 @@
-export interface GatewayCredential {
-  readonly uid: string;
-  readonly token: string;
-}
+import type {
+  ClientFrame,
+  Credential,
+  WatchEvent,
+  WatchEventKind,
+} from '@shared/protocol';
+
+export type GatewayCredential = Credential;
 
 export interface GatewayReply {
   readonly ok: boolean;
@@ -9,13 +13,7 @@ export interface GatewayReply {
   readonly error?: string;
 }
 
-export interface GatewayEvent {
-  readonly watch: string;
-  readonly kind: string;
-  readonly path: string;
-  readonly at: number;
-  readonly seq: number;
-}
+export type GatewayEvent = WatchEvent & { readonly watch: string };
 
 export interface GatewayEndpoint {
   call(
@@ -35,6 +33,15 @@ const CALL_TIMEOUT = 10000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && Boolean(value);
+}
+
+function isWatchEventKind(value: unknown): value is WatchEventKind {
+  return (
+    value === 'created' ||
+    value === 'updated' ||
+    value === 'deleted' ||
+    value === 'renamed'
+  );
 }
 
 function defaultGatewayUrl(): string {
@@ -75,12 +82,12 @@ export class GatewayClient implements GatewayEndpoint {
       }, CALL_TIMEOUT);
       this.#pending.set(id, { resolve, timer });
 
-      const frame: Record<string, unknown> = {
+      const frame: ClientFrame = {
         kind: 'call',
         id,
         request: { name, args },
+        ...(credential === undefined ? {} : { credential }),
       };
-      if (credential !== undefined) frame['credential'] = credential;
 
       try {
         socket.send(JSON.stringify(frame));
@@ -178,7 +185,7 @@ export class GatewayClient implements GatewayEndpoint {
     const at = event['at'];
     const seq = event['seq'];
     if (
-      typeof kind !== 'string' ||
+      !isWatchEventKind(kind) ||
       typeof path !== 'string' ||
       typeof at !== 'number' ||
       typeof seq !== 'number'
