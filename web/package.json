@@ -11,7 +11,7 @@
     "typecheck": "tsc -p tsconfig.json",
     "lint": "npx eslint src test",
     "build": "node scripts/build.mjs",
-    "test": "node --import tsx --test test/application.test.ts test/layout.test.ts test/icons.test.ts test/typography.test.ts test/forms.test.ts test/chat.test.ts test/sidebar.test.ts test/chat-list.test.ts test/chat-content.test.ts test/modal.test.ts test/tabs.test.ts test/controls.test.ts test/component.test.ts test/pages.test.ts",
+    "test": "node --import tsx --test test/application.test.ts test/layout.test.ts test/icons.test.ts test/typography.test.ts test/forms.test.ts test/chat.test.ts test/sidebar.test.ts test/chat-list.test.ts test/chat-content.test.ts test/modal.test.ts test/tabs.test.ts test/controls.test.ts test/component.test.ts test/pages.test.ts test/login.test.ts test/spinner.test.ts",
     "start": "node scripts/serve.mjs",
     "dev": "npm run build && npm run start"
   },

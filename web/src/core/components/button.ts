@@ -39,6 +39,11 @@ export class ButtonComponent extends Component {
     return this.element as HTMLButtonElement;
   }
 
+  text(label: string | number): this {
+    this.element.textContent = String(label);
+    return this;
+  }
+
   onClick(listener: (event: MouseEvent) => void): this {
     this.on('click', (event) => {
       listener(event as MouseEvent);

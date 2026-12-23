@@ -91,3 +91,17 @@ test('设置按钮打开设置弹窗并显示 Tabs', async () => {
   root.dispose();
   parent.remove();
 });
+
+test('根组件卸载时会释放已打开的弹窗', () => {
+  const root = App();
+  const parent = document.createElement('div');
+  document.body.append(parent);
+  root.mount(parent);
+
+  click(query(root.element, '[aria-label="设置"]'));
+  assert.ok(document.querySelector('.xw-modal.is-open'));
+
+  root.dispose();
+  assert.ok(!document.querySelector('.xw-modal'));
+  parent.remove();
+});

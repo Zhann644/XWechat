@@ -1,0 +1,333 @@
+import {
+  Button,
+  Checkbox,
+  Column,
+  Input,
+  Row,
+  RowComponent,
+  Spinner,
+  Text,
+  type ButtonComponent,
+  type ColumnComponent,
+  type InputComponent,
+  type TextComponent,
+} from '@/core/index.js';
+
+export type AuthMode = 'login' | 'register';
+
+const FADE_DURATION = 240;
+const LOADING_DURATION = 2000;
+const SWITCH_DURATION = 700;
+const COVER_BULGE = 18;
+const COVER_RADIUS = 18;
+const COVER_PADDING = 32;
+const COVER_INSET = COVER_BULGE + COVER_PADDING;
+const COVER_LEFT = `calc(50% - ${COVER_BULGE}px)`;
+const COVER_WIDTH = `calc(50% + ${COVER_BULGE}px)`;
+
+function authShape(bulge: 'left' | 'right'): string {
+  if (bulge === 'left')
+    return [
+      'shape(',
+      'from 0% 0%,',
+      `line to calc(100% - ${COVER_RADIUS}px) 0%,`,
+      `curve to 100% ${COVER_RADIUS}px with 100% 0%,`,
+      `line to 100% calc(100% - ${COVER_RADIUS}px),`,
+      `curve to calc(100% - ${COVER_RADIUS}px) 100% with 100% 100%,`,
+      'line to 0% 100%,',
+      `curve to ${COVER_BULGE}px calc(100% - ${COVER_BULGE}px) with ${COVER_BULGE}px 100%,`,
+      `line to ${COVER_BULGE}px ${COVER_BULGE}px,`,
+      `curve to 0% 0% with ${COVER_BULGE}px 0%,`,
+      'close)',
+    ].join(' ');
+  return [
+    'shape(',
+    `from ${COVER_RADIUS}px 0%,`,
+    'line to 100% 0%,',
+    `curve to calc(100% - ${COVER_BULGE}px) ${COVER_BULGE}px with calc(100% - ${COVER_BULGE}px) 0%,`,
+    `line to calc(100% - ${COVER_BULGE}px) calc(100% - ${COVER_BULGE}px),`,
+    `curve to 100% 100% with calc(100% - ${COVER_BULGE}px) 100%,`,
+    `line to ${COVER_RADIUS}px 100%,`,
+    `curve to 0% calc(100% - ${COVER_RADIUS}px) with 0% 100%,`,
+    `line to 0% ${COVER_RADIUS}px,`,
+    `curve to ${COVER_RADIUS}px 0% with 0% 0%,`,
+    'close)',
+  ].join(' ');
+}
+
+function authInput(placeholder: string, type: string): InputComponent {
+  return Input()
+    .placeholder(placeholder)
+    .type(type)
+    .height(36)
+    .padding('0 10px')
+    .borderRadius(8)
+    .fontSize(12);
+}
+
+function field(label: string, control: InputComponent): ColumnComponent {
+  return Column(
+    Text(label).color('var(--xw-text-muted)').fontSize(12).fontWeight(500),
+    control,
+  ).gap(6);
+}
+
+function LoginForm(onSubmit: () => void): ColumnComponent {
+  return Column(
+    Text('登录')
+      .color('var(--xw-text)')
+      .fontSize(22)
+      .fontWeight(650)
+      .attr('data-testid', 'login-title'),
+    Text('欢迎回到 XWechat').color('var(--xw-text-muted)').fontSize(11),
+    field('邮箱', authInput('you@example.com', 'email')),
+    field('密码', authInput('请输入密码', 'password')),
+    Row(
+      Checkbox(),
+      Text('记住我').color('var(--xw-text-muted)').fontSize(12),
+    ).gap(8),
+    Button('登录')
+      .width('100%')
+      .onClick(onSubmit)
+      .attr('data-testid', 'login-submit'),
+  )
+    .gap(14)
+    .attr('data-testid', 'login-form');
+}
+
+function RegisterForm(onSubmit: () => void): ColumnComponent {
+  return Column(
+    Text('注册')
+      .color('var(--xw-text)')
+      .fontSize(22)
+      .fontWeight(650)
+      .attr('data-testid', 'register-title'),
+    Text('创建一个新的 XWechat 账号')
+      .color('var(--xw-text-muted)')
+      .fontSize(11),
+    field('昵称', authInput('请输入昵称', 'text')),
+    field('邮箱', authInput('you@example.com', 'email')),
+    field('密码', authInput('至少 8 位', 'password')),
+    Row(
+      Checkbox(),
+      Text('我同意服务条款').color('var(--xw-text-muted)').fontSize(12),
+    ).gap(8),
+    Button('注册')
+      .width('100%')
+      .onClick(onSubmit)
+      .attr('data-testid', 'register-submit'),
+  )
+    .gap(12)
+    .attr('data-testid', 'register-form');
+}
+
+export class LoginComponent extends RowComponent {
+  readonly #content: RowComponent;
+  readonly #loader: ColumnComponent;
+  readonly #loadingText: TextComponent;
+  readonly #loginForm: ColumnComponent;
+  readonly #registerForm: ColumnComponent;
+  readonly #cover: ColumnComponent;
+  readonly #coverTitle: TextComponent;
+  readonly #coverDescription: TextComponent;
+  readonly #coverButton: ButtonComponent;
+  #mode: AuthMode = 'login';
+  #loading = false;
+  #onDone: (() => void) | undefined;
+  #fadeTimer: ReturnType<typeof setTimeout> | undefined;
+  #finishTimer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor() {
+    super();
+    this.flex(1)
+      .min_height(0)
+      .position('relative')
+      .alignItems('stretch')
+      .overflow('hidden');
+
+    const loginForm = LoginForm(() => this.submit())
+      .flex(1)
+      .min_width(0)
+      .padding('36px 32px 36px 40px')
+      .style('transition', 'opacity 520ms var(--xw-ease)')
+      .style('opacity', '1');
+    const registerForm = RegisterForm(() => this.submit())
+      .flex(1)
+      .min_width(0)
+      .padding('36px 40px 36px 32px')
+      .style('transition', 'opacity 520ms var(--xw-ease)')
+      .style('opacity', '0');
+
+    const coverBrand = Text('XWechat')
+      .color('var(--xw-text)')
+      .fontSize(18)
+      .fontWeight(700);
+    const coverTitle = Text('还没有账号？')
+      .color('var(--xw-text)')
+      .fontSize(18)
+      .fontWeight(650);
+    const coverDescription = Text('注册一个账号，开始使用 XWechat')
+      .color('var(--xw-text-muted)')
+      .fontSize(11)
+      .lineHeight(1.7);
+    const coverButton = Button('去注册')
+      .height(36)
+      .padding('0 16px')
+      .onClick(() => this.toggle());
+    coverButton.attr('data-testid', 'auth-switch');
+
+    const cover = Column(coverBrand, coverTitle, coverDescription, coverButton)
+      .position('absolute')
+      .top(0)
+      .left(COVER_LEFT)
+      .width(COVER_WIDTH)
+      .height('100%')
+      .padding(`36px ${COVER_PADDING}px 36px ${COVER_INSET}px`)
+      .gap(12)
+      .alignItems('flex-start')
+      .justifyContent('center')
+      .background('linear-gradient(145deg, #303036, #1b1b1f)')
+      .style(
+        'filter',
+        'drop-shadow(0 18px 48px rgba(0, 0, 0, 0.45)) drop-shadow(0 0 1px rgba(255, 255, 255, 0.22))',
+      )
+      .style('clip-path', authShape('left'))
+      .style(
+        'transition',
+        `left ${SWITCH_DURATION}ms var(--xw-ease), clip-path ${SWITCH_DURATION}ms var(--xw-ease), padding-left ${SWITCH_DURATION}ms var(--xw-ease), padding-right ${SWITCH_DURATION}ms var(--xw-ease)`,
+      );
+    cover.attr('data-testid', 'auth-cover');
+
+    const forms = Row(loginForm, registerForm)
+      .flex(1)
+      .min_width(0)
+      .min_height(0)
+      .alignItems('stretch');
+    const content = Row(forms, cover)
+      .flex(1)
+      .min_height(0)
+      .position('relative')
+      .alignItems('stretch')
+      .overflow('hidden')
+      .style(
+        'transition',
+        `opacity ${FADE_DURATION}ms var(--xw-ease), transform ${FADE_DURATION}ms var(--xw-ease)`,
+      )
+      .style('opacity', '1')
+      .style('transform', 'translateY(0px)');
+    content.attr('data-testid', 'auth-content');
+
+    const loadingText = Text('正在加载...')
+      .color('var(--xw-text-muted)')
+      .fontSize(12.5);
+    const loader = Column(Spinner().size(28), loadingText)
+      .position('absolute')
+      .top(0)
+      .right(0)
+      .bottom(0)
+      .left(0)
+      .alignItems('center')
+      .justifyContent('center')
+      .gap(14)
+      .style('opacity', '0')
+      .style('pointer-events', 'none')
+      .style('transition', 'opacity 240ms var(--xw-ease)');
+    loader.attr('data-testid', 'auth-loading');
+
+    this.#content = content;
+    this.#loader = loader;
+    this.#loadingText = loadingText;
+    this.#loginForm = loginForm;
+    this.#registerForm = registerForm;
+    this.#cover = cover;
+    this.#coverTitle = coverTitle;
+    this.#coverDescription = coverDescription;
+    this.#coverButton = coverButton;
+
+    this.addChild(content);
+    this.addChild(loader);
+  }
+
+  get mode(): AuthMode {
+    return this.#mode;
+  }
+
+  onDone(listener: () => void): this {
+    this.#onDone = listener;
+    return this;
+  }
+
+  toggle(): this {
+    if (this.#loading) return this;
+    this.#mode = this.#mode === 'login' ? 'register' : 'login';
+    const register = this.#mode === 'register';
+
+    this.#cover.style('left', register ? '0%' : COVER_LEFT);
+    this.#cover.style(
+      'padding-left',
+      `${register ? COVER_PADDING : COVER_INSET}px`,
+    );
+    this.#cover.style(
+      'padding-right',
+      `${register ? COVER_INSET : COVER_PADDING}px`,
+    );
+    this.#cover.style(
+      'clip-path',
+      register ? authShape('right') : authShape('left'),
+    );
+    this.#loginForm.style('opacity', register ? '0' : '1');
+    this.#registerForm.style('opacity', register ? '1' : '0');
+    this.#coverTitle.text(register ? '已有账号？' : '还没有账号？');
+    this.#coverDescription.text(
+      register
+        ? '登录已有账号，继续使用 XWechat'
+        : '注册一个账号，开始使用 XWechat',
+    );
+    this.#coverButton.text(register ? '去登录' : '去注册');
+    return this;
+  }
+
+  protected override onUnmount(): void {
+    this.clearTimers();
+  }
+
+  protected override onDispose(): void {
+    this.clearTimers();
+  }
+
+  private submit(): void {
+    if (this.#loading) return;
+    this.#loading = true;
+    this.#loadingText.text(
+      this.#mode === 'login' ? '正在登录，请稍候...' : '正在注册，请稍候...',
+    );
+    this.#content
+      .style('pointer-events', 'none')
+      .style('opacity', '0')
+      .style('transform', 'translateY(-24px)');
+
+    this.#fadeTimer = setTimeout(() => {
+      this.#fadeTimer = undefined;
+      this.#loader.style('opacity', '1');
+      this.#finishTimer = setTimeout(() => {
+        this.#finishTimer = undefined;
+        this.#onDone?.();
+      }, LOADING_DURATION);
+    }, FADE_DURATION);
+  }
+
+  private clearTimers(): void {
+    if (this.#fadeTimer !== undefined) {
+      clearTimeout(this.#fadeTimer);
+      this.#fadeTimer = undefined;
+    }
+    if (this.#finishTimer !== undefined) {
+      clearTimeout(this.#finishTimer);
+      this.#finishTimer = undefined;
+    }
+  }
+}
+
+export function Login(): LoginComponent {
+  return new LoginComponent();
+}
