@@ -310,6 +310,7 @@ Button(123)
 
 | 成员 | 说明 |
 |---|---|
+| `.text(label)` | 修改按钮文字 |
 | `.onClick(listener)` | 注册点击监听 |
 | `.buttonElement` | 原始 `HTMLButtonElement` |
 
@@ -362,6 +363,24 @@ IconButton('trash', '删除').variant('danger');
 
 ---
 
+## Spinner
+
+持续旋转的环形加载条：
+
+```ts
+Spinner();
+Spinner().size(24);
+```
+
+| 方法/成员 | 说明 |
+|---|---|
+| `Spinner()` | 创建环形加载条 |
+| `.size(size)` | 设置宽高，默认 16 |
+
+基础样式使用 `role="status"` 和 `aria-label="加载中"`。
+
+---
+
 ## Modal
 
 ```ts
@@ -373,15 +392,27 @@ modal.close();
 | 方法/成员 | 说明 |
 |---|---|
 | `Modal(content)` | 接收一个 `Component` 作为弹窗内容，创建即弹出 |
+| `.panelWidth(size)` | 设置弹窗面板宽度 |
+| `.panelHeight(size)` | 设置弹窗面板高度 |
+| `.contentPadding(size)` | 设置内容区域内边距，传 `0` 可让内容铺满弹窗 |
+| `.showClose(show)` | 显示或隐藏右上角关闭按钮，默认显示 |
 | `.close()` | 播放退出动画，结束后释放弹窗 |
 | `.isOpen` | 是否处于打开状态 |
 
-弹窗由基础元件提供：
+弹窗使用原生 `<dialog>`，由浏览器提供：
+
+- 顶层显示
+- 焦点限制
+- 背景 inert
+- Escape 关闭
+- 关闭后焦点归还
+
+弹窗自身提供：
 
 - 固定高度和宽度，内容超高时在内部滚动
-- 固定覆盖层和模糊背景
+- `::backdrop` 模糊背景
 - 进入、退出动画
-- 右上角关闭按钮
+- 可选右上角关闭按钮（`.showClose(false)` 隐藏）
 - 内容区域自动布局
 
 弹窗是临时元件，创建时自动挂载。关闭动画结束后会释放，不能再次打开。
