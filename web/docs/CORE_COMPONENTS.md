@@ -615,6 +615,5 @@ App 层只负责组合和调用方法，不注册 CSS、不依赖业务 CSS 类�
 cd web
 npm run lint
 npm run typecheck
-npm test
 npm run build
 ```

@@ -153,7 +153,6 @@ Text('很长的文本').ellipsis();
 ```bash
 npm run typecheck
 npm run lint
-npm test
 npm run build
 ```
 
