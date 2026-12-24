@@ -30,6 +30,7 @@ import type {
 } from '@/app/backend/chat.js';
 import type { GroupVisibility } from '@/app/domain.js';
 import type { ChatState } from '@/app/state.js';
+import { reportError } from '@/app/report-error.js';
 
 const PERMISSION_LABELS: Readonly<Record<GroupPermission, string>> = {
   'group.read': '查看群资料',
@@ -98,6 +99,7 @@ const PERMISSION_GROUPS: ReadonlyArray<{
 const PERMISSION_LABEL_WIDTH = 164;
 const ROLE_COLUMN_WIDTH = 100;
 const SYSTEM_ROLES = ['owner', 'admin', 'member', 'visitor'];
+const ROLE_ID_PATTERN = /^[A-Za-z0-9_@.+:-]+$/;
 
 function roleLabel(name: string): string {
   if (name === 'owner') return '群主';
@@ -109,6 +111,11 @@ function roleLabel(name: string): string {
 
 function isSystemRole(name: string): boolean {
   return SYSTEM_ROLES.includes(name);
+}
+
+function isValidRoleId(name: string): boolean {
+  if (name === '' || name === '.' || name === '..') return false;
+  return ROLE_ID_PATTERN.test(name);
 }
 
 function hint(text: string): TextComponent {
@@ -443,7 +450,7 @@ class GroupSettingsContentComponent extends ColumnComponent {
         .color('var(--xw-text)')
         .fontSize(13)
         .fontWeight(600),
-      hint('系统角色不可改名或删除；自定义角色可修改角色 ID、rank 和权限，未被成员使用时可删除。'),
+      hint('角色 ID 仅支持英文字母、数字和 _ @ . + : -；系统角色不可改名或删除，自定义角色未被成员使用时可删除。'),
       Row(
         Field('角色 ID', idInput).controlWidth(150),
         Field('rank', rankInput).controlWidth(80),
@@ -632,7 +639,8 @@ class GroupSettingsContentComponent extends ColumnComponent {
         name,
       );
       if (!updated.ok) {
-        this.finishUpdate(updated.error ?? '保存群名失败');
+        reportError('group-settings', updated.error);
+        this.finishUpdate('保存失败，请稍后重试');
         return;
       }
     }
@@ -645,7 +653,8 @@ class GroupSettingsContentComponent extends ColumnComponent {
         gxid,
       );
       if (!updated.ok) {
-        this.finishUpdate(updated.error ?? '保存群号失败');
+        reportError('group-settings', updated.error);
+        this.finishUpdate('保存失败，请稍后重试');
         return;
       }
     }
@@ -658,7 +667,8 @@ class GroupSettingsContentComponent extends ColumnComponent {
         visibility,
       );
       if (!updated.ok) {
-        this.finishUpdate(updated.error ?? '保存可见性失败');
+        reportError('group-settings', updated.error);
+        this.finishUpdate('保存失败，请稍后重试');
         return;
       }
     }
@@ -666,7 +676,8 @@ class GroupSettingsContentComponent extends ColumnComponent {
     this.#busy = false;
     if (this.#save !== undefined) this.#save.buttonElement.disabled = false;
     if (this.isDisposed) return;
-    await this.#state.refreshGroups();
+    const refreshed = await this.#state.refreshGroups();
+    if (!refreshed.ok) reportError('group-refresh', refreshed.error);
     if (this.isDisposed) return;
     this.#onDone();
   }
@@ -683,7 +694,8 @@ class GroupSettingsContentComponent extends ColumnComponent {
     if (this.isDisposed) return;
     if (!updated.ok) {
       control.checked = !checked;
-      this.showError(updated.error ?? '修改自助加入失败');
+      reportError('group-settings', updated.error);
+      this.showError('修改自助加入失败，请稍后重试');
       return;
     }
     const role = this.roleOf('visitor');
@@ -711,7 +723,8 @@ class GroupSettingsContentComponent extends ColumnComponent {
     if (this.isDisposed) return;
     if (!updated.ok) {
       dropdown.value = member.role;
-      this.showError(updated.error ?? '修改成员角色失败');
+      reportError('group-settings', updated.error);
+      this.showError('修改成员角色失败，请稍后重试');
       return;
     }
     member.role = role;
@@ -733,7 +746,8 @@ class GroupSettingsContentComponent extends ColumnComponent {
     if (this.isDisposed) return;
     if (!updated.ok) {
       checkbox.checked = !checked;
-      this.showError(updated.error ?? '修改角色权限失败');
+      reportError('group-settings', updated.error);
+      this.showError('修改角色权限失败，请稍后重试');
       return;
     }
     this.setLocalPermission(role, permission, checked);
@@ -749,10 +763,25 @@ class GroupSettingsContentComponent extends ColumnComponent {
     input: InputComponent,
   ): Promise<void> {
     this.clearError();
-    const rank = Number(input.value);
-    if (!Number.isInteger(rank) || rank < 0 || rank > 999) {
+    const value = input.value.trim();
+    const rank = Number(value);
+    if (
+      value === '' ||
+      !Number.isInteger(rank) ||
+      rank < 0 ||
+      rank > 999
+    ) {
       input.value = String(role.rank);
       this.showError('rank 必须是 0 到 999 的整数');
+      return;
+    }
+    if (
+      this.#roles.some(
+        (item) => item.name !== role.name && item.rank === rank,
+      )
+    ) {
+      input.value = String(role.rank);
+      this.showError('rank 已被其他角色使用');
       return;
     }
     const updated = await this.#state.setRoleRank(
@@ -763,7 +792,8 @@ class GroupSettingsContentComponent extends ColumnComponent {
     if (this.isDisposed) return;
     if (!updated.ok) {
       input.value = String(role.rank);
-      this.showError(updated.error ?? '修改角色 rank 失败');
+      reportError('group-settings', updated.error);
+      this.showError('修改角色 rank 失败，请稍后重试');
       return;
     }
     role.rank = rank;
@@ -775,17 +805,27 @@ class GroupSettingsContentComponent extends ColumnComponent {
   ): Promise<void> {
     this.clearError();
     const name = idInput.value.trim();
-    const rank = Number(rankInput.value);
-    if (name === '' || name === 'owner' || name.includes('/')) {
-      this.showError('请输入合法的角色 ID');
+    const rankValue = rankInput.value.trim();
+    const rank = Number(rankValue);
+    if (!isValidRoleId(name)) {
+      this.showError('角色 ID 只能包含英文字母、数字和 _ @ . + : -');
       return;
     }
     if (this.#roles.some((role) => role.name === name)) {
       this.showError('该角色 ID 已存在');
       return;
     }
-    if (!Number.isInteger(rank) || rank < 0 || rank > 999) {
+    if (
+      rankValue === '' ||
+      !Number.isInteger(rank) ||
+      rank < 0 ||
+      rank > 999
+    ) {
       this.showError('rank 必须是 0 到 999 的整数');
+      return;
+    }
+    if (this.#roles.some((role) => role.rank === rank)) {
+      this.showError('rank 已被其他角色使用');
       return;
     }
     const updated = await this.#state.setRoleRank(
@@ -795,7 +835,8 @@ class GroupSettingsContentComponent extends ColumnComponent {
     );
     if (this.isDisposed) return;
     if (!updated.ok) {
-      this.showError(updated.error ?? '添加角色失败');
+      reportError('group-settings', updated.error);
+      this.showError('添加角色失败，请稍后重试');
       return;
     }
     this.#onReload(2);
@@ -810,6 +851,7 @@ class GroupSettingsContentComponent extends ColumnComponent {
     if (nextName === role.name) return;
     if (
       nextName === '' ||
+      !isValidRoleId(nextName) ||
       isSystemRole(nextName) ||
       this.#roles.some((item) => item.name === nextName)
     ) {
@@ -825,7 +867,8 @@ class GroupSettingsContentComponent extends ColumnComponent {
     if (this.isDisposed) return;
     if (!updated.ok) {
       input.value = role.name;
-      this.showError(updated.error ?? '修改角色 ID 失败');
+      reportError('group-settings', updated.error);
+      this.showError('修改角色 ID 失败，请稍后重试');
       return;
     }
     this.#onReload(2);
@@ -843,7 +886,8 @@ class GroupSettingsContentComponent extends ColumnComponent {
     );
     if (this.isDisposed) return;
     if (!updated.ok) {
-      this.showError(updated.error ?? '删除角色失败');
+      reportError('group-settings', updated.error);
+      this.showError('删除角色失败，请稍后重试');
       return;
     }
     this.#onReload(2);
@@ -906,10 +950,10 @@ class GroupSettingsContentComponent extends ColumnComponent {
     );
   }
 
-  private finishUpdate(error: string | undefined): void {
+  private finishUpdate(hint: string): void {
     this.#busy = false;
     if (this.#save !== undefined) this.#save.buttonElement.disabled = false;
-    if (error !== undefined) this.showError(error);
+    this.showError(hint);
   }
 
   private showError(message: string): void {
@@ -969,6 +1013,7 @@ export class GroupSettingsComponent extends ColumnComponent {
     if (this.isDisposed) return;
     this.#loadingData = false;
     if (!loaded.ok || loaded.details === undefined) {
+      reportError('group-settings', loaded.error);
       this.#loading.display('none');
       this.#body.display('flex');
       const retry = Button('重试').height(34).padding('0 14px');
@@ -980,7 +1025,7 @@ export class GroupSettingsComponent extends ColumnComponent {
           .color('var(--xw-text)')
           .fontSize(16)
           .fontWeight(650),
-        Text(loaded.error ?? '请稍后重试')
+        Text('请稍后重试')
           .color('var(--xw-danger)')
           .fontSize(12)
           .lineHeight(1.6),

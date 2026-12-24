@@ -23,6 +23,7 @@ import type {
   AuthOutcome,
   AuthService,
 } from '@/app/backend/auth.js';
+import { reportError } from '@/app/report-error.js';
 
 export type AuthMode = 'login' | 'register';
 
@@ -35,6 +36,30 @@ const COVER_PADDING = 32;
 const COVER_INSET = COVER_BULGE + COVER_PADDING;
 const COVER_LEFT = `calc(50% - ${COVER_BULGE}px)`;
 const COVER_WIDTH = `calc(50% + ${COVER_BULGE}px)`;
+
+function loginFailureHint(error: string | undefined): string {
+  if (error === 'permission denied' || error === 'invalid argument')
+    return '账号或密码错误';
+  if (
+    error === '请输入账号标识和密码' ||
+    error === 'UXID 至少需要 11 个字符' ||
+    error === '找不到该 UXID' ||
+    error === '当前已经登录'
+  )
+    return error;
+  return '登录失败，请稍后重试';
+}
+
+function registerFailureHint(error: string | undefined): string {
+  if (
+    error === '请输入密码' ||
+    error === 'UXID 至少需要 11 个字符' ||
+    error === '当前已经登录' ||
+    error === '注册后缺少账号信息'
+  )
+    return error;
+  return '注册失败，请稍后重试';
+}
 
 function authShape(bulge: 'left' | 'right'): string {
   if (bulge === 'left')
@@ -400,6 +425,7 @@ export class LoginComponent extends RowComponent {
     void this.runAuth(
       () => auth.login(identifier, password),
       '正在登录，请稍候...',
+      loginFailureHint,
     );
   }
 
@@ -417,12 +443,14 @@ export class LoginComponent extends RowComponent {
     void this.runAuth(
       () => auth.register(nickname, email, uxid, password),
       '正在注册，请稍候...',
+      registerFailureHint,
     );
   }
 
   private async runAuth(
     request: () => Promise<AuthOutcome>,
     text: string,
+    failureHint: (error: string | undefined) => string,
   ): Promise<void> {
     if (this.#loading) return;
     this.beginLoading(text);
@@ -432,7 +460,11 @@ export class LoginComponent extends RowComponent {
       this.#onDone?.();
       return;
     }
-    this.fail(result.error ?? '操作失败');
+    reportError(
+      this.#mode === 'login' ? 'login' : 'register',
+      result.error,
+    );
+    this.fail(failureHint(result.error));
   }
 
   private beginLoading(text: string, completeAfter?: number): void {

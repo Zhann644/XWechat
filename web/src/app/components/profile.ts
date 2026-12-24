@@ -10,6 +10,7 @@ import {
 } from '@/core/index.js';
 import { Avatar } from '@/app/components/avatar.js';
 import type { AuthService } from '@/app/backend/auth.js';
+import { reportError } from '@/app/report-error.js';
 
 function initialsOf(name: string): string {
   const first = Array.from(name.trim())[0];
@@ -126,10 +127,11 @@ export class ProfileDialogComponent extends ColumnComponent {
     const result = await this.#auth.loadProfile();
     if (this.isDisposed) return;
     if (!result.ok || result.profile === undefined) {
+      reportError('profile', result.error);
       this.#nickname.text('无法读取昵称');
       this.#uxid.text('无法读取 UXID');
       this.#email.text('无法读取邮箱');
-      this.showError(result.error ?? '无法读取个人资料');
+      this.showError('无法读取个人资料，请稍后重试');
       return;
     }
 
@@ -151,8 +153,10 @@ export class ProfileDialogComponent extends ColumnComponent {
     this.#busy = false;
     if (this.isDisposed) return;
     this.#logout.buttonElement.disabled = false;
-    if (!result.ok)
-      this.showError(result.error ?? '退出登录失败');
+    if (!result.ok) {
+      reportError('profile-logout', result.error);
+      this.showError('退出登录失败，请稍后重试');
+    }
   }
 
   private showError(message: string): void {

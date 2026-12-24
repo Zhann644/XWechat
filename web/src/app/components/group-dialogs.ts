@@ -17,6 +17,7 @@ import {
   type GroupVisibility,
 } from '@/app/domain.js';
 import type { ChatState } from '@/app/state.js';
+import { reportError } from '@/app/report-error.js';
 
 function formInput(placeholder: string): InputComponent {
   return Input()
@@ -149,7 +150,8 @@ export class CreateGroupDialogComponent extends ColumnComponent {
       this.#onDone();
       return;
     }
-    this.showError(result.error ?? '创建群聊失败');
+    reportError('create-group', result.error);
+    this.showError('创建群聊失败，请稍后重试');
   }
 
   private showError(message: string): void {
@@ -223,7 +225,8 @@ export class JoinPublicGroupDialogComponent extends ColumnComponent {
       this.#onDone();
       return;
     }
-    this.showError(result.error ?? '加入公开群聊失败');
+    reportError('join-public-group', result.error);
+    this.showError('加入群聊失败，请稍后重试');
   }
 
   private showError(message: string): void {
@@ -318,7 +321,8 @@ export class JoinGroupDialogComponent extends ColumnComponent {
       this.#onDone();
       return;
     }
-    this.showError(result.error ?? '加入群聊失败');
+    reportError('join-group', result.error);
+    this.showError('加入群聊失败，请稍后重试');
   }
 
   private showError(message: string): void {

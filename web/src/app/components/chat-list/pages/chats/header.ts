@@ -15,6 +15,7 @@ import {
   JoinPublicGroupDialog,
 } from '@/app/components/group-dialogs.js';
 import type { ChatState } from '@/app/state.js';
+import { reportError } from '@/app/report-error.js';
 
 export class ChatListHeaderComponent extends ColumnComponent {
   readonly #state: ChatState;
@@ -64,7 +65,7 @@ export class ChatListHeaderComponent extends ColumnComponent {
       if (value === 'create-group') this.openCreateGroup();
       else if (value === 'join-public') this.openJoinPublicGroup();
       else if (value === 'join-invite') this.openJoinGroup();
-      else if (value === 'refresh') void this.#state.refreshGroups();
+      else if (value === 'refresh') void this.refreshGroups();
     });
 
     const actions = Row(search, menu).alignItems('center');
@@ -99,6 +100,11 @@ export class ChatListHeaderComponent extends ColumnComponent {
   private sync(): void {
     if (this.#search.value !== this.#state.query.value)
       this.#search.value = this.#state.query.value;
+  }
+
+  private async refreshGroups(): Promise<void> {
+    const result = await this.#state.refreshGroups();
+    if (!result.ok) reportError('group-refresh', result.error);
   }
 
   private openCreateGroup(): void {

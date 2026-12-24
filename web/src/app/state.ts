@@ -1,4 +1,5 @@
 import { Signal } from '@/core/index.js';
+import { reportError } from '@/app/report-error.js';
 import type {
   AuthService,
   AuthSession,
@@ -383,7 +384,11 @@ export class ChatState {
     const chat = this.#chat;
     if (chat === undefined) return;
     const sent = await chat.sendMessage(gid, content);
-    if (sent.ok) await this.refreshMessages(gid);
+    if (!sent.ok) {
+      reportError('message-send', sent.error);
+      return;
+    }
+    await this.refreshMessages(gid);
   }
 
   private handleSession(session: AuthSession | undefined): void {
@@ -411,6 +416,7 @@ export class ChatState {
     if (auth.session.value === undefined) return;
 
     if (!loaded.ok) {
+      reportError('conversation-load', loaded.error);
       this.conversations.value = [];
       this.messages.value = {};
       this.activeId.value = '';
@@ -441,7 +447,10 @@ export class ChatState {
     const chat = this.#chat;
     if (chat === undefined) return;
     const loaded = await chat.loadMessages(gid);
-    if (!loaded.ok) return;
+    if (!loaded.ok) {
+      reportError('message-load', loaded.error);
+      return;
+    }
 
     const uid = this.auth?.session.value?.uid ?? '';
     const messages = loaded.messages.map((message) =>
