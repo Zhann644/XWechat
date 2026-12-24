@@ -100,6 +100,7 @@ export class ModalComponent extends Component {
   readonly #content: ColumnComponent;
   readonly #closeButton: IconButtonComponent;
   #open = true;
+  #closeOnEscape = true;
   #closeTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(content: Component) {
@@ -126,7 +127,7 @@ export class ModalComponent extends Component {
     this.mount();
     this.on('cancel', (event) => {
       event.preventDefault();
-      this.close();
+      if (this.#closeOnEscape) this.close();
     });
     this.showModal();
     this.toggleClass('is-open', true);
@@ -153,6 +154,11 @@ export class ModalComponent extends Component {
 
   showClose(show = true): this {
     this.#closeButton.display(show ? 'inline-flex' : 'none');
+    return this;
+  }
+
+  closeOnEscape(enabled = true): this {
+    this.#closeOnEscape = enabled;
     return this;
   }
 

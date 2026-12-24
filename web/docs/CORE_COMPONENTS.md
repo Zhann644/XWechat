@@ -279,6 +279,24 @@ Input()
 
 ---
 
+## Field
+
+标签 + 控件的表单项封装：
+
+```ts
+Field('群聊名称', Input().placeholder('群聊名称'));
+Field('账号', Input()).labelPosition('top');
+```
+
+| 方法 | 说明 |
+|---|---|
+| `.labelPosition('left' \| 'top')` | 标签在控件左侧（设置页默认）或上方（登录/表单） |
+| `.controlWidth(size)` | 固定控件区域宽度，设置页常用来让右侧控件对齐 |
+
+左侧模式下标签与控件同一行，控件靠右；`top` 模式下标签在上、控件占满宽度。
+
+---
+
 ## TextArea
 
 ```ts
@@ -311,6 +329,7 @@ Button(123)
 | 成员 | 说明 |
 |---|---|
 | `.text(label)` | 修改按钮文字 |
+| `.variant('primary' \| 'danger')` | 视觉变体，默认 `primary` |
 | `.onClick(listener)` | 注册点击监听 |
 | `.buttonElement` | 原始 `HTMLButtonElement` |
 
@@ -396,6 +415,7 @@ modal.close();
 | `.panelHeight(size)` | 设置弹窗面板高度 |
 | `.contentPadding(size)` | 设置内容区域内边距，传 `0` 可让内容铺满弹窗 |
 | `.showClose(show)` | 显示或隐藏右上角关闭按钮，默认显示 |
+| `.closeOnEscape(enabled)` | 是否允许 Escape 关闭，默认允许 |
 | `.close()` | 播放退出动画，结束后释放弹窗 |
 | `.isOpen` | 是否处于打开状态 |
 
@@ -404,7 +424,7 @@ modal.close();
 - 顶层显示
 - 焦点限制
 - 背景 inert
-- Escape 关闭
+- Escape 关闭（可用 `.closeOnEscape(false)` 禁用）
 - 关闭后焦点归还
 
 弹窗自身提供：
@@ -531,12 +551,16 @@ const theme = Dropdown()
 | 方法/成员 | 说明 |
 |---|---|
 | `.placeholder(value)` | 未选择时的提示文字 |
+| `.trigger(component)` | 使用自定义触发控件，替代默认下拉框 |
+| `.rotateTrigger(degrees)` | 打开时旋转触发控件，关闭时转回 |
+| `.menuAlign('left' \| 'right')` | 菜单相对触发控件的对齐方向，默认左侧 |
 | `.item(label, value?)` | 添加一个菜单项，省略 value 时使用 label |
 | `.onChange(listener)` | 用户选择选项时触发 |
 | `.value` | 读取或设置当前选中值 |
 | `.open()` | 打开下拉菜单 |
 | `.close()` | 关闭下拉菜单 |
 | `.toggle()` | 切换打开状态 |
+| `.disabled(disabled)` | 禁用触发器 |
 | `.isOpen` | 当前是否打开 |
 
 点击外部或按 `Escape` 会关闭菜单。
@@ -560,6 +584,7 @@ Row(remember, Text('记住我')).gap(8);
 | `Checkbox()` | 复选框 |
 | `.checked` | 读取或设置选中状态 |
 | `.onChange(listener)` | 选中状态变化时触发 |
+| `.disabled(disabled)` | 禁用勾选框 |
 
 标签文字在外部通过 `Row` 组合，不内置在控件里。
 
@@ -580,6 +605,7 @@ Row(enabled, Text('启用通知')).gap(8);
 | `Switch()` | 开关 |
 | `.checked` | 读取或设置选中状态 |
 | `.onChange(listener)` | 选中状态变化时触发 |
+| `.disabled(disabled)` | 禁用开关 |
 
 标签文字在外部通过 `Row` 组合，不内置在控件里。
 

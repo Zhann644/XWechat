@@ -100,6 +100,11 @@ export class SwitchComponent extends Component {
     this.#input.on('change', () => listener(this.checked));
     return this;
   }
+
+  disabled(disabled = true): this {
+    (this.#input.element as HTMLInputElement).disabled = disabled;
+    return this;
+  }
 }
 
 export function Switch(): SwitchComponent {

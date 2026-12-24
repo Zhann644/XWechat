@@ -2,15 +2,12 @@ import {
   Checkbox,
   Column,
   Dropdown,
-  Empty,
+  Field,
   Input,
-  Row,
   Switch,
   Tabs,
   Text,
   type ColumnComponent,
-  type Component,
-  type RowComponent,
 } from '@/core/index.js';
 
 const SETTINGS_TABS = [
@@ -34,22 +31,6 @@ const SETTINGS_LINES = Array.from(
     `第 ${index + 1} 行：这里是一段用于测试滚动的设置说明，内容足够长时可以滚动查看。`,
 ).join('\n\n');
 
-function field(
-  label: string,
-  control: Component,
-): RowComponent {
-  return Row(
-    Text(label)
-      .color('var(--xw-text-muted)')
-      .fontSize(12.5)
-      .fontWeight(500),
-    Empty(),
-    Column(control).width(170).shrink(0).alignItems('flex-end'),
-  )
-    .gap(12)
-    .alignItems('center');
-}
-
 export function Settings(): ColumnComponent {
   const title = Text('设置')
     .color('var(--xw-text)')
@@ -57,7 +38,7 @@ export function Settings(): ColumnComponent {
     .fontWeight(600);
 
   const controls = Column(
-    field(
+    Field(
       '设备名称',
       Input()
         .placeholder('输入设备名称')
@@ -65,16 +46,16 @@ export function Settings(): ColumnComponent {
         .padding('0 10px')
         .borderRadius(8)
         .fontSize(12),
-    ),
-    field(
+    ).controlWidth(170),
+    Field(
       '主题',
       Dropdown()
         .placeholder('选择主题')
         .item('深色', 'dark')
         .item('浅色', 'light'),
-    ),
-    field('记住登录状态', Checkbox()),
-    field('启用通知', Switch()),
+    ).controlWidth(170),
+    Field('记住登录状态', Checkbox()).controlWidth(170),
+    Field('启用通知', Switch()).controlWidth(170),
   ).gap(24);
 
   const tabs = Tabs().tab('控件', controls);

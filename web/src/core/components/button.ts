@@ -1,6 +1,8 @@
 import { Component } from '@/core/component.js';
 import { registerStyle } from '@/core/style.js';
 
+export type ButtonVariant = 'primary' | 'danger';
+
 registerStyle(
   'button',
   `
@@ -24,6 +26,24 @@ registerStyle(
   .xw-button:hover:not(:disabled) { background: var(--xw-primary-hover); }
   .xw-button:active:not(:disabled) { background: var(--xw-primary-active); }
   .xw-button:focus-visible { outline: 2px solid var(--xw-primary-ring); outline-offset: 2px; }
+  .xw-button.is-danger {
+    border-color: var(--xw-danger);
+    background: var(--xw-danger);
+    color: var(--xw-primary-text);
+  }
+  .xw-button.is-danger:hover:not(:disabled) {
+    border-color: var(--xw-danger-hover);
+    background: var(--xw-danger-hover);
+  }
+  .xw-button.is-danger:active:not(:disabled) {
+    border-color: var(--xw-danger-active);
+    background: var(--xw-danger-active);
+  }
+  .xw-button.is-danger:disabled {
+    border-color: transparent;
+    background: var(--xw-danger-disabled);
+    color: var(--xw-text-faint);
+  }
   `,
 );
 
@@ -48,6 +68,11 @@ export class ButtonComponent extends Component {
     this.on('click', (event) => {
       listener(event as MouseEvent);
     });
+    return this;
+  }
+
+  variant(variant: ButtonVariant): this {
+    this.toggleClass('is-danger', variant === 'danger');
     return this;
   }
 }

@@ -15,6 +15,9 @@ const THEME_CSS = `
   --xw-focus: rgba(255, 255, 255, 0.34);
   --xw-overlay: rgba(0, 0, 0, 0.55);
   --xw-danger: #d17a7a;
+  --xw-danger-hover: #e08c8c;
+  --xw-danger-active: #bd6868;
+  --xw-danger-disabled: rgba(209, 122, 122, 0.4);
   --xw-primary: #f0f0f1;
   --xw-primary-hover: #ffffff;
   --xw-primary-active: #d4d4d8;

@@ -1,5 +1,5 @@
 import { Component } from '@/core/component.js';
-import { Button, type ButtonComponent } from '@/core/components/button.js';
+import { Button, ButtonComponent } from '@/core/components/button.js';
 import { Icon } from '@/core/components/icon.js';
 import {
   Menu,
@@ -42,6 +42,10 @@ registerStyle(
   .xw-dropdown.is-open .xw-dropdown-trigger {
     border-color: var(--xw-focus);
   }
+  .xw-dropdown.is-disabled .xw-dropdown-trigger {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
   .xw-dropdown-chevron {
     color: var(--xw-text-faint);
     transition: transform var(--xw-duration) var(--xw-ease);
@@ -79,6 +83,15 @@ registerStyle(
     transform-origin: bottom left;
     animation-name: xw-dropdown-out-up;
   }
+  .xw-dropdown-menu[data-align='right'] {
+    transform-origin: top right;
+  }
+  .xw-dropdown-menu.is-open[data-direction='up'][data-align='right'] {
+    transform-origin: bottom right;
+  }
+  .xw-dropdown-menu.is-closing[data-direction='up'][data-align='right'] {
+    transform-origin: bottom right;
+  }
   @keyframes xw-dropdown-in-down {
     from { opacity: 0; transform: translateY(-4px) scale(0.98); }
     to { opacity: 1; transform: translateY(0) scale(1); }
@@ -106,13 +119,17 @@ interface DropdownItem {
 
 export class DropdownComponent extends Component {
   readonly #label: TextComponent;
-  readonly #trigger: ButtonComponent;
+  readonly #defaultTrigger: ButtonComponent;
+  #trigger: Component;
   readonly #menu: MenuComponent;
   readonly #items: DropdownItem[] = [];
   readonly #listeners: Array<(value: string) => void> = [];
   #placeholder = '请选择';
   #value = '';
+  #disabled = false;
   #open = false;
+  #menuAlign: 'left' | 'right' = 'left';
+  #triggerRotation: number | undefined;
   #closeTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor() {
@@ -136,6 +153,7 @@ export class DropdownComponent extends Component {
 
     const menu = Menu().className('xw-dropdown-menu');
     this.#label = label;
+    this.#defaultTrigger = trigger;
     this.#trigger = trigger;
     this.#menu = menu;
     this.addChild(trigger);
@@ -181,6 +199,38 @@ export class DropdownComponent extends Component {
     return this;
   }
 
+  menuAlign(align: 'left' | 'right'): this {
+    this.#menuAlign = align;
+    return this;
+  }
+
+  trigger(trigger: Component): this {
+    if (this.#trigger !== this.#defaultTrigger) return this;
+    this.#defaultTrigger.display('none');
+    this.#trigger = trigger;
+    trigger.on('click', () => this.toggle());
+    trigger.attr('aria-haspopup', 'menu').attr('aria-expanded', false);
+    this.addChild(trigger);
+    return this;
+  }
+
+  disabled(disabled = true): this {
+    this.#disabled = disabled;
+    this.toggleClass('is-disabled', disabled);
+    if (this.#trigger instanceof ButtonComponent)
+      this.#trigger.buttonElement.disabled = disabled;
+    else this.#trigger.attr('aria-disabled', disabled);
+    return this;
+  }
+
+  rotateTrigger(degrees: number): this {
+    this.#triggerRotation = degrees;
+    this.#trigger
+      .style('transition', 'transform var(--xw-duration) var(--xw-ease)')
+      .style('transform', 'rotate(0deg)');
+    return this;
+  }
+
   item(label: string, value: string = label): this {
     const menuItem = MenuItem(label);
     this.#items.push({ label, value, item: menuItem });
@@ -196,6 +246,7 @@ export class DropdownComponent extends Component {
   }
 
   open(): this {
+    if (this.#disabled) return this;
     if (this.#open) return this;
     this.#open = true;
     if (this.#closeTimer !== undefined) {
@@ -204,6 +255,11 @@ export class DropdownComponent extends Component {
     }
     this.toggleClass('is-open', true);
     this.#trigger.attr('aria-expanded', true);
+    if (this.#triggerRotation !== undefined)
+      this.#trigger.style(
+        'transform',
+        `rotate(${this.#triggerRotation}deg)`,
+      );
     this.#menu.toggleClass('is-closing', false);
     this.#menu.toggleClass('is-open', true);
     if (this.isMounted) {
@@ -218,6 +274,8 @@ export class DropdownComponent extends Component {
     this.#open = false;
     this.toggleClass('is-open', false);
     this.#trigger.attr('aria-expanded', false);
+    if (this.#triggerRotation !== undefined)
+      this.#trigger.style('transform', 'rotate(0deg)');
     this.#menu.toggleClass('is-open', false);
     this.#menu.toggleClass('is-closing', true);
     if (this.isMounted)
@@ -258,6 +316,7 @@ export class DropdownComponent extends Component {
   }
 
   toggle(): this {
+    if (this.#disabled) return this;
     return this.#open ? this.close() : this.open();
   }
 
@@ -289,12 +348,15 @@ export class DropdownComponent extends Component {
         ? rect.bottom + gap
         : rect.top - gap - height;
     const maxLeft = Math.max(margin, view.innerWidth - width - margin);
-    const left = Math.min(Math.max(rect.left, margin), maxLeft);
+    const rawLeft =
+      this.#menuAlign === 'right' ? rect.right - width : rect.left;
+    const left = Math.min(Math.max(rawLeft, margin), maxLeft);
     const maxTop = Math.max(margin, view.innerHeight - height - margin);
 
     menu.style.left = `${left}px`;
     menu.style.top = `${Math.min(Math.max(top, margin), maxTop)}px`;
     this.#menu.attr('data-direction', direction);
+    this.#menu.attr('data-align', this.#menuAlign);
   }
 
   private syncLabel(): void {

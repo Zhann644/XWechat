@@ -90,7 +90,7 @@ export class IconButtonComponent extends ButtonComponent {
     return this;
   }
 
-  variant(variant: IconButtonVariant): this {
+  override variant(variant: IconButtonVariant): this {
     this.toggleClass('is-primary', variant === 'primary');
     this.toggleClass('is-danger', variant === 'danger');
     this.toggleClass('is-selected', variant === 'selected');
