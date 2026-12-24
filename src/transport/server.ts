@@ -16,6 +16,7 @@ export class KernelServer {
   private readonly server: net.Server;
   private readonly kernel: Kernel;
   private readonly logger: IOEmitter;
+  private readonly sockets = new Set<net.Socket>();
 
   private constructor(server: net.Server, kernel: Kernel) {
     this.server = server;
@@ -73,11 +74,22 @@ export class KernelServer {
     this.server.close();
   }
 
+  /** 通知所有连接：当前 store fd 已失效；客户端应清理本地 fd 映射。 */
+  invalidate(): void {
+    for (const socket of this.sockets) {
+      if (socket.destroyed) continue;
+      socket.write(
+        `${JSON.stringify(StoreNetFrame.toWire({ kind: 'invalidated' }))}\n`,
+      );
+    }
+  }
+
   /** 一条连接：按行切帧，帧之间可以并发处理，回帧靠 id 对应。 */
   private accept(socket: net.Socket): void {
     socket.setEncoding('utf8');
     let buffer = '';
     const watches = new Set<StoreFd>();
+    this.sockets.add(socket);
 
     socket.on('data', (chunk: string) => {
       buffer += chunk;
@@ -91,6 +103,7 @@ export class KernelServer {
     });
 
     socket.on('close', () => {
+      this.sockets.delete(socket);
       for (const fd of watches) void this.kernel.closeWatch(fd);
       watches.clear();
     });

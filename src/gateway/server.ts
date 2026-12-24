@@ -26,6 +26,8 @@ export class GatewayServer {
   private readonly connections = new Set<WebSocketConnection>();
   private readonly watchOwners = new Map<StoreFd, WebSocketConnection>();
   private readonly unsubscribeEvents: () => void;
+  private readonly unsubscribeInvalidations: () => void;
+  private readonly invalidations = new Set<() => void>();
 
   private constructor(server: http.Server, client: KernelClient) {
     this.server = server;
@@ -34,6 +36,10 @@ export class GatewayServer {
       const connection = this.watchOwners.get(watch);
       if (connection !== undefined)
         connection.sendJson(toWire({ kind: 'event', watch, event }));
+    });
+    this.unsubscribeInvalidations = client.onInvalidated(() => {
+      this.watchOwners.clear();
+      for (const listener of [...this.invalidations]) listener();
     });
   }
 
@@ -75,6 +81,8 @@ export class GatewayServer {
 
   close(): void {
     this.unsubscribeEvents();
+    this.unsubscribeInvalidations();
+    this.invalidations.clear();
     this.watchOwners.clear();
     for (const connection of this.connections) connection.close();
     this.connections.clear();
@@ -113,6 +121,12 @@ export class GatewayServer {
       unregisterWatch: (fd) => {
         if (this.watchOwners.get(fd) === connection)
           this.watchOwners.delete(fd);
+      },
+      onInvalidate: (listener) => {
+        this.invalidations.add(listener);
+        return () => {
+          this.invalidations.delete(listener);
+        };
       },
       close: () => connection.close(),
     };

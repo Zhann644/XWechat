@@ -128,8 +128,9 @@ return 'unmounted';
 ```
 
 旧 store 必须由 `onUnmount` 主动 unmount 和 dispose；kernel 不会替它关闭。
-unmount 会使该 prefix 下的旧 fd 失效，已建立的 WebSocket 和认证 token 可以继续使用，
-但客户端持有的旧 fd 和旧 watch fd 需要重新 open/watch。
+unmount 会使该 prefix 下的旧 fd 失效，已建立的 WebSocket 和认证 token 可以继续使用；
+gateway 会收到失效通知并自动清理内部缓存/跟踪的 fd 映射，但不会恢复 fd。
+客户端持有的旧 fd 和旧 watch fd 需要重新 open/watch。
 
 ## 多 kernel 与 socket
 

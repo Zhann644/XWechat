@@ -93,6 +93,7 @@ async function main(): Promise<number> {
     process.stderr.write(`cannot start kernel socket: ${server}\n`);
     return 2;
   }
+  const kernelServer = server;
 
   const control = await ControlServer.create(controlSocket, kernel, stores);
   if (typeof control === 'string') {
@@ -151,6 +152,7 @@ async function main(): Promise<number> {
         return;
       }
       if (!(await unmountStores())) return;
+      kernelServer.invalidate();
       controlServer.setStores(next);
       if (!(await mountStores())) return;
       process.stdout.write('stores reloaded\n');
@@ -174,7 +176,7 @@ async function main(): Promise<number> {
     if (reloadTimer !== undefined) clearTimeout(reloadTimer);
     watcher?.close();
     controlServer.close();
-    server.close();
+    kernelServer.close();
     process.exit(0);
   };
   process.on('SIGINT', stop);

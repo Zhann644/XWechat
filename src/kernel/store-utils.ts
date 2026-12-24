@@ -283,6 +283,7 @@ export const WriteOptions = {
 // 内层 result 才是 store 的业务结果。
 export type StoreNetFrame =
   | { readonly kind: 'hello' }
+  | { readonly kind: 'invalidated' }
   | {
       readonly kind: 'call';
       readonly id: string;

@@ -8,6 +8,7 @@ import {
 } from '@kernel/store-utils';
 
 export type KernelEventListener = (watch: StoreFd, event: WatchEvent) => void;
+export type KernelInvalidationListener = () => void;
 
 /**
  * 另一个进程里对 kernel 的把手：把 NDJSON 帧收发伪装成 invoke。
@@ -24,6 +25,8 @@ export class KernelClient {
   private buffer = '';
   private sequence = 0;
   private readonly listeners = new Set<KernelEventListener>();
+  private readonly invalidationListeners =
+    new Set<KernelInvalidationListener>();
 
   private constructor(socket: net.Socket) {
     this.socket = socket;
@@ -47,6 +50,7 @@ export class KernelClient {
 
   close(): void {
     this.listeners.clear();
+    this.invalidationListeners.clear();
     this.socket.end();
   }
 
@@ -54,6 +58,13 @@ export class KernelClient {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
+    };
+  }
+
+  onInvalidated(listener: KernelInvalidationListener): () => void {
+    this.invalidationListeners.add(listener);
+    return () => {
+      this.invalidationListeners.delete(listener);
     };
   }
 
@@ -96,6 +107,10 @@ export class KernelClient {
       if (frame.kind === 'event') {
         for (const listener of this.listeners)
           listener(frame.watch, frame.event);
+        return;
+      }
+      if (frame.kind === 'invalidated') {
+        for (const listener of this.invalidationListeners) listener();
         return;
       }
       if (frame.kind !== 'return') return;
