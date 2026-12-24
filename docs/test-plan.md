@@ -107,7 +107,7 @@ fd 动作本身不带 Credential，所以 `read/write/readdir/close` 每个节�
 - 非成员统一使用 `nonMemberRole`；
 - owner/admin/member/outsider/guest/anon 的行为；
 - 邀请码单次、申请审批、群主转让、退出群、解散群；
-- `mkdir` / `rename` 的拒绝；
+- `mkdir` 始终拒绝；`rename` 仅支持自定义角色改名，其余路径拒绝；
 - 不存在路径在所有动作下的错误。
 
 ### 2.4 矩阵规模

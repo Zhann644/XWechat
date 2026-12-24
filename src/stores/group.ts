@@ -76,6 +76,7 @@ const OWNER = 'owner';
 const VISITOR = 'visitor';
 const MEMBER = 'member';
 const ADMIN = 'admin';
+const BUILTIN_ROLES = new Set([OWNER, ADMIN, MEMBER, VISITOR]);
 const GROUP_FIELDS = new Set([
   'create',
   'discover',
@@ -431,6 +432,20 @@ export class GroupStore implements Store {
     if (!this.canAssignRole(gid, actor, nextRole)) return false;
     const settings = this.settings(gid);
     return (settings.roles[targetRole]?.rank ?? 0) < this.actorRank(gid, actor);
+  }
+
+  private canManageRole(gid: string, actor: string, name: string): boolean {
+    const group = this.group(gid);
+    if (group === undefined) return false;
+    const settings = this.settings(gid);
+    const role = settings.roles[name];
+    if (role === undefined) return false;
+    if (actor === group.owner) return true;
+    if (!this.can(gid, actor, 'roles.manage')) return false;
+    if (role.rank >= this.actorRank(gid, actor)) return false;
+    return role.permissions.every((permission) =>
+      this.can(gid, actor, permission),
+    );
   }
 
   private runTransaction(fn: () => StoreResult<void>): StoreResult<void> {
@@ -829,6 +844,73 @@ export class GroupStore implements Store {
 
     settings.formerOwnerRole = next;
     return this.runTransaction(() => {
+      this.saveSettings(gid, settings);
+      return StoreResult.ok();
+    });
+  }
+
+  private renameRole(
+    gid: string,
+    actor: string,
+    name: string,
+    nextName: string,
+  ): StoreResult<void> {
+    const group = this.group(gid);
+    if (group === undefined) return StoreResult.error('not found');
+    const settings = this.settings(gid);
+    const role = settings.roles[name];
+    if (role === undefined) return StoreResult.error('not found');
+    if (BUILTIN_ROLES.has(name)) return StoreResult.error('permission denied');
+    if (!this.canManageRole(gid, actor, name))
+      return StoreResult.error('permission denied');
+    if (name === nextName) return StoreResult.error('invalid argument');
+    if (!this.validRoleName(nextName))
+      return StoreResult.error('invalid argument');
+    if (settings.roles[nextName] !== undefined)
+      return StoreResult.error('already exists');
+
+    return this.runTransaction(() => {
+      delete settings.roles[name];
+      settings.roles[nextName] = role;
+      if (settings.memberRole === name) settings.memberRole = nextName;
+      if (settings.nonMemberRole === name) settings.nonMemberRole = nextName;
+      if (settings.formerOwnerRole === name)
+        settings.formerOwnerRole = nextName;
+      this.index
+        .prepare('UPDATE members SET role = ? WHERE gid = ? AND role = ?')
+        .run(nextName, gid, name);
+      this.saveSettings(gid, settings);
+      return StoreResult.ok();
+    });
+  }
+
+  private deleteRole(
+    gid: string,
+    actor: string,
+    name: string,
+  ): StoreResult<void> {
+    const group = this.group(gid);
+    if (group === undefined) return StoreResult.error('not found');
+    const settings = this.settings(gid);
+    if (settings.roles[name] === undefined)
+      return StoreResult.error('not found');
+    if (BUILTIN_ROLES.has(name)) return StoreResult.error('permission denied');
+    if (!this.canManageRole(gid, actor, name))
+      return StoreResult.error('permission denied');
+
+    const used = this.index
+      .prepare('SELECT 1 FROM members WHERE gid = ? AND role = ? LIMIT 1')
+      .get(gid, name);
+    if (
+      used !== undefined ||
+      settings.memberRole === name ||
+      settings.nonMemberRole === name ||
+      settings.formerOwnerRole === name
+    )
+      return StoreResult.error('directory not empty');
+
+    return this.runTransaction(() => {
+      delete settings.roles[name];
       this.saveSettings(gid, settings);
       return StoreResult.ok();
     });
@@ -1890,6 +1972,20 @@ export class GroupStore implements Store {
           this.addRolePermission(gid, handle.credential.uid, name, permission),
         ),
     );
+    router.addRoute(
+      'rename',
+      '<gid>/settings/roles/<name>',
+      async (cred, _from, to, gid, name) => {
+        const relative = to.relative.toString().replace(/^\/+/, '');
+        const prefix = `${gid}/settings/roles/`;
+        if (!relative.startsWith(prefix))
+          return StoreResult.error('invalid argument');
+        const nextName = relative.slice(prefix.length);
+        if (nextName.includes('/'))
+          return StoreResult.error('invalid argument');
+        return this.renameRole(gid, cred.uid, name, nextName);
+      },
+    );
     router.addRoute('write', '<gid>/members', async () =>
       StoreResult.error('permission denied'),
     );
@@ -2580,10 +2676,14 @@ export class GroupStore implements Store {
 
       return this.dissolveGroup(gid);
     });
+    router.addRoute(
+      'rmdir',
+      '<gid>/settings/roles/<name>',
+      async (cred, _path, gid, name) => this.deleteRole(gid, cred.uid, name),
+    );
     for (const on of [
       '<gid>/settings',
       '<gid>/settings/roles',
-      '<gid>/settings/roles/<name>',
       '<gid>/settings/roles/<name>/permissions',
       '<gid>/members',
       '<gid>/messages',
@@ -2714,11 +2814,15 @@ export class GroupStore implements Store {
   }
 
   async rename(
-    _cred: Credential,
-    _from: StorePath,
-    _to: StorePath,
+    cred: Credential,
+    from: StorePath,
+    to: StorePath,
   ): Promise<StoreResult<void>> {
-    return StoreResult.error('permission denied');
+    return this.router.invoke('rename', from.relative, [
+      cred,
+      from,
+      to,
+    ]) as Promise<StoreResult<void>>;
   }
 
   async mkdir(_cred: Credential, _path: StorePath): Promise<StoreResult<void>> {

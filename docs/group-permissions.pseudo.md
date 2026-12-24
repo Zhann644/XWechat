@@ -113,8 +113,8 @@ DEFAULT_SETTINGS = {
 ```
 
 - `owner` 行锁定：不能改、不能删、不能分配给成员。
-- `admin` / `member` / `visitor` 名字保留，权限和 rank 可改，不能删除。
-- 可以新增成员角色。
+- `admin` / `member` / `visitor` 名字保留，权限和 rank 可改，不能 rename 或删除。
+- 可以新增自定义角色；自定义角色可以 rename 和删除。
 - `visitor` 是所有没有加入群的人使用的角色，不是成员角色，不能分配给成员。
 - `visibility` 只有 `private` / `public`，只表示可发现性：
   - `public` 出现在 `/group/discover`；
@@ -136,7 +136,7 @@ fn updateRole(actor, draft, name, next):
     require next.rank < actorRank(actor)
     require next.permissions ⊆ permissionsOf(actor)
 
-  require 1 <= next.rank < 1000
+  require 0 <= next.rank < 1000
   require rank is unique
   require next.permissions ⊆ ALL
   draft.roles[name] = next
@@ -147,7 +147,7 @@ fn addRole(actor, draft, name, rank, permissions):
   require name not exists
   require name valid
   require rank unique
-  require 1 <= rank < 1000
+  require 0 <= rank < 1000
   require permissions ⊆ ALL
 
   if actor.uid != group.owner:
@@ -155,11 +155,44 @@ fn addRole(actor, draft, name, rank, permissions):
     require permissions ⊆ permissionsOf(actor)
 
   draft.roles[name] = { rank, permissions }
+
+fn renameRole(actor, draft, name, nextName):
+  require can(actor, "roles.manage")
+  require name != "owner"
+  require name in ("admin", "member", "visitor") == false
+  require draft.roles[name] exists
+  require nextName valid
+  require nextName not exists
+
+  if actor.uid != group.owner:
+    require draft.roles[name].rank < actorRank(actor)
+    require draft.roles[name].permissions ⊆ permissionsOf(actor)
+
+  move role definition to nextName
+  update member.role and memberRole/nonMemberRole/formerOwnerRole references
+
+fn deleteRole(actor, draft, name):
+  require can(actor, "roles.manage")
+  require name != "owner"
+  require name in ("admin", "member", "visitor") == false
+  require draft.roles[name] exists
+  require no member uses name
+  require memberRole != name
+  require nonMemberRole != name
+  require formerOwnerRole != name
+
+  if actor.uid != group.owner:
+    require draft.roles[name].rank < actorRank(actor)
+    require draft.roles[name].permissions ⊆ permissionsOf(actor)
+
+  delete draft.roles[name]
 ```
 
 - 非 owner 只能改 rank 更低的角色，不能给自己加权限。
 - `roles.manage` 默认只有 owner 有。
-- 本轮不支持删除角色。
+- `owner` / `admin` / `member` / `visitor` 身份锁定，不能 rename/delete。
+- 自定义角色 rename 必须同步成员记录和三个默认角色设置引用。
+- 自定义角色删除前必须确认没有成员或三个默认角色设置引用它。
 
 ## 4. 权限解析
 

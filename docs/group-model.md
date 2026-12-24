@@ -205,9 +205,9 @@ formerOwnerRole = admin
 角色表是 `settings.roles`，不再硬编码 `admin` / `member` 的权限。
 
 - `owner` 整行锁定：权限固定、rank 固定 1000、不能删除、不能分配给其他成员；
-- `admin` / `member` / `visitor` 是预设角色名，权限和 rank 可以修改，但不能删除；
+- `admin` / `member` / `visitor` 是预设角色名，权限和 rank 可以修改，但不能 rename 或删除；
 - `visitor` 是所有未加入者使用的 `nonMemberRole`，不是成员角色，不能分配给成员；
-- 可以新增角色；
+- 可以新增自定义角色；自定义角色可以 rename（同步成员和默认角色引用）和删除（必须未被成员或默认角色设置引用）；
 - 所有权限判断都从 `settings.roles` 读，不再写 `if role === 'admin'`；
 - 详细权限、rank、角色表写入规则见 [group-permissions.pseudo.md](group-permissions.pseudo.md)。
 

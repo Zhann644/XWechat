@@ -26,20 +26,22 @@
 
 ## 3. settings
 
-| 路径                                                          | 类型 | 读              | 写 / 其他                      |
-| ------------------------------------------------------------- | ---- | --------------- | ------------------------------ |
-| `/group/<gid>/settings/visibility`                            | f    | 文本            | `group.editSettings`           |
-| `/group/<gid>/settings/memberRole`                            | f    | role 名         | `roles.manage` / 分配权限      |
-| `/group/<gid>/settings/nonMemberRole`                         | f    | role 名         | owner                          |
-| `/group/<gid>/settings/formerOwnerRole`                       | f    | role 名         | owner                          |
-| `/group/<gid>/settings/roles`                                 | d    | readdir role 名 | 拒绝                           |
-| `/group/<gid>/settings/roles/<name>`                          | d    | readdir 字段    | 拒绝                           |
-| `/group/<gid>/settings/roles/<name>/rank`                     | f    | 数字文本        | `roles.manage`；写 rank 建角色 |
-| `/group/<gid>/settings/roles/<name>/permissions`              | d    | readdir 权限名  | 拒绝                           |
-| `/group/<gid>/settings/roles/<name>/permissions/<permission>` | f    | 空              | 写添加；unlink 删除            |
+| 路径                                                          | 类型 | 读              | 写 / 其他                         |
+| ------------------------------------------------------------- | ---- | --------------- | --------------------------------- |
+| `/group/<gid>/settings/visibility`                            | f    | 文本            | `group.editSettings`              |
+| `/group/<gid>/settings/memberRole`                            | f    | role 名         | `roles.manage` / 分配权限         |
+| `/group/<gid>/settings/nonMemberRole`                         | f    | role 名         | owner                             |
+| `/group/<gid>/settings/formerOwnerRole`                       | f    | role 名         | owner                             |
+| `/group/<gid>/settings/roles`                                 | d    | readdir role 名 | 拒绝                              |
+| `/group/<gid>/settings/roles/<name>`                          | d    | readdir 字段    | rename 改名；rmdir 删除自定义角色 |
+| `/group/<gid>/settings/roles/<name>/rank`                     | f    | 数字文本        | `roles.manage`；写 rank 建角色    |
+| `/group/<gid>/settings/roles/<name>/permissions`              | d    | readdir 权限名  | 拒绝                              |
+| `/group/<gid>/settings/roles/<name>/permissions/<permission>` | f    | 空              | 写添加；unlink 删除               |
 
 - `owner` 行锁定：rank/permissions 写一律拒绝；
-- 没有角色删除；删除权限用 unlink。
+- `owner` / `admin` / `member` / `visitor` 不能 rename/delete；自定义角色可以 rename/rmdir；
+- 被成员或 `memberRole` / `nonMemberRole` / `formerOwnerRole` 引用的角色不能删除；
+- rename 会同步成员记录和上述三个角色设置字段。
 
 ## 4. members
 
@@ -95,17 +97,17 @@
 
 ## 8. 通用动作
 
-| 动作      | 规则                                                      |
-| --------- | --------------------------------------------------------- |
-| `open`    | 目录用 read；写目录拒绝；文件按权限和写方向               |
-| `read`    | 目录 read = `is a directory`；文件 read 返回内容          |
-| `write`   | 一律返回 void；不返回 code/mid，需要时 write 后同 fd read |
-| `readdir` | 只对目录；文件 = `not a directory`                        |
-| `getattr` | 按权限返回 `{ type, size }`                               |
-| `unlink`  | 只支持 member / invite / application；其他拒绝            |
-| `rmdir`   | 只支持 `/group/<gid>`；需要 `group.dissolve`              |
-| `rename`  | 始终拒绝                                                  |
-| `mkdir`   | 始终拒绝                                                  |
+| 动作      | 规则                                                                                                                   |
+| --------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `open`    | 目录用 read；写目录拒绝；文件按权限和写方向                                                                            |
+| `read`    | 目录 read = `is a directory`；文件 read 返回内容                                                                       |
+| `write`   | 一律返回 void；不返回 code/mid，需要时 write 后同 fd read                                                              |
+| `readdir` | 只对目录；文件 = `not a directory`                                                                                     |
+| `getattr` | 按权限返回 `{ type, size }`                                                                                            |
+| `unlink`  | 只支持 member / invite / application；其他拒绝                                                                         |
+| `rmdir`   | 支持 `/group/<gid>` 解散和自定义角色删除；解散需要 `group.dissolve`，角色删除需要 `roles.manage`                       |
+| `rename`  | 支持自定义角色 rename：`/group/<gid>/settings/roles/<old>` -> `/group/<gid>/settings/roles/<new>`；需要 `roles.manage` |
+| `mkdir`   | 始终拒绝                                                                                                               |
 
 ## 9. 不存在的路径
 
