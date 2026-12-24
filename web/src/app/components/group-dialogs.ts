@@ -1,25 +1,22 @@
 import {
   Button,
-  Column,
   ColumnComponent,
+  Dropdown,
+  Field,
   Input,
   Row,
   Text,
   type ButtonComponent,
+  type DropdownComponent,
   type InputComponent,
   type TextComponent,
 } from '@/core/index.js';
+import {
+  groupByGid,
+  groupByGxid,
+  type GroupVisibility,
+} from '@/app/domain.js';
 import type { ChatState } from '@/app/state.js';
-
-function field(label: string, control: InputComponent): ColumnComponent {
-  return Column(
-    Text(label)
-      .color('var(--xw-text-muted)')
-      .fontSize(12)
-      .fontWeight(500),
-    control,
-  ).gap(6);
-}
 
 function formInput(placeholder: string): InputComponent {
   return Input()
@@ -28,6 +25,13 @@ function formInput(placeholder: string): InputComponent {
     .padding('0 10px')
     .borderRadius(8)
     .fontSize(12);
+}
+
+function hintText(text: string): TextComponent {
+  return Text(text)
+    .color('var(--xw-text-faint)')
+    .fontSize(10.5)
+    .lineHeight(1.5);
 }
 
 function errorText(): TextComponent {
@@ -50,6 +54,8 @@ export class CreateGroupDialogComponent extends ColumnComponent {
   readonly #state: ChatState;
   readonly #onDone: () => void;
   readonly #name: InputComponent;
+  readonly #gxid: InputComponent;
+  readonly #visibility: DropdownComponent;
   readonly #error: TextComponent;
   readonly #create: ButtonComponent;
   #busy = false;
@@ -59,7 +65,24 @@ export class CreateGroupDialogComponent extends ColumnComponent {
     this.#state = state;
     this.#onDone = onDone;
 
-    const name = formInput('群聊名称');
+    const name = formInput('群聊展示名称');
+    const gxid = formInput('例如 xwechat-design');
+    const visibility = Dropdown()
+      .placeholder('选择可见性')
+      .item('私密群 · 仅成员邀请', 'private')
+      .item('公开群 · 可发现且可自助加入', 'public');
+    visibility.value = 'private';
+    const visibilityHint = hintText(
+      '私密群：不出现在公开群列表，需要成员提供邀请码。',
+    );
+    visibility.onChange((value) => {
+      visibilityHint.text(
+        value === 'public'
+          ? '公开群：会出现在公开群列表，并允许未加入用户自行创建邀请码加入。'
+          : '私密群：不出现在公开群列表，需要成员提供邀请码。',
+      );
+    });
+
     const error = errorText();
     const cancel = secondaryButton('取消');
     cancel.onClick(() => onDone());
@@ -72,21 +95,29 @@ export class CreateGroupDialogComponent extends ColumnComponent {
     });
 
     this.#name = name;
+    this.#gxid = gxid;
+    this.#visibility = visibility;
     this.#error = error;
     this.#create = create;
 
     this.flex(1)
       .min_height(0)
-      .gap(14)
+      .gap(12)
       .addChildren([
         Text('新建群聊')
           .color('var(--xw-text)')
           .fontSize(18)
           .fontWeight(650),
-        Text('先创建群聊，再邀请好友加入。')
-          .color('var(--xw-text-muted)')
-          .fontSize(11),
-        field('群聊名称', name),
+        hintText(
+          'GID 是系统生成的内部群 ID；GXID 是群号，用于查找和加入公开群。',
+        ),
+        Field('群聊名称', name).labelPosition('top'),
+        Field('可见性', visibility).labelPosition('top'),
+        visibilityHint,
+        Field('群号 GXID', gxid).labelPosition('top'),
+        hintText(
+          'GXID 至少 11 位且不可与其他群重复；公开群必须填写，私密群可以留空。',
+        ),
         error,
         Row(cancel, create)
           .gap(8)
@@ -97,14 +128,21 @@ export class CreateGroupDialogComponent extends ColumnComponent {
   private async submit(): Promise<void> {
     if (this.#busy) return;
     const name = this.#name.value.trim();
+    const gxid = this.#gxid.value.trim();
+    const visibility: GroupVisibility =
+      this.#visibility.value === 'public' ? 'public' : 'private';
     if (name === '') {
       this.showError('请输入群聊名称');
+      return;
+    }
+    if (visibility === 'public' && gxid === '') {
+      this.showError('公开群需要填写群号 GXID');
       return;
     }
 
     this.#busy = true;
     this.#create.buttonElement.disabled = true;
-    const result = await this.#state.createGroup(name);
+    const result = await this.#state.createGroup(name, gxid, visibility);
     this.#busy = false;
     this.#create.buttonElement.disabled = false;
     if (result.ok) {
@@ -119,11 +157,10 @@ export class CreateGroupDialogComponent extends ColumnComponent {
   }
 }
 
-export class JoinGroupDialogComponent extends ColumnComponent {
+export class JoinPublicGroupDialogComponent extends ColumnComponent {
   readonly #state: ChatState;
   readonly #onDone: () => void;
   readonly #gxid: InputComponent;
-  readonly #code: InputComponent;
   readonly #error: TextComponent;
   readonly #join: ButtonComponent;
   #busy = false;
@@ -133,21 +170,19 @@ export class JoinGroupDialogComponent extends ColumnComponent {
     this.#state = state;
     this.#onDone = onDone;
 
-    const gxid = formInput('群号 GXID');
-    const code = formInput('邀请码');
+    const gxid = formInput('公开群的群号 GXID');
     const error = errorText();
     const cancel = secondaryButton('取消');
     cancel.onClick(() => onDone());
     const join = Button('加入')
       .height(34)
       .padding('0 14px');
-    join.attr('data-testid', 'join-group-submit');
+    join.attr('data-testid', 'join-public-group-submit');
     join.onClick(() => {
       void this.submit();
     });
 
     this.#gxid = gxid;
-    this.#code = code;
     this.#error = error;
     this.#join = join;
 
@@ -155,15 +190,15 @@ export class JoinGroupDialogComponent extends ColumnComponent {
       .min_height(0)
       .gap(14)
       .addChildren([
-        Text('加入群聊')
+        Text('加入公开群聊')
           .color('var(--xw-text)')
           .fontSize(18)
           .fontWeight(650),
-        Text('输入群号和邀请码加入已有群聊。')
-          .color('var(--xw-text-muted)')
-          .fontSize(11),
-        field('群号', gxid),
-        field('邀请码', code),
+        hintText(
+          '公开群可由任何用户凭群号加入。这里填写的是 GXID（群号），不是系统内部 GID。',
+        ),
+        Field('群号 GXID', gxid).labelPosition('top'),
+        hintText('加入时由客户端自动创建并兑换邀请码，不需要手动输入邀请码。'),
         error,
         Row(cancel, join)
           .gap(8)
@@ -174,15 +209,109 @@ export class JoinGroupDialogComponent extends ColumnComponent {
   private async submit(): Promise<void> {
     if (this.#busy) return;
     const gxid = this.#gxid.value.trim();
-    const code = this.#code.value.trim();
-    if (gxid === '' || code === '') {
-      this.showError('请输入群号和邀请码');
+    if (gxid === '') {
+      this.showError('请输入群号 GXID');
       return;
     }
 
     this.#busy = true;
     this.#join.buttonElement.disabled = true;
-    const result = await this.#state.joinGroup(gxid, code);
+    const result = await this.#state.joinPublicGroup(gxid);
+    this.#busy = false;
+    this.#join.buttonElement.disabled = false;
+    if (result.ok) {
+      this.#onDone();
+      return;
+    }
+    this.showError(result.error ?? '加入公开群聊失败');
+  }
+
+  private showError(message: string): void {
+    this.#error.text(message).style('opacity', '1');
+  }
+}
+
+export class JoinGroupDialogComponent extends ColumnComponent {
+  readonly #state: ChatState;
+  readonly #onDone: () => void;
+  readonly #kind: DropdownComponent;
+  readonly #group: InputComponent;
+  readonly #code: InputComponent;
+  readonly #error: TextComponent;
+  readonly #join: ButtonComponent;
+  #busy = false;
+
+  constructor(state: ChatState, onDone: () => void) {
+    super();
+    this.#state = state;
+    this.#onDone = onDone;
+
+    const kind = Dropdown()
+      .placeholder('选择群标识')
+      .item('GXID · 群号', 'gxid')
+      .item('GID · 系统内部群 ID', 'gid');
+    kind.value = 'gxid';
+    const group = formInput('输入群号 GXID');
+    kind.onChange((value) => {
+      group.placeholder(
+        value === 'gid' ? '输入系统内部群 ID' : '输入群号 GXID',
+      );
+    });
+    const code = formInput('邀请码');
+    const error = errorText();
+    const cancel = secondaryButton('取消');
+    cancel.onClick(() => onDone());
+    const join = Button('加入')
+      .height(34)
+      .padding('0 14px');
+    join.attr('data-testid', 'join-private-group-submit');
+    join.onClick(() => {
+      void this.submit();
+    });
+
+    this.#kind = kind;
+    this.#group = group;
+    this.#code = code;
+    this.#error = error;
+    this.#join = join;
+
+    this.flex(1)
+      .min_height(0)
+      .gap(12)
+      .addChildren([
+        Text('使用邀请码加入')
+          .color('var(--xw-text)')
+          .fontSize(18)
+          .fontWeight(650),
+        hintText(
+          'GXID 是群号；GID 是系统内部群 ID。私密群需要成员提供的邀请码。',
+        ),
+        Field('群标识类型', kind).labelPosition('top'),
+        Field('群标识', group).labelPosition('top'),
+        Field('邀请码', code).labelPosition('top'),
+        error,
+        Row(cancel, join)
+          .gap(8)
+          .justifyContent('flex-end'),
+      ]);
+  }
+
+  private async submit(): Promise<void> {
+    if (this.#busy) return;
+    const value = this.#group.value.trim();
+    const code = this.#code.value.trim();
+    if (value === '' || code === '') {
+      this.showError('请输入群标识和邀请码');
+      return;
+    }
+
+    const identifier =
+      this.#kind.value === 'gid'
+        ? groupByGid(value)
+        : groupByGxid(value);
+    this.#busy = true;
+    this.#join.buttonElement.disabled = true;
+    const result = await this.#state.joinGroup(identifier, code);
     this.#busy = false;
     this.#join.buttonElement.disabled = false;
     if (result.ok) {
@@ -202,6 +331,13 @@ export function CreateGroupDialog(
   onDone: () => void,
 ): CreateGroupDialogComponent {
   return new CreateGroupDialogComponent(state, onDone);
+}
+
+export function JoinPublicGroupDialog(
+  state: ChatState,
+  onDone: () => void,
+): JoinPublicGroupDialogComponent {
+  return new JoinPublicGroupDialogComponent(state, onDone);
 }
 
 export function JoinGroupDialog(

@@ -1,30 +1,25 @@
 import {
   ColumnComponent,
+  Dropdown,
   Row,
   IconButton,
   Input,
-  Menu,
-  MenuItem,
   Modal,
   Text,
-  type IconButtonComponent,
   type InputComponent,
-  type MenuComponent,
   type ModalComponent,
 } from '@/core/index.js';
 import {
   CreateGroupDialog,
   JoinGroupDialog,
+  JoinPublicGroupDialog,
 } from '@/app/components/group-dialogs.js';
 import type { ChatState } from '@/app/state.js';
 
 export class ChatListHeaderComponent extends ColumnComponent {
   readonly #state: ChatState;
   readonly #search: InputComponent;
-  readonly #plus: IconButtonComponent;
-  readonly #menu: MenuComponent;
   #modal: ModalComponent | undefined;
-  #menuOpen = false;
   #unsubscribe: (() => void) | undefined;
 
   constructor(state: ChatState) {
@@ -50,38 +45,29 @@ export class ChatListHeaderComponent extends ColumnComponent {
       .size(36)
       .iconSize(24)
       .borderRadius('50%')
-      .style('transition', 'transform 220ms var(--xw-ease)')
-      .style('transform', 'rotate(0deg)')
-      .attr('aria-haspopup', 'menu')
-      .attr('aria-expanded', false)
       .attr('data-testid', 'chat-plus');
-    plus.onClick(() => this.toggleMenu());
-    this.#plus = plus;
 
-    const menu = Menu(
-      MenuItem('新建群聊').onClick(() => {
-        this.closeMenu();
-        this.openCreateGroup();
-      }),
-      MenuItem('加入群聊').onClick(() => {
-        this.closeMenu();
-        this.openJoinGroup();
-      }),
-      MenuItem('刷新群聊').onClick(() => {
-        this.closeMenu();
-        void this.#state.refreshGroups();
-      }),
-    )
-      .position('absolute')
-      .top(42)
-      .right(0)
-      .display('none')
-      .attr('data-testid', 'chat-menu');
-    this.#menu = menu;
+    const menu = Dropdown()
+      .trigger(plus)
+      .rotateTrigger(45)
+      .menuAlign('right')
+      .width(36)
+      .min_width(36)
+      .shrink(0)
+      .item('新建群聊', 'create-group')
+      .item('加入公开群聊', 'join-public')
+      .item('使用邀请码加入', 'join-invite')
+      .item('刷新群聊', 'refresh');
+    menu.attr('data-testid', 'chat-menu');
+    menu.onChange((value) => {
+      menu.value = '';
+      if (value === 'create-group') this.openCreateGroup();
+      else if (value === 'join-public') this.openJoinPublicGroup();
+      else if (value === 'join-invite') this.openJoinGroup();
+      else if (value === 'refresh') void this.#state.refreshGroups();
+    });
 
-    const actions = Row(search, plus, menu)
-      .position('relative')
-      .alignItems('center');
+    const actions = Row(search, menu).alignItems('center');
 
     const title = Text('聊天')
       .color('var(--xw-text)')
@@ -91,19 +77,6 @@ export class ChatListHeaderComponent extends ColumnComponent {
 
     this.addChild(title);
     this.addChild(actions);
-    this.listen(document, 'click', (event) => {
-      if (!this.#menuOpen) return;
-      const target = event.target as Node;
-      if (
-        !this.#plus.element.contains(target) &&
-        !this.#menu.element.contains(target)
-      )
-        this.closeMenu();
-    });
-    this.listen(document, 'keydown', (event) => {
-      if (this.#menuOpen && (event as KeyboardEvent).key === 'Escape')
-        this.closeMenu();
-    });
   }
 
   protected override onMount(): void {
@@ -112,14 +85,12 @@ export class ChatListHeaderComponent extends ColumnComponent {
   }
 
   protected override onUnmount(): void {
-    this.closeMenu();
     this.disposeModal();
     this.#unsubscribe?.();
     this.#unsubscribe = undefined;
   }
 
   protected override onDispose(): void {
-    this.closeMenu();
     this.disposeModal();
     this.#unsubscribe?.();
     this.#unsubscribe = undefined;
@@ -130,29 +101,6 @@ export class ChatListHeaderComponent extends ColumnComponent {
       this.#search.value = this.#state.query.value;
   }
 
-  private toggleMenu(): void {
-    if (this.#menuOpen) this.closeMenu();
-    else this.openMenu();
-  }
-
-  private openMenu(): void {
-    if (this.#menuOpen) return;
-    this.#menuOpen = true;
-    this.#menu.display('flex');
-    this.#plus
-      .style('transform', 'rotate(45deg)')
-      .attr('aria-expanded', true);
-  }
-
-  private closeMenu(): void {
-    if (!this.#menuOpen) return;
-    this.#menuOpen = false;
-    this.#menu.display('none');
-    this.#plus
-      .style('transform', 'rotate(0deg)')
-      .attr('aria-expanded', false);
-  }
-
   private openCreateGroup(): void {
     this.disposeModal();
     const dialog = CreateGroupDialog(this.#state, () => {
@@ -160,7 +108,17 @@ export class ChatListHeaderComponent extends ColumnComponent {
     });
     this.#modal = Modal(dialog)
       .panelWidth(420)
-      .panelHeight(300);
+      .panelHeight(520);
+  }
+
+  private openJoinPublicGroup(): void {
+    this.disposeModal();
+    const dialog = JoinPublicGroupDialog(this.#state, () => {
+      this.#modal?.close();
+    });
+    this.#modal = Modal(dialog)
+      .panelWidth(420)
+      .panelHeight(360);
   }
 
   private openJoinGroup(): void {
@@ -170,7 +128,7 @@ export class ChatListHeaderComponent extends ColumnComponent {
     });
     this.#modal = Modal(dialog)
       .panelWidth(420)
-      .panelHeight(380);
+      .panelHeight(430);
   }
 
   private disposeModal(): void {

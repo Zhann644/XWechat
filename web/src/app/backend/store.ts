@@ -84,6 +84,22 @@ export class StoreClient {
     return this.#gateway.call('close', [fd], this.#credential);
   }
 
+  unlink(path: string): Promise<GatewayReply> {
+    return this.#gateway.call('unlink', [pathNode(path)], this.#credential);
+  }
+
+  rmdir(path: string): Promise<GatewayReply> {
+    return this.#gateway.call('rmdir', [pathNode(path)], this.#credential);
+  }
+
+  rename(from: string, to: string): Promise<GatewayReply> {
+    return this.#gateway.call(
+      'rename',
+      [pathNode(from), pathNode(to)],
+      this.#credential,
+    );
+  }
+
   readTextFd(fd: string, limit = FD_READ_LIMIT): Promise<GatewayReply> {
     return this.#gateway
       .call(

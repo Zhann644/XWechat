@@ -7,12 +7,20 @@ import type {
   BackendConversation,
   BackendMessage,
   ChatService,
+  GroupDetailsLoad,
 } from '@/app/backend/chat.js';
 import type { GatewayReply } from '@/app/backend/gateway.js';
+import type { GroupPermission } from '@shared/group-contract';
+import type {
+  GroupIdentifier,
+  GroupVisibility,
+} from '@/app/domain.js';
 
 export interface Conversation {
   readonly id: string;
   readonly name: string;
+  readonly gxid: string;
+  readonly visibility: GroupVisibility;
   readonly initials: string;
   readonly memberCount: number;
   readonly preview: string;
@@ -32,6 +40,8 @@ const INITIAL_CONVERSATIONS: readonly Conversation[] = [
   {
     id: 'design',
     name: 'XWechat 设计群',
+    gxid: 'xwechat-design',
+    visibility: 'public',
     initials: 'XW',
     memberCount: 6,
     preview: '收到，晚点一起过一遍窄屏效果。',
@@ -40,6 +50,8 @@ const INITIAL_CONVERSATIONS: readonly Conversation[] = [
   {
     id: 'web',
     name: 'Web 重写小组',
+    gxid: 'web-rewrite',
+    visibility: 'private',
     initials: 'WR',
     memberCount: 4,
     preview: '好，记得不要引入前端框架。',
@@ -48,6 +60,8 @@ const INITIAL_CONVERSATIONS: readonly Conversation[] = [
   {
     id: 'weekend',
     name: '周末爬山',
+    gxid: 'weekend-hike',
+    visibility: 'public',
     initials: '山',
     memberCount: 9,
     preview: '还没有消息',
@@ -56,6 +70,8 @@ const INITIAL_CONVERSATIONS: readonly Conversation[] = [
   {
     id: 'release',
     name: '发布协调',
+    gxid: 'release-coord',
+    visibility: 'private',
     initials: '发',
     memberCount: 3,
     preview: '我：收到，web/ 的改动我会单独确认。',
@@ -64,6 +80,8 @@ const INITIAL_CONVERSATIONS: readonly Conversation[] = [
   {
     id: 'tea',
     name: '下午茶拼单',
+    gxid: 'tea-order',
+    visibility: 'public',
     initials: '茶',
     memberCount: 7,
     preview: '楼下新开的店有人想试试吗？',
@@ -163,7 +181,7 @@ export class ChatState {
     const query = this.query.value.trim().toLowerCase();
     if (query === '') return this.conversations.value;
     return this.conversations.value.filter((item) =>
-      [item.name, item.preview].some((value) =>
+      [item.name, item.gxid, item.preview].some((value) =>
         value.toLowerCase().includes(query),
       ),
     );
@@ -180,12 +198,16 @@ export class ChatState {
     return { ok: true };
   }
 
-  async createGroup(name: string): Promise<GatewayReply> {
+  async createGroup(
+    name: string,
+    gxid: string,
+    visibility: GroupVisibility,
+  ): Promise<GatewayReply> {
     const chat = this.#chat;
     if (chat === undefined || this.auth === undefined)
       return { ok: false, error: '当前未连接后端' };
 
-    const created = await chat.createGroup(name);
+    const created = await chat.createGroup(name, gxid, visibility);
     if (!created.ok) return created;
     await this.loadRemote();
     if (typeof created.value === 'string' && created.value !== '')
@@ -193,17 +215,122 @@ export class ChatState {
     return created;
   }
 
-  async joinGroup(gxid: string, code: string): Promise<GatewayReply> {
+  async joinPublicGroup(gxid: string): Promise<GatewayReply> {
     const chat = this.#chat;
     if (chat === undefined || this.auth === undefined)
       return { ok: false, error: '当前未连接后端' };
 
-    const joined = await chat.joinGroup(gxid, code);
+    const joined = await chat.joinPublicGroup(gxid);
     if (!joined.ok) return joined;
     await this.loadRemote();
     if (typeof joined.value === 'string' && joined.value !== '')
       this.select(joined.value);
     return joined;
+  }
+
+  async joinGroup(
+    identifier: GroupIdentifier,
+    code: string,
+  ): Promise<GatewayReply> {
+    const chat = this.#chat;
+    if (chat === undefined || this.auth === undefined)
+      return { ok: false, error: '当前未连接后端' };
+
+    const joined = await chat.joinGroup(identifier, code);
+    if (!joined.ok) return joined;
+    await this.loadRemote();
+    if (typeof joined.value === 'string' && joined.value !== '')
+      this.select(joined.value);
+    return joined;
+  }
+
+  async loadGroupDetails(gid: string): Promise<GroupDetailsLoad> {
+    if (this.#chat === undefined)
+      return { ok: false, error: '当前未连接后端' };
+    return this.#chat.loadGroupDetails(gid);
+  }
+
+  async updateGroupName(
+    gid: string,
+    name: string,
+  ): Promise<GatewayReply> {
+    if (this.#chat === undefined)
+      return { ok: false, error: '当前未连接后端' };
+    return this.#chat.updateGroupName(gid, name);
+  }
+
+  async updateGroupGxid(
+    gid: string,
+    gxid: string,
+  ): Promise<GatewayReply> {
+    if (this.#chat === undefined)
+      return { ok: false, error: '当前未连接后端' };
+    return this.#chat.updateGroupGxid(gid, gxid);
+  }
+
+  async updateGroupVisibility(
+    gid: string,
+    visibility: GroupVisibility,
+  ): Promise<GatewayReply> {
+    if (this.#chat === undefined)
+      return { ok: false, error: '当前未连接后端' };
+    return this.#chat.updateGroupVisibility(gid, visibility);
+  }
+
+  async setGroupSelfJoin(
+    gid: string,
+    enabled: boolean,
+  ): Promise<GatewayReply> {
+    if (this.#chat === undefined)
+      return { ok: false, error: '当前未连接后端' };
+    return this.#chat.setGroupSelfJoin(gid, enabled);
+  }
+
+  async setRolePermission(
+    gid: string,
+    role: string,
+    permission: GroupPermission,
+    enabled: boolean,
+  ): Promise<GatewayReply> {
+    if (this.#chat === undefined)
+      return { ok: false, error: '当前未连接后端' };
+    return this.#chat.setRolePermission(gid, role, permission, enabled);
+  }
+
+  async updateMemberRole(
+    gid: string,
+    uid: string,
+    role: string,
+  ): Promise<GatewayReply> {
+    if (this.#chat === undefined)
+      return { ok: false, error: '当前未连接后端' };
+    return this.#chat.updateMemberRole(gid, uid, role);
+  }
+
+  async setRoleRank(
+    gid: string,
+    role: string,
+    rank: number,
+  ): Promise<GatewayReply> {
+    if (this.#chat === undefined)
+      return { ok: false, error: '当前未连接后端' };
+    return this.#chat.setRoleRank(gid, role, rank);
+  }
+
+  async renameRole(
+    gid: string,
+    from: string,
+    to: string,
+  ): Promise<GatewayReply> {
+    if (this.#chat === undefined)
+      return { ok: false, error: '当前未连接后端' };
+    return this.#chat.renameRole(gid, from, to);
+  }
+
+  async deleteRole(gid: string, role: string): Promise<GatewayReply> {
+    if (this.#chat === undefined)
+      return { ok: false, error: '当前未连接后端' };
+    return this.#chat.deleteRole(gid, role);
   }
 
   dispose(): void {
@@ -390,6 +517,8 @@ export class ChatState {
     return {
       id: group.id,
       name: group.name,
+      gxid: group.gxid,
+      visibility: group.visibility,
       initials: initialsOf(group.name),
       memberCount: group.memberCount,
       preview:
