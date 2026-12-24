@@ -2,6 +2,8 @@ import {
   Button,
   Checkbox,
   Column,
+  Dropdown,
+  Field,
   Input,
   Row,
   RowComponent,
@@ -12,6 +14,11 @@ import {
   type InputComponent,
   type TextComponent,
 } from '@/core/index.js';
+import {
+  accountByUid,
+  accountByUxid,
+  type AccountIdentifier,
+} from '@/app/domain.js';
 import type {
   AuthOutcome,
   AuthService,
@@ -69,18 +76,23 @@ function authInput(placeholder: string, type: string): InputComponent {
     .fontSize(12);
 }
 
-function field(label: string, control: InputComponent): ColumnComponent {
-  return Column(
-    Text(label).color('var(--xw-text-muted)').fontSize(12).fontWeight(500),
-    control,
-  ).gap(6);
-}
-
 function LoginForm(
-  onSubmit: (account: string, password: string) => void,
+  onSubmit: (identifier: AccountIdentifier, password: string) => void,
 ): ColumnComponent {
-  const account = authInput('UID 或 UXID', 'text');
+  const account = authInput('输入 UXID', 'text');
   const password = authInput('请输入密码', 'password');
+  const accountType = Dropdown()
+    .placeholder('选择登录方式')
+    .item('UXID · 登录别名', 'uxid')
+    .item('UID · 系统内部编号', 'uid');
+  accountType.value = 'uxid';
+  const syncPlaceholder = () => {
+    account.placeholder(
+      accountType.value === 'uid' ? '输入 UID' : '输入 UXID',
+    );
+  };
+  accountType.onChange(syncPlaceholder);
+  syncPlaceholder();
   account.attr('data-testid', 'login-account');
   password.attr('data-testid', 'login-password');
   return Column(
@@ -90,15 +102,26 @@ function LoginForm(
       .fontWeight(650)
       .attr('data-testid', 'login-title'),
     Text('欢迎回到 XWechat').color('var(--xw-text-muted)').fontSize(11),
-    field('账号', account),
-    field('密码', password),
+    Field('登录方式', accountType).labelPosition('top'),
+    Field('账号标识', account).labelPosition('top'),
+    Text('UXID 是用户登录别名；UID 是系统生成的内部编号。')
+      .color('var(--xw-text-faint)')
+      .fontSize(10.5)
+      .lineHeight(1.5),
+    Field('密码', password).labelPosition('top'),
     Row(
       Checkbox(),
       Text('记住我').color('var(--xw-text-muted)').fontSize(12),
     ).gap(8),
     Button('登录')
       .width('100%')
-      .onClick(() => onSubmit(account.value, password.value))
+      .onClick(() => {
+        const identifier =
+          accountType.value === 'uid'
+            ? accountByUid(account.value)
+            : accountByUxid(account.value);
+        onSubmit(identifier, password.value);
+      })
       .attr('data-testid', 'login-submit'),
   )
     .gap(14)
@@ -130,10 +153,14 @@ function RegisterForm(
     Text('创建一个新的 XWechat 账号')
       .color('var(--xw-text-muted)')
       .fontSize(11),
-    field('昵称', nickname),
-    field('UXID', uxid),
-    field('邮箱', email),
-    field('密码', password),
+    Field('昵称', nickname).labelPosition('top'),
+    Field('UXID（登录别名）', uxid).labelPosition('top'),
+    Text('至少 11 位。设置后可用 UXID 登录；UID 由系统自动生成，不需要填写。')
+      .color('var(--xw-text-faint)')
+      .fontSize(10.5)
+      .lineHeight(1.5),
+    Field('邮箱', email).labelPosition('top'),
+    Field('密码', password).labelPosition('top'),
     Row(
       Checkbox(),
       Text('我同意服务条款').color('var(--xw-text-muted)').fontSize(12),
@@ -181,8 +208,8 @@ export class LoginComponent extends RowComponent {
       .alignItems('stretch')
       .overflow('hidden');
 
-    const loginForm = LoginForm((account, password) => {
-      this.handleLogin(account, password);
+    const loginForm = LoginForm((identifier, password) => {
+      this.handleLogin(identifier, password);
     })
       .flex(1)
       .min_width(0)
@@ -361,14 +388,17 @@ export class LoginComponent extends RowComponent {
     );
   }
 
-  private handleLogin(account: string, password: string): void {
+  private handleLogin(
+    identifier: AccountIdentifier,
+    password: string,
+  ): void {
     const auth = this.#auth;
     if (auth === undefined) {
       this.submit();
       return;
     }
     void this.runAuth(
-      () => auth.login(account, password),
+      () => auth.login(identifier, password),
       '正在登录，请稍候...',
     );
   }

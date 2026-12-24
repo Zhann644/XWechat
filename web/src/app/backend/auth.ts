@@ -1,4 +1,5 @@
 import { Signal } from '@/core/index.js';
+import type { AccountIdentifier } from '@/app/domain.js';
 import type { GatewayReply } from './gateway.js';
 import type { StoreClient } from './store.js';
 
@@ -11,6 +12,19 @@ export interface AuthOutcome {
   readonly ok: boolean;
   readonly error?: string;
   readonly warning?: string;
+}
+
+export interface AccountProfile {
+  readonly uid: string;
+  readonly nickname: string;
+  readonly uxid: string;
+  readonly email: string;
+}
+
+export interface ProfileOutcome {
+  readonly ok: boolean;
+  readonly profile?: AccountProfile;
+  readonly error?: string;
 }
 
 const SESSION_KEY = 'xwechat.session';
@@ -94,13 +108,18 @@ export class AuthService {
     await this.ensureGuest();
   }
 
-  async login(account: string, password: string): Promise<AuthOutcome> {
+  async login(
+    identifier: AccountIdentifier,
+    password: string,
+  ): Promise<AuthOutcome> {
     if (this.isLoggedIn())
       return { ok: false, error: '当前已经登录' };
 
-    const input = account.trim();
+    const input = (
+      identifier.kind === 'uid' ? identifier.uid : identifier.uxid
+    ).trim();
     if (input === '' || password === '')
-      return { ok: false, error: '请输入账号和密码' };
+      return { ok: false, error: '请输入账号标识和密码' };
 
     const guest = await this.ensureGuest();
     if (!guest.ok) return guest;
@@ -109,7 +128,15 @@ export class AuthService {
     if (guestToken === undefined)
       return { ok: false, error: '无法获取游客身份' };
 
-    const targetUid = await this.resolveUid(input);
+    let targetUid = input;
+    if (identifier.kind === 'uxid') {
+      if (input.length < 11)
+        return { ok: false, error: 'UXID 至少需要 11 个字符' };
+      const resolved = await this.resolveUxid(input);
+      if (resolved === undefined)
+        return { ok: false, error: '找不到该 UXID' };
+      targetUid = resolved;
+    }
     const target = { uid: targetUid, token: guestToken };
     this.#store.setCredential(target);
 
@@ -200,6 +227,34 @@ export class AuthService {
     return written.ok ? { ok: true } : failed(written, '登出失败');
   }
 
+  async loadProfile(): Promise<ProfileOutcome> {
+    const session = this.session.value;
+    if (session === undefined)
+      return { ok: false, error: '当前未登录' };
+
+    const base = `/account/${encodeURIComponent(session.uid)}`;
+    const [nickname, uxid, email] = await Promise.all([
+      this.#store.readText(`${base}/nickname`),
+      this.#store.readText(`${base}/uxid`),
+      this.#store.readText(`${base}/email`),
+    ]);
+    if (!nickname.ok && !uxid.ok && !email.ok)
+      return {
+        ok: false,
+        error: errorOf(nickname, '无法读取个人资料'),
+      };
+
+    return {
+      ok: true,
+      profile: {
+        uid: session.uid,
+        nickname: isText(nickname) ? nickname.value : '',
+        uxid: isText(uxid) ? uxid.value : '',
+        email: isText(email) ? email.value : '',
+      },
+    };
+  }
+
   private async ensureGuest(): Promise<AuthOutcome> {
     if (this.#guestToken !== undefined) {
       this.#store.setCredential({ uid: '', token: this.#guestToken });
@@ -223,12 +278,12 @@ export class AuthService {
     return this.session.value !== undefined;
   }
 
-  private async resolveUid(input: string): Promise<string> {
+  private async resolveUxid(uxid: string): Promise<string | undefined> {
     const lookup = await this.#store.readText(
-      `/account/uidof/${encodeURIComponent(input)}`,
+      `/account/uidof/${encodeURIComponent(uxid)}`,
     );
     if (isText(lookup) && lookup.value !== '') return lookup.value;
-    return input;
+    return undefined;
   }
 
   private async continueSession(stored: AuthSession): Promise<AuthOutcome> {

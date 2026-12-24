@@ -5,6 +5,7 @@ import {
 } from '@/core/index.js';
 import { Settings } from '@/app/components/settings.js';
 import { Login } from '@/app/components/login.js';
+import { Profile } from '@/app/components/profile.js';
 import type { AuthService } from '@/app/backend/auth.js';
 import { SidebarIcon } from './sidebar-icon.js';
 
@@ -22,13 +23,22 @@ export class SidebarFooterComponent extends ColumnComponent {
     });
 
     this.addChild(settings);
-    const user = SidebarIcon('user', '用户');
+    const user = SidebarIcon(
+      'user',
+      this.#auth === undefined ? '登录' : '个人主页',
+    );
     user.onClick(() => {
       this.#modal?.dispose();
+      if (this.#auth !== undefined) {
+        this.#modal = Modal(Profile(this.#auth))
+          .panelWidth(440)
+          .panelHeight(520);
+        return;
+      }
       const login = Login(this.#auth).onDone(() => this.#modal?.close());
       this.#modal = Modal(login)
         .panelWidth(680)
-        .panelHeight(520)
+        .panelHeight(560)
         .contentPadding(0)
         .showClose(false);
     });
