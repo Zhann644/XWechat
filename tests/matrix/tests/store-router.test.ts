@@ -19,7 +19,10 @@ test('StoreRouter：非法 pattern 拒绝', () => {
     assert.equal(router.addRoute('read', pattern, handler).ok, false, pattern);
 
   assert.equal(router.addRoute('read', 'a/<gid>', handler).ok, true);
-  assert.equal(router.match('read', Path.from('/a/x') as Path) !== undefined, true);
+  assert.equal(
+    router.match('read', Path.from('/a/x') as Path) !== undefined,
+    true,
+  );
 
   assert.equal(Path.isValidSegment('gid'), true);
   assert.equal(Path.isValidSegment(''), false);

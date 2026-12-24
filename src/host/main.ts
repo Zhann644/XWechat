@@ -58,6 +58,14 @@ const controlSocket =
   argValue('--control-socket') ??
   process.env['XWECHAT_CONTROL_SOCKET'] ??
   path.join(os.tmpdir(), 'xwechat-control.sock');
+const onMountScript =
+  argValue('--on-mount') ??
+  argValue('--onmount') ??
+  process.env['XWECHAT_ON_MOUNT'];
+const onUnmountScript =
+  argValue('--on-unmount') ??
+  argValue('--onunmount') ??
+  process.env['XWECHAT_ON_UNMOUNT'];
 
 function argValue(name: string): string | undefined {
   const index = process.argv.indexOf(name);
@@ -69,7 +77,8 @@ function argValue(name: string): string | undefined {
 const storesPath = path.resolve(import.meta.dirname, 'stores.js');
 
 async function main(): Promise<number> {
-  const stores = await new ModuleGraph(storeExternals).load(storesPath);
+  const storesGraph = new ModuleGraph(storeExternals);
+  const stores = await storesGraph.load(storesPath);
   if (typeof stores !== 'object') {
     process.stderr.write(`cannot load stores module: ${stores}\n`);
     return 2;
@@ -84,6 +93,7 @@ async function main(): Promise<number> {
     process.stderr.write(`cannot start kernel socket: ${server}\n`);
     return 2;
   }
+  const kernelServer = server;
 
   const control = await ControlServer.create(controlSocket, kernel, stores);
   if (typeof control === 'string') {
@@ -91,13 +101,82 @@ async function main(): Promise<number> {
     server.close();
     return 2;
   }
+  const controlServer = control;
 
   process.stdout.write(`kernel data socket: ${dataSocket}\n`);
   process.stdout.write(`kernel control socket: ${controlSocket}\n`);
 
+  let watcher: fsModule.FSWatcher | undefined;
+  let reloadTimer: ReturnType<typeof setTimeout> | undefined;
+  let reloading = false;
+  let reloadPending = false;
+
+  const unmountStores = async (): Promise<boolean> => {
+    if (onUnmountScript === undefined) return true;
+    const result = await controlServer.runFile(onUnmountScript);
+    if (!result.ok) {
+      process.stderr.write(`onUnmount failed: ${result.error}\n`);
+      return false;
+    }
+    return true;
+  };
+
+  const mountStores = async (): Promise<boolean> => {
+    if (onMountScript === undefined) return true;
+    const result = await controlServer.runFile(onMountScript);
+    if (!result.ok) {
+      process.stderr.write(`onMount failed: ${result.error}\n`);
+      return false;
+    }
+    return true;
+  };
+
+  function scheduleReload(): void {
+    if (reloadTimer !== undefined) clearTimeout(reloadTimer);
+    reloadTimer = setTimeout(() => {
+      reloadTimer = undefined;
+      void reloadStores();
+    }, 120);
+  }
+
+  async function reloadStores(): Promise<void> {
+    if (reloading) {
+      reloadPending = true;
+      return;
+    }
+    reloading = true;
+    try {
+      const next = await storesGraph.load(storesPath);
+      if (typeof next !== 'object') {
+        process.stderr.write(`cannot reload stores module: ${next}\n`);
+        return;
+      }
+      if (!(await unmountStores())) return;
+      kernelServer.invalidate();
+      controlServer.setStores(next);
+      if (!(await mountStores())) return;
+      process.stdout.write('stores reloaded\n');
+    } finally {
+      reloading = false;
+      if (reloadPending) {
+        reloadPending = false;
+        scheduleReload();
+      }
+    }
+  }
+
+  if (onMountScript !== undefined) await mountStores();
+  if (onMountScript !== undefined && onUnmountScript !== undefined)
+    watcher = fsModule.watch(path.dirname(storesPath), (_event, filename) => {
+      if (!filename || filename.toString() === path.basename(storesPath))
+        scheduleReload();
+    });
+
   const stop = (): void => {
-    control.close();
-    server.close();
+    if (reloadTimer !== undefined) clearTimeout(reloadTimer);
+    watcher?.close();
+    controlServer.close();
+    kernelServer.close();
     process.exit(0);
   };
   process.on('SIGINT', stop);

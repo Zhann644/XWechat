@@ -27,6 +27,7 @@
       "@kernel": ["./src/kernel"],
       "@kernel/sqlite": ["./src/host/sqlite.ts"],
       "@kernel/*": ["./src/kernel/*"],
+      "@shared/*": ["./src/shared/*"],
       "@std/*": ["./src/std/*"],
       "@transport/*": ["./src/transport/*"],
       "@host/*": ["./src/host/*"],

@@ -2,9 +2,9 @@
 
 文件式存储内核 + 客户端 gateway。
 
-> 现状：内核、`AccountStore`（新的 `state` JSON 模型）、`GroupStore`（群 / 成员 / 消息）、
-> gateway 的 WebSocket 转发 / 游客 token 捕获 / continue 捕获 / 游客断连 logout，
-> 以及 Web 客户端（账号 / 群 / 角色 / 成员 / 消息 / 邀请 / 申请）已就绪。
+> 现状：内核、`AccountStore`、`GroupStore`、gateway 的 WebSocket 转发、
+> 游客 token 捕获、continue 捕获、游客断连 logout，以及 remote console 已就绪。
+> Web 客户端已删除，等待重新初始化。
 
 ## 目录
 
@@ -17,7 +17,7 @@
 | `src/control/`   | control socket 与 run(file) 脚本执行         |
 | `src/gateway/`   | WebSocket 数据网关 + gateway-console         |
 | `src/stores/`    | AccountStore、GroupStore、runtime（fd/root） |
-| `web/`           | Web 客户端：浏览器 UI、静态服务、web 测试    |
+| `web/`           | 已重置，等待重新初始化                       |
 | `docs/`          | 数据模型说明与伪代码                         |
 | `tests/`         | `node:test` 单测与端到端测试                 |
 
@@ -31,7 +31,7 @@
 - [docs/group-permissions.pseudo.md](docs/group-permissions.pseudo.md)
 - [docs/test-plan.md](docs/test-plan.md)
 - [docs/pseudocode.md](docs/pseudocode.md)
-- [web/README.md](web/README.md)
+- [web/README.md](web/README.md)（重置说明）
 
 ## 快速开始
 
@@ -77,6 +77,61 @@ return 'mounted';
 
 控制台只有 `run <file>`、`help`、`exit`，没有 list/mount/unmount/status。
 
+## stores 热重载
+
+kernel 支持常驻的 `onMount` / `onUnmount` 调试脚本。提供两者后，kernel 会监听
+`dist/stores.js` 的变化，并依次执行：
+
+```text
+重新加载 stores 模块
+→ 旧 stores 执行 onUnmount（自行 unmount + dispose）
+→ 切换 stores 模块
+→ 新 stores 执行 onMount（重新创建并 mount）
+```
+
+启动方式：
+
+```sh
+node --experimental-vm-modules --no-warnings=ExperimentalWarning dist/kernel.js \
+  --on-mount ./onmount.js \
+  --on-unmount ./onunmount.js
+```
+
+也可以用环境变量 `XWECHAT_ON_MOUNT` / `XWECHAT_ON_UNMOUNT`。两者没有同时提供时，
+不会启用热重载监听。
+
+示例 `onmount.js`：
+
+```js
+const account = new stores.AccountStore(kernel);
+stores.root.mount(Path.from('/account'), account);
+
+const group = new stores.GroupStore(kernel);
+stores.root.mount(Path.from('/group'), group);
+
+return 'mounted';
+```
+
+示例 `onunmount.js`：
+
+```js
+for (const value of ['/account', '/group']) {
+  const prefix = Path.from(value);
+  const store = prefix === undefined ? undefined : stores.root.get(prefix);
+  if (prefix === undefined || store === undefined) continue;
+
+  stores.root.unmount(prefix);
+  if (typeof store.dispose === 'function') store.dispose();
+}
+
+return 'unmounted';
+```
+
+旧 store 必须由 `onUnmount` 主动 unmount 和 dispose；kernel 不会替它关闭。
+unmount 会使该 prefix 下的旧 fd 失效，已建立的 WebSocket 和认证 token 可以继续使用；
+gateway 会收到失效通知并自动清理内部缓存/跟踪的 fd 映射，但不会恢复 fd。
+客户端持有的旧 fd 和旧 watch fd 需要重新 open/watch。
+
 ## 多 kernel 与 socket
 
 每个 kernel 的 data/control socket 必须唯一。默认：
@@ -109,13 +164,6 @@ node dist/gateway-console.js --control-socket /tmp/xwechat-k1-control.sock
 kernel id → { dataSocket, controlSocket }
 ```
 
-Web 客户端另开终端：
-
-```sh
-npm run start:web
-# web static server listening on http://127.0.0.1:3082
-```
-
 数据默认落在 `./data`：
 
 ```text
@@ -132,28 +180,8 @@ data/
 
 ## Web 客户端
 
-`web/` 是浏览器客户端和本地静态服务器。浏览器先取静态页面，再**直接连 gateway
-的 WebSocket**；静态服务器不代理 gateway，也不处理 `/ws`：
-
-```text
-浏览器 ──HTTP 静态资源──▶ web static server (127.0.0.1:3082)
-浏览器 ──WebSocket /ws──▶ gateway (127.0.0.1:3081) ──▶ kernel
-```
-
-页面通过 `GET /api/config` 获取 `gatewayUrl`；默认
-`ws://127.0.0.1:3081/ws`，可用 `XWECHAT_GATEWAY_URL` 或
-`XWECHAT_GATEWAY_HOST` / `XWECHAT_GATEWAY_PORT` 覆盖。浏览器 token 存在
-`sessionStorage`，游客 token 只在内存；客户端和静态服务器都不 import Store
-实现，只走 gateway 协议。静态服务器默认监听 `127.0.0.1:3082`，不占用 3080。
-
-```sh
-npm run build          # 构建 dist/web.js 和 web/dist/client
-npm run start:web      # http://127.0.0.1:3082
-# 或开发：npm run dev:web
-```
-
-使用前需要先启动 kernel（挂好 store）和 `npm run start:gateway`。详细协议、
-安全决策、功能覆盖和测试见 [web/README.md](web/README.md)。
+旧 Web 客户端已整体删除，当前 `web/` 只有重置说明，等待重新初始化。
+它不参与 build/typecheck/lint/test，也不占用端口。
 
 ## 数据模型
 
@@ -331,34 +359,29 @@ probe 报告只写 `tests/matrix/.generated/`，不进 git。
 
 ## 环境变量
 
-| 变量                     | 作用                                                          |
-| ------------------------ | ------------------------------------------------------------- |
-| `XWECHAT_SOCKET`         | kernel unix socket 路径，默认 `/tmp/xwechat-kernel.sock`      |
-| `XWECHAT_CONTROL_SOCKET` | kernel control socket，默认 `/tmp/xwechat-control.sock`       |
-| `XWECHAT_DATA_DIR`       | 数据根目录，默认 `./data`                                     |
-| `XWECHAT_DB`             | AccountStore 的 SQLite 路径，默认 `<data>/accounts.db`        |
-| `XWECHAT_GROUPS_DIR`     | GroupStore 的根目录，默认 `<data>/groups`                     |
-| `XWECHAT_GATEWAY_HOST`   | gateway 监听地址，也用于拼前端的 gatewayUrl；默认 `127.0.0.1` |
-| `XWECHAT_GATEWAY_PORT`   | gateway 监听端口，也用于拼 gatewayUrl；默认 `3081`            |
-| `XWECHAT_GATEWAY_URL`    | 可选，浏览器直连的完整 WebSocket URL；优先于 host/port        |
-| `XWECHAT_WEB_HOST`       | Web 静态服务监听地址，默认 `127.0.0.1`                        |
-| `XWECHAT_WEB_PORT`       | Web 静态服务端口，默认 `3082`；不要占用 3080                  |
-| `XWECHAT_WEB_PUBLIC_DIR` | Web 静态 HTML/CSS 目录；默认 `<repo>/web/public`              |
-| `XWECHAT_WEB_CLIENT_DIR` | Web 浏览器 JS 目录；默认 `<repo>/web/dist/client`             |
+| 变量                     | 作用                                                     |
+| ------------------------ | -------------------------------------------------------- |
+| `XWECHAT_SOCKET`         | kernel unix socket 路径，默认 `/tmp/xwechat-kernel.sock` |
+| `XWECHAT_CONTROL_SOCKET` | kernel control socket，默认 `/tmp/xwechat-control.sock`  |
+| `XWECHAT_ON_MOUNT`       | 可选，常驻 onMount 调试脚本路径                          |
+| `XWECHAT_ON_UNMOUNT`     | 可选，常驻 onUnmount 调试脚本路径                        |
+| `XWECHAT_DATA_DIR`       | 数据根目录，默认 `./data`                                |
+| `XWECHAT_DB`             | AccountStore 的 SQLite 路径，默认 `<data>/accounts.db`   |
+| `XWECHAT_GROUPS_DIR`     | GroupStore 的根目录，默认 `<data>/groups`                |
+| `XWECHAT_GATEWAY_HOST`   | gateway 监听地址；默认 `127.0.0.1`                       |
+| `XWECHAT_GATEWAY_PORT`   | gateway 监听端口；默认 `3081`                            |
 
 ## 脚本
 
-| 脚本                                                                        | 作用                                                            |
-| --------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `build`                                                                     | 构建 kernel/gateway/web 入口与 `dist/stores.js`，再编译浏览器端 |
-| `build:kernel` / `build:gateway` / `build:gateway-console` / `build:stores` | 单入口构建                                                      |
-| `build:web`                                                                 | 构建 `dist/web.js` 和 `web/dist/client`                         |
-| `typecheck`                                                                 | 根 `tsc --noEmit` + `web/tsconfig.json`                         |
-| `lint`                                                                      | `eslint src tests web`                                          |
-| `test` / `test:matrix` / `test:web` / `test:probe`                          | 全量测试 / 矩阵测试 / 静态服务+直连 gateway 测试 / probe        |
-| `format`                                                                    | prettier                                                        |
-| `start:kernel` / `start:gateway` / `start:gateway-console` / `start:web` | 前台运行对应入口，由 Taskify 托管 |
-| `dev:web`                                                                   | 构建浏览器端后用 tsx 运行静态服务                               |
+| 脚本                                                                        | 作用                                        |
+| --------------------------------------------------------------------------- | ------------------------------------------- |
+| `build`                                                                     | 构建 kernel/gateway 入口与 `dist/stores.js` |
+| `build:kernel` / `build:gateway` / `build:gateway-console` / `build:stores` | 单入口构建                                  |
+| `typecheck`                                                                 | 根 `tsc --noEmit`                           |
+| `lint`                                                                      | `eslint src tests`                          |
+| `test` / `test:matrix` / `test:probe`                                       | 全量测试 / 矩阵测试 / probe                 |
+| `format`                                                                    | prettier                                    |
+| `start:kernel` / `start:gateway` / `start:gateway-console`                  | 前台运行对应入口，由 Taskify 托管           |
 
 ## 当前限制
 
@@ -367,6 +390,5 @@ probe 报告只写 `tests/matrix/.generated/`，不进 git。
 - token 用 ULID；如果要求更强不可猜性，可以换 32 字节随机；
 - 游客 token 10 分钟过期；游客断连依赖 gateway 主动 logout，gateway 崩溃时只能等过期；
 - SQLite 是同步 API、单进程；多进程部署需要换共享数据库；
-- gateway 是明文 WebSocket，默认只监听回环地址；没有实时推送（消息/申请需刷新）；
-- Web 静态服务只提供资源，不代理 gateway；跨端口回环 Origin 由 gateway 放行；
-- Web 客户端没有登录限流，消息页是 N+1 读取；生产化前需要收敛这些边界。
+- gateway 是明文 WebSocket，默认只监听回环地址；
+- Web 客户端已删除，等待重新初始化。

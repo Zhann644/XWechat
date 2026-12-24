@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#09090b" />
+    <title>XWechat</title>
+    <style>
+      /* 首屏底色兜底；完整主题由 src/ui/theme.ts 注入。 */
+      :root {
+        color-scheme: dark;
+      }
+
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        background: #09090b;
+      }
+
+      body {
+        overflow: hidden;
+        font-family:
+          system-ui,
+          -apple-system,
+          'Segoe UI',
+          'PingFang SC',
+          sans-serif;
+      }
+
+      #app {
+        height: 100vh;
+        height: 100dvh;
+      }
+    </style>
+  </head>
+  <body>
+    <main id="app" aria-label="XWechat Web"></main>
+    <script src="./dist/main.js"></script>
+  </body>
+</html>

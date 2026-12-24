@@ -1,0 +1,25 @@
+{
+  "name": "@xwechat/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "XWechat Web 客户端（从最小 TypeScript 项目重新开始）",
+  "engines": {
+    "node": ">=22.5"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "npx eslint src",
+    "build": "node scripts/build.mjs",
+    "dev:client": "node scripts/watch.mjs",
+    "dev:server": "node scripts/serve.mjs",
+    "dev": "node scripts/dev.mjs",
+    "start": "node scripts/serve.mjs",
+    "watch": "node scripts/watch.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3"
+  }
+}

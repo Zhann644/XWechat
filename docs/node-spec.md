@@ -110,17 +110,16 @@
 | 路径                                                          | 类型 | 读                       | 写                                           |
 | ------------------------------------------------------------- | ---- | ------------------------ | -------------------------------------------- |
 | `/group/<gid>/settings/visibility`                            | f    | `private` / `public`     | 有 `group.editSettings` 时写                 |
-| `/group/<gid>/settings/memberRole`                            | f    | role 名                  | 有 `roles.manage` / 分配权限时写             |
-| `/group/<gid>/settings/nonMemberRole`                         | f    | role 名                  | owner 写                                     |
-| `/group/<gid>/settings/formerOwnerRole`                       | f    | role 名                  | owner 写                                     |
 | `/group/<gid>/settings/roles`                                 | d    | readdir role 名          | 拒绝                                         |
-| `/group/<gid>/settings/roles/<name>`                          | d    | readdir rank/permissions | 拒绝                                         |
+| `/group/<gid>/settings/roles/<name>`                          | d    | readdir rank/permissions | rename 改名；rmdir 删除自定义角色            |
 | `/group/<gid>/settings/roles/<name>/rank`                     | f    | 数字文本                 | 有 `roles.manage` 时写；写 rank 自动创建角色 |
 | `/group/<gid>/settings/roles/<name>/permissions`              | d    | readdir 权限名           | 拒绝                                         |
 | `/group/<gid>/settings/roles/<name>/permissions/<permission>` | f    | 空                       | 写入即添加权限；unlink 删除权限              |
 
 - `owner` 角色行只读；写 rank 或 permissions 都返回 `permission denied`。
-- 没有角色删除；删除权限用 unlink。
+- `owner` / `admin` / `member` / `visitor` 是锁定角色名，不能 rename 或删除；自定义角色可以 rename/rmdir。
+- 新成员固定使用 `member`，未加入者固定使用 `visitor`，原群主转让后固定使用 `admin`。
+- rename 会同步成员记录；被任何成员使用的角色不能删除。
 - 多字段更新不是跨节点事务；如果以后需要“整表原子更新”，再加 commit 动作节点，不恢复 JSON。
 
 ## 4. 删除 JSON 辅助函数

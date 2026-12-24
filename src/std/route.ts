@@ -49,8 +49,7 @@ export class StoreRouter {
 
   private add(route: StoreRoute): StoreResult<void> {
     const compiled = compile(route);
-    if (compiled === undefined)
-      return StoreResult.error('invalid argument');
+    if (compiled === undefined) return StoreResult.error('invalid argument');
     const list = this.routes.get(route.fn) ?? [];
     const index = list.findIndex((item) => item.route.on === compiled.route.on);
     if (index >= 0) list[index] = compiled;

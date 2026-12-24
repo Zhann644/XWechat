@@ -44,6 +44,7 @@ export type GatewayIo = {
   send(frame: ServerFrame): void;
   registerWatch(fd: StoreFd): void;
   unregisterWatch(fd: StoreFd): void;
+  onInvalidate(listener: () => void): () => void;
   close(): void;
 };
 
@@ -62,6 +63,17 @@ export async function serveConnection(
   const promotionFds = new Set<StoreFd>();
   const logoutFds = new Set<StoreFd>();
   const watchFds = new Set<StoreFd>();
+  const clearFds = (): void => {
+    tokenFds.clear();
+    continueFds.clear();
+    continueUidFds.clear();
+    continueTokenFds.clear();
+    promotionFds.clear();
+    logoutFds.clear();
+    for (const fd of watchFds) io.unregisterWatch(fd);
+    watchFds.clear();
+  };
+  const unsubscribeInvalidate = io.onInvalidate(clearFds);
 
   try {
     for await (const line of io.lines) {
@@ -155,6 +167,7 @@ export async function serveConnection(
       io.send({ kind: 'return', id: frame.id, result });
     }
   } finally {
+    unsubscribeInvalidate();
     for (const fd of watchFds) {
       io.unregisterWatch(fd);
       try {

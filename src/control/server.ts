@@ -19,7 +19,7 @@ type ControlFrame = {
   readonly file: string;
 };
 
-type ControlResult =
+export type ControlResult =
   | { readonly ok: true; readonly value: unknown }
   | { readonly ok: false; readonly error: string };
 
@@ -35,7 +35,7 @@ export class ControlServer {
   private readonly server: net.Server;
   private readonly socketPath: string;
   private readonly kernel: Kernel;
-  private readonly stores: ModuleExports;
+  private stores: ModuleExports;
   private readonly sockets = new Set<net.Socket>();
 
   private constructor(
@@ -88,6 +88,16 @@ export class ControlServer {
     } catch {
       /* ignore */
     }
+  }
+
+  /** 替换后续脚本看到的 stores 模块；用于 stores 热重载。 */
+  setStores(stores: ModuleExports): void {
+    this.stores = stores;
+  }
+
+  /** 供 host 执行常驻的 onMount/onUnmount 调试脚本。 */
+  runFile(file: string): Promise<ControlResult> {
+    return this.runScript(file);
   }
 
   private accept(socket: net.Socket): void {
