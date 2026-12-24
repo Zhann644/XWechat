@@ -36,7 +36,7 @@ import {
  * - index.db 管 groups / members / settings / invites / applications / gid_index；
  * - 每群消息库懒创建；
  * - 角色权限表存在 settings 里，owner 行锁定；
- * - 未加入者使用 nonMemberRole；
+ * - 未加入者固定使用 visitor；
  * - members 不能直接创建，只能邀请兑换或申请通过；
  * - 节点读写全部走数据驱动路由表，读模型不返回 JSON；
  * - write 没有业务返回值，gid/code/mid 通过同一 fd read。
@@ -53,9 +53,6 @@ type Role = {
 
 type GroupSettings = {
   roles: Record<string, Role>;
-  memberRole: string;
-  nonMemberRole: string;
-  formerOwnerRole: string;
 };
 
 type Visibility = 'private' | 'public';
@@ -208,9 +205,6 @@ export class GroupStore implements Store {
   private defaultSettings(): GroupSettings {
     return {
       roles: this.presetRoles(),
-      memberRole: MEMBER,
-      nonMemberRole: VISITOR,
-      formerOwnerRole: ADMIN,
     };
   }
 
@@ -271,31 +265,7 @@ export class GroupStore implements Store {
         roles[name] = preset;
     }
 
-    const memberRole =
-      typeof record['memberRole'] === 'string' &&
-      record['memberRole'] !== OWNER &&
-      roles[record['memberRole']] !== undefined &&
-      record['memberRole'] !== VISITOR
-        ? record['memberRole']
-        : MEMBER;
-
-    const nonMemberRole =
-      typeof record['nonMemberRole'] === 'string' &&
-      record['nonMemberRole'] !== OWNER &&
-      roles[record['nonMemberRole']] !== undefined &&
-      record['nonMemberRole'] !== memberRole
-        ? record['nonMemberRole']
-        : VISITOR;
-
-    const formerOwnerRole =
-      typeof record['formerOwnerRole'] === 'string' &&
-      record['formerOwnerRole'] !== OWNER &&
-      roles[record['formerOwnerRole']] !== undefined &&
-      record['formerOwnerRole'] !== nonMemberRole
-        ? record['formerOwnerRole']
-        : ADMIN;
-
-    return { roles, memberRole, nonMemberRole, formerOwnerRole };
+    return { roles };
   }
 
   // ----- storage
@@ -377,7 +347,7 @@ export class GroupStore implements Store {
     if (uid === group.owner) return [...ALL_PERMISSIONS];
 
     const settings = this.settings(gid);
-    const roleName = this.roleOf(gid, uid) ?? settings.nonMemberRole;
+    const roleName = this.roleOf(gid, uid) ?? VISITOR;
     return settings.roles[roleName]?.permissions ?? [];
   }
 
@@ -390,7 +360,7 @@ export class GroupStore implements Store {
     if (group === undefined) return 0;
     if (uid === group.owner) return 1000;
     const settings = this.settings(gid);
-    const roleName = this.roleOf(gid, uid) ?? settings.nonMemberRole;
+    const roleName = this.roleOf(gid, uid) ?? VISITOR;
     return settings.roles[roleName]?.rank ?? 0;
   }
 
@@ -400,7 +370,7 @@ export class GroupStore implements Store {
     const settings = this.settings(gid);
     const def = settings.roles[roleName];
     if (def === undefined) return false;
-    if (roleName === OWNER || roleName === settings.nonMemberRole) return false;
+    if (roleName === OWNER || roleName === VISITOR) return false;
     if (actor === group.owner) return true;
     if (!this.can(gid, actor, 'members.write')) return false;
     return def.rank < this.actorRank(gid, actor);
@@ -658,17 +628,6 @@ export class GroupStore implements Store {
     return Bytes.empty;
   }
 
-  private readSettingsField(
-    gid: string,
-    field: 'memberRole' | 'nonMemberRole' | 'formerOwnerRole',
-    options: ReadOptions,
-  ): StoreResult<Bytes> {
-    if (this.group(gid) === undefined) return StoreResult.error('not found');
-    return StoreResult.ok(
-      Bytes.slice(Bytes.from(this.settings(gid)[field]), options),
-    );
-  }
-
   private readMessageField(
     gid: string,
     mid: string,
@@ -768,87 +727,6 @@ export class GroupStore implements Store {
     });
   }
 
-  private writeMemberRoleSetting(
-    gid: string,
-    actor: string,
-    data: Bytes,
-  ): StoreResult<void> {
-    const group = this.group(gid);
-    if (group === undefined) return StoreResult.error('not found');
-    const next = Bytes.to(data);
-    const settings = this.settings(gid);
-    if (
-      next === OWNER ||
-      next === settings.nonMemberRole ||
-      settings.roles[next] === undefined
-    )
-      return StoreResult.error('invalid argument');
-
-    if (!this.canAssignRole(gid, actor, next))
-      return StoreResult.error('permission denied');
-
-    settings.memberRole = next;
-    return this.runTransaction(() => {
-      this.saveSettings(gid, settings);
-      return StoreResult.ok();
-    });
-  }
-
-  private writeNonMemberRole(
-    gid: string,
-    actor: string,
-    data: Bytes,
-  ): StoreResult<void> {
-    const group = this.group(gid);
-    if (group === undefined) return StoreResult.error('not found');
-    if (actor !== group.owner) return StoreResult.error('permission denied');
-
-    const next = Bytes.to(data);
-    const settings = this.settings(gid);
-    if (
-      next === OWNER ||
-      next === settings.memberRole ||
-      settings.roles[next] === undefined
-    )
-      return StoreResult.error('invalid argument');
-
-    const used = this.index
-      .prepare('SELECT 1 FROM members WHERE gid = ? AND role = ? LIMIT 1')
-      .get(gid, next);
-    if (used !== undefined) return StoreResult.error('already exists');
-
-    settings.nonMemberRole = next;
-    return this.runTransaction(() => {
-      this.saveSettings(gid, settings);
-      return StoreResult.ok();
-    });
-  }
-
-  private writeFormerOwnerRole(
-    gid: string,
-    actor: string,
-    data: Bytes,
-  ): StoreResult<void> {
-    const group = this.group(gid);
-    if (group === undefined) return StoreResult.error('not found');
-    if (actor !== group.owner) return StoreResult.error('permission denied');
-
-    const next = Bytes.to(data);
-    const settings = this.settings(gid);
-    if (
-      next === OWNER ||
-      next === settings.nonMemberRole ||
-      settings.roles[next] === undefined
-    )
-      return StoreResult.error('invalid argument');
-
-    settings.formerOwnerRole = next;
-    return this.runTransaction(() => {
-      this.saveSettings(gid, settings);
-      return StoreResult.ok();
-    });
-  }
-
   private renameRole(
     gid: string,
     actor: string,
@@ -872,10 +750,6 @@ export class GroupStore implements Store {
     return this.runTransaction(() => {
       delete settings.roles[name];
       settings.roles[nextName] = role;
-      if (settings.memberRole === name) settings.memberRole = nextName;
-      if (settings.nonMemberRole === name) settings.nonMemberRole = nextName;
-      if (settings.formerOwnerRole === name)
-        settings.formerOwnerRole = nextName;
       this.index
         .prepare('UPDATE members SET role = ? WHERE gid = ? AND role = ?')
         .run(nextName, gid, name);
@@ -901,13 +775,7 @@ export class GroupStore implements Store {
     const used = this.index
       .prepare('SELECT 1 FROM members WHERE gid = ? AND role = ? LIMIT 1')
       .get(gid, name);
-    if (
-      used !== undefined ||
-      settings.memberRole === name ||
-      settings.nonMemberRole === name ||
-      settings.formerOwnerRole === name
-    )
-      return StoreResult.error('directory not empty');
+    if (used !== undefined) return StoreResult.error('directory not empty');
 
     return this.runTransaction(() => {
       delete settings.roles[name];
@@ -1156,7 +1024,7 @@ export class GroupStore implements Store {
     if (settings.roles[nextRole] === undefined)
       return StoreResult.error('invalid argument');
 
-    if (nextRole === OWNER || nextRole === settings.nonMemberRole)
+    if (nextRole === OWNER || nextRole === VISITOR)
       return StoreResult.error('permission denied');
 
     if (!this.canWriteMemberRole(gid, actor, target, nextRole))
@@ -1183,14 +1051,9 @@ export class GroupStore implements Store {
       if (this.invite(gid, code) === undefined)
         return StoreResult.error('not found');
 
-      const currentSettings = this.settings(gid);
-      const roleName = currentSettings.memberRole;
-      if (currentSettings.roles[roleName] === undefined)
-        return StoreResult.error('invalid argument');
-
       this.index
         .prepare('INSERT INTO members (gid, uid, role) VALUES (?, ?, ?)')
-        .run(gid, actor, roleName);
+        .run(gid, actor, MEMBER);
       this.index
         .prepare('DELETE FROM invites WHERE gid = ? AND code = ?')
         .run(gid, code);
@@ -1235,13 +1098,12 @@ export class GroupStore implements Store {
         if (this.roleOf(gid, target) !== undefined)
           return StoreResult.error('already exists');
 
-        const settings = this.settings(gid);
-        if (!this.canAssignRole(gid, actor, settings.memberRole))
+        if (!this.canAssignRole(gid, actor, MEMBER))
           return StoreResult.error('permission denied');
 
         this.index
           .prepare('INSERT INTO members (gid, uid, role) VALUES (?, ?, ?)')
-          .run(gid, target, settings.memberRole);
+          .run(gid, target, MEMBER);
       }
       // 拒绝直接删除；通过后成员建立，申请也删除。
       this.index
@@ -1265,21 +1127,13 @@ export class GroupStore implements Store {
     if (this.roleOf(gid, target) === undefined)
       return StoreResult.error('not found');
 
-    const settings = this.settings(gid);
-    if (
-      settings.formerOwnerRole === OWNER ||
-      settings.formerOwnerRole === settings.nonMemberRole ||
-      settings.roles[settings.formerOwnerRole] === undefined
-    )
-      return StoreResult.error('invalid argument');
-
     return this.runTransaction(() => {
       this.index
         .prepare('UPDATE members SET role = ? WHERE gid = ? AND uid = ?')
         .run(OWNER, gid, target);
       this.index
         .prepare('UPDATE members SET role = ? WHERE gid = ? AND uid = ?')
-        .run(settings.formerOwnerRole, gid, actor);
+        .run(ADMIN, gid, actor);
       this.index
         .prepare('UPDATE groups SET owner = ? WHERE gid = ?')
         .run(target, gid);
@@ -1382,25 +1236,6 @@ export class GroupStore implements Store {
         return this.newHandle('f', storePath, options, cred);
       },
     );
-    for (const field of [
-      'memberRole',
-      'nonMemberRole',
-      'formerOwnerRole',
-    ] as const)
-      router.addRoute(
-        'open',
-        `<gid>/settings/${field}`,
-        (cred, storePath, options, gid) =>
-          this.openGroupField(
-            cred,
-            storePath,
-            options,
-            gid,
-            'group.readSettings',
-            'roles.manage',
-          ),
-      );
-
     router.addRoute(
       'open',
       '<gid>/settings/roles',
@@ -1745,18 +1580,6 @@ export class GroupStore implements Store {
         );
       },
     );
-    for (const field of [
-      'memberRole',
-      'nonMemberRole',
-      'formerOwnerRole',
-    ] as const)
-      router.addRoute(
-        'read',
-        `<gid>/settings/${field}`,
-        async (_fd, options, gid) =>
-          this.readSettingsField(gid, field, options),
-      );
-
     router.addRoute('read', '<gid>/settings/roles', async () =>
       StoreResult.error('is a directory'),
     );
@@ -1920,30 +1743,6 @@ export class GroupStore implements Store {
       'write',
       '<gid>/settings/visibility',
       async (_fd, data, _options, gid) => this.writeVisibility(gid, data),
-    );
-    router.addRoute(
-      'write',
-      '<gid>/settings/memberRole',
-      async (fd, data, _options, gid) =>
-        this.withHandle(fd, (handle) =>
-          this.writeMemberRoleSetting(gid, handle.credential.uid, data),
-        ),
-    );
-    router.addRoute(
-      'write',
-      '<gid>/settings/nonMemberRole',
-      async (fd, data, _options, gid) =>
-        this.withHandle(fd, (handle) =>
-          this.writeNonMemberRole(gid, handle.credential.uid, data),
-        ),
-    );
-    router.addRoute(
-      'write',
-      '<gid>/settings/formerOwnerRole',
-      async (fd, data, _options, gid) =>
-        this.withHandle(fd, (handle) =>
-          this.writeFormerOwnerRole(gid, handle.credential.uid, data),
-        ),
     );
     router.addRoute('write', '<gid>/settings/roles', async () =>
       StoreResult.error('is a directory'),
@@ -2130,18 +1929,7 @@ export class GroupStore implements Store {
       if (!this.can(gid, handle.credential.uid, 'group.readSettings'))
         return StoreResult.error('permission denied');
 
-      return StoreResult.ok(
-        readdirPage(
-          [
-            'visibility',
-            'memberRole',
-            'nonMemberRole',
-            'formerOwnerRole',
-            'roles',
-          ],
-          options,
-        ),
-      );
+      return StoreResult.ok(readdirPage(['visibility', 'roles'], options));
     });
     router.addRoute(
       'readdir',
@@ -2382,25 +2170,6 @@ export class GroupStore implements Store {
         return this.statText(group.visibility);
       },
     );
-    for (const field of [
-      'memberRole',
-      'nonMemberRole',
-      'formerOwnerRole',
-    ] as const)
-      router.addRoute(
-        'getattr',
-        `<gid>/settings/${field}`,
-        async (cred, _path, gid) => {
-          if (this.group(gid) === undefined)
-            return StoreResult.error('not found');
-
-          if (!this.can(gid, cred.uid, 'group.readSettings'))
-            return StoreResult.error('permission denied');
-
-          return this.statText(this.settings(gid)[field]);
-        },
-      );
-
     router.addRoute(
       'getattr',
       '<gid>/settings/roles',

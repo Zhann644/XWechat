@@ -55,9 +55,6 @@ Role = {
 GroupSettings = {
   visibility: "private" | "public"   # 只决定是否出现在 discover
   roles: Map<RoleName, Role>         # 包含 owner 行
-  memberRole: RoleName               # 申请通过/默认成员角色，默认 "member"
-  nonMemberRole: RoleName            # 所有未加入成员使用的角色，默认 "visitor"
-  formerOwnerRole: RoleName          # 转让后旧 owner 的角色，默认 "admin"
 }
 
 Member = {
@@ -105,10 +102,7 @@ PRESETS = {
 
 DEFAULT_SETTINGS = {
   visibility: "private",
-  roles: PRESETS,
-  memberRole: "member",
-  nonMemberRole: "visitor",
-  formerOwnerRole: "admin"
+  roles: PRESETS
 }
 ```
 
@@ -169,7 +163,7 @@ fn renameRole(actor, draft, name, nextName):
     require draft.roles[name].permissions ⊆ permissionsOf(actor)
 
   move role definition to nextName
-  update member.role and memberRole/nonMemberRole/formerOwnerRole references
+  update member.role
 
 fn deleteRole(actor, draft, name):
   require can(actor, "roles.manage")
@@ -177,9 +171,6 @@ fn deleteRole(actor, draft, name):
   require name in ("admin", "member", "visitor") == false
   require draft.roles[name] exists
   require no member uses name
-  require memberRole != name
-  require nonMemberRole != name
-  require formerOwnerRole != name
 
   if actor.uid != group.owner:
     require draft.roles[name].rank < actorRank(actor)
@@ -203,7 +194,7 @@ fn isMember(uid):
 fn actorRole(actor):
   role = memberRoleOf(actor.uid)
   if role != none: return role
-  return settings.nonMemberRole
+  return "visitor"
 
 fn actorRank(actor):
   role = actorRole(actor)
@@ -222,15 +213,15 @@ fn can(actor, permission):
   return permission in permissionsOf(actor)
 ```
 
-注意：非成员也通过 `nonMemberRole` 获得 `group.read`、`members.read`、`invites.manage` 等权限。
+注意：非成员固定通过 `visitor` 获得 `group.read`、`members.read`、`invites.manage` 等权限。
 
 ## 5. 成员
 
 ```text
 fn canAssignRole(actor, roleName):
-  # 改已有成员角色 / 设置 memberRole；邀请和申请默认 memberRole 不走这里
+  # 改已有成员角色；邀请和申请固定使用 member，不走这里
   if roleName == "owner": return false
-  if roleName == settings.nonMemberRole: return false
+  if roleName == "visitor": return false
   def = settings.roles[roleName]
   if def == none: return false
   if actor.uid == group.owner: return true
@@ -254,7 +245,7 @@ fn policy.authorizeMemberWrite(actor, targetUid, payload) -> Plan | error:
   require role != none
   require role exists
   require role != "owner"
-  require role != settings.nonMemberRole
+  require role != "visitor"
   require can(actor, "members.write")
   require canAssignRole(actor, role)
 
@@ -326,7 +317,7 @@ fn Store.readInvites(fd):
 ```
 
 - 邀请不带 role；
-- 兑换时统一使用 `settings.memberRole`；
+- 兑换时统一使用 `member`；
 - 需要别的角色时，加入后再用 `members.write` 改。
 
 ### 兑换
@@ -340,7 +331,7 @@ fn policy.authorizeInviteRedeem(actor, code) -> Plan | error:
 
 fn domain.applyInviteRedeem(gid, actorUid, plan):
   # 单次使用：加成员和删邀请必须在同一事务
-  addMember(gid, actorUid, settings.memberRole)
+  addMember(gid, actorUid, "member")
   deleteInvite(gid, plan.code)
   return ok()
 ```
@@ -350,7 +341,7 @@ fn domain.applyInviteRedeem(gid, actorUid, plan):
 - `unlink /invites/<code>` 是撤销，要求 `invites.manage`。
 - `read /invites/<code>` 是查看详情，要求 `invites.manage`。
 - 兑换不需要 `invites.manage`，只需要持有 code；code 本身就是凭证。
-- 非成员可以创建邀请的前提是 `nonMemberRole` 有 `invites.manage`。
+- 非成员可以创建邀请的前提是 `visitor` 有 `invites.manage`。
 
 ## 7. 申请
 
@@ -366,7 +357,7 @@ fn policy.authorizeApplicationWrite(actor, targetUid, payload) -> Plan | error:
   require payload.status in {"approved", "rejected"}
   if payload.status == "approved":
     require memberRoleOf(targetUid) == none
-    require canAssignRole(actor, settings.memberRole)
+    require canAssignRole(actor, "member")
   return { action: "review", status: payload.status }
 
 fn domain.applyApplicationWrite(gid, targetUid, plan):
@@ -375,7 +366,7 @@ fn domain.applyApplicationWrite(gid, targetUid, plan):
     return ok()
   upsertApplication(gid, targetUid, plan.status)
   if plan.status == "approved":
-    addMember(gid, targetUid, settings.memberRole)
+    addMember(gid, targetUid, "member")
   return ok()
 ```
 
@@ -429,7 +420,7 @@ fn policy.authorizeSettingsWrite(actor, payload) -> SettingsPlan | error:
     require can(actor, "group.editSettings")
     plan.visibility = payload.visibility
 
-  if payload.roles or payload.memberRole or payload.nonMemberRole or payload.formerOwnerRole:
+  if payload.roles:
     require can(actor, "roles.manage")
     validateRoleTable(actor, plan, payload)
 
@@ -454,24 +445,6 @@ fn validateRoleTable(actor, plan, payload):
     else:
       addRole(actor, plan, name, next.rank, next.permissions)
 
-  if payload.memberRole changed:
-    require payload.memberRole != "owner"
-    require plan.roles[payload.memberRole] exists
-    require payload.memberRole != plan.nonMemberRole
-    require canAssignRole(actor, payload.memberRole)
-
-  if payload.nonMemberRole changed:
-    require payload.nonMemberRole != "owner"
-    require plan.roles[payload.nonMemberRole] exists
-    require payload.nonMemberRole != plan.memberRole
-    require no member currently has payload.nonMemberRole
-    require actor.uid == group.owner
-
-  if payload.formerOwnerRole changed:
-    require payload.formerOwnerRole != "owner"
-    require plan.roles[payload.formerOwnerRole] exists
-    require payload.formerOwnerRole != plan.nonMemberRole
-    require actor.uid == group.owner
 ```
 
 ### 可发现性
@@ -502,10 +475,7 @@ fn policy.authorizeTransferOwner(actor, targetUid) -> Plan | error:
   require can(actor, "owner.transfer")
   require targetUid != actor.uid
   require memberRoleOf(targetUid) != none
-  require settings.formerOwnerRole exists
-  require settings.formerOwnerRole != "owner"
-  require settings.formerOwnerRole != settings.nonMemberRole
-  return { target: targetUid, formerRole: settings.formerOwnerRole }
+  return { target: targetUid, formerRole: "admin" }
 
 fn domain.applyTransferOwner(gid, actorUid, plan):
   setMemberRole(gid, plan.target, "owner")
@@ -522,9 +492,6 @@ fn domain.applyTransferOwner(gid, actorUid, plan):
 fn ensureSettings(settings):
   if settings.roles == none:
     settings.roles = PRESETS
-    settings.memberRole = "member"
-    settings.nonMemberRole = "visitor"
-    settings.formerOwnerRole = "admin"
 
   settings.roles["owner"] = {
     rank: 1000,
@@ -536,14 +503,14 @@ fn ensureSettings(settings):
 
   for member in members:
     if member.role not in settings.roles:
-      member.role = settings.memberRole
+      member.role = "member"
 ```
 
 ## 12. 关键约束
 
 - `owner` 行不可改、不可删、不可分配；
 - owner 不能被移除，不能直接 leave；
-- owner 转让后旧 owner 落到 `formerOwnerRole`；
+- owner 转让后旧 owner 固定落到 `admin`；
 - `members` 不能直接创建：
   - 邀请兑换 `write /invites/<code>`；
   - 申请通过 domain 创建成员；
@@ -551,9 +518,9 @@ fn ensureSettings(settings):
 - `members.write` 只改已有成员角色；
 - `members.manage` 只移除已有成员；
 - 没有直接加人接口；
-- 非成员统一使用 `nonMemberRole`；
+- 非成员统一使用固定 `visitor` 角色；
 - visibility 只有 `private` / `public`，只控制 discover；
-- `admin` / `member` / `visitor` 名字保留，可改权限/rank，不能删；
+- `owner` / `admin` / `member` / `visitor` 是系统角色，可改权限/rank，不能 rename/delete；
 - 角色 rank 唯一；非 owner 不能授予自己没有的权限；
-- 邀请 role 和成员 role 不能是 owner / nonMemberRole；
+- 邀请 role 和成员 role 不能是 owner / visitor；
 - `sender` 和成员记录都用 uid，不依赖成员行 id。

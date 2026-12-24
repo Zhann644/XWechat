@@ -104,7 +104,7 @@ fd 动作本身不带 Credential，所以 `read/write/readdir/close` 每个节�
 - 目录 `read`、目录 `write`、文件 `readdir`；
 - `messages` 目录对没有 `messages.read` 的非成员拒绝；
 - `members` 目录对没有 `members.read` 的非成员拒绝；
-- 非成员统一使用 `nonMemberRole`；
+- 非成员统一使用固定 `visitor` 角色；
 - owner/admin/member/outsider/guest/anon 的行为；
 - 邀请码单次、申请审批、群主转让、退出群、解散群；
 - `mkdir` 始终拒绝；`rename` 仅支持自定义角色改名，其余路径拒绝；

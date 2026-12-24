@@ -84,21 +84,6 @@ export function groupNodes(fixture: GroupFixture): MatrixNode[] {
         kind: 'file',
       },
       {
-        id: `${visibility}/settingsMemberRole`,
-        path: `/${gid}/settings/memberRole`,
-        kind: 'file',
-      },
-      {
-        id: `${visibility}/settingsNonMemberRole`,
-        path: `/${gid}/settings/nonMemberRole`,
-        kind: 'file',
-      },
-      {
-        id: `${visibility}/settingsFormerOwnerRole`,
-        path: `/${gid}/settings/formerOwnerRole`,
-        kind: 'file',
-      },
-      {
         id: `${visibility}/settingsRoles`,
         path: `/${gid}/settings/roles`,
         kind: 'dir',

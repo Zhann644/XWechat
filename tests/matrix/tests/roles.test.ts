@@ -74,7 +74,7 @@ async function readDir(
   return read.ok ? read.value : [];
 }
 
-test('角色可以 rename，并同步成员与默认角色引用', async () => {
+test('角色可以 rename，并同步成员引用', async () => {
   const fixture = await createGroupFixture();
   try {
     const { store, actors } = fixture;
@@ -86,18 +86,6 @@ test('角色可以 rename，并同步成员与默认角色引用', async () => {
       store,
       actors.owner,
       `${base}/custom/permissions/invites.manage`,
-    );
-    await writeText(
-      store,
-      actors.owner,
-      `/${gid}/settings/memberRole`,
-      'custom',
-    );
-    await writeText(
-      store,
-      actors.owner,
-      `/${gid}/settings/formerOwnerRole`,
-      'custom',
     );
     await writeText(store, actors.owner, `/${gid}/members/u-member`, 'custom');
     assert.equal(
@@ -131,14 +119,6 @@ test('角色可以 rename，并同步成员与默认角色引用', async () => {
       await readText(store, actors.owner, `/${gid}/members/u-member`),
       'renamed',
     );
-    assert.equal(
-      await readText(store, actors.owner, `/${gid}/settings/memberRole`),
-      'renamed',
-    );
-    assert.equal(
-      await readText(store, actors.owner, `/${gid}/settings/formerOwnerRole`),
-      'renamed',
-    );
     const old = await store.open(
       actors.owner,
       path(`${base}/custom/rank`),
@@ -150,7 +130,7 @@ test('角色可以 rename，并同步成员与默认角色引用', async () => {
   }
 });
 
-test('自定义角色可删除，使用中或被设置引用的角色不可删除', async () => {
+test('自定义角色可删除，使用中的角色不可删除', async () => {
   const fixture = await createGroupFixture();
   try {
     const { store, actors } = fixture;
@@ -173,19 +153,13 @@ test('自定义角色可删除，使用中或被设置引用的角色不可删�
     assert.equal(used.ok, false);
     if (!used.ok) assert.equal(used.error, 'directory not empty');
 
-    await writeText(store, actors.owner, `${base}/referenced/rank`, '40');
-    await writeText(
-      store,
+    const legacy = await store.open(
       actors.owner,
-      `/${gid}/settings/formerOwnerRole`,
-      'referenced',
+      path(`/${gid}/settings/memberRole`),
+      StoreOptions.read,
     );
-    const referenced = await store.rmdir(
-      actors.owner,
-      path(`${base}/referenced`),
-    );
-    assert.equal(referenced.ok, false);
-    if (!referenced.ok) assert.equal(referenced.error, 'directory not empty');
+    assert.equal(legacy.ok, false);
+    if (!legacy.ok) assert.equal(legacy.error, 'not found');
   } finally {
     fixture.dispose();
   }
@@ -224,6 +198,31 @@ test('owner/预设角色不可 rename/delete，非 roles.manage 不可操作', a
     const adminDelete = await store.rmdir(actors.admin, path(`${base}/custom`));
     assert.equal(adminDelete.ok, false);
     if (!adminDelete.ok) assert.equal(adminDelete.error, 'permission denied');
+  } finally {
+    fixture.dispose();
+  }
+});
+
+test('群主转让后原群主固定变为 admin', async () => {
+  const fixture = await createGroupFixture();
+  try {
+    const { store, actors } = fixture;
+    const gid = fixture.groups.private.gid;
+
+    await writeText(store, actors.owner, `/${gid}/owner`, actors.admin.uid);
+
+    assert.equal(
+      await readText(store, actors.owner, `/${gid}/owner`),
+      actors.admin.uid,
+    );
+    assert.equal(
+      await readText(store, actors.owner, `/${gid}/members/u-owner`),
+      'admin',
+    );
+    assert.deepEqual(await readDir(store, actors.owner, `/${gid}/settings`), [
+      'visibility',
+      'roles',
+    ]);
   } finally {
     fixture.dispose();
   }

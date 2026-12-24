@@ -12,7 +12,7 @@
 | `/group/discover`     | d    | open read；readdir 返回 visibility=public 的 gid | write 拒绝；rmdir/rename 拒绝 |
 | `/group/gidof/<gxid>` | f    | open read；read 返回 gid 文本                    | write 拒绝                    |
 
-非成员读字段时使用 `settings.nonMemberRole` 的权限。visibility 只控制 discover，不控制 `/group/gidof`。
+非成员读字段时固定使用 `visitor` 角色的权限。visibility 只控制 discover，不控制 `/group/gidof`。
 
 ## 2. 群节点
 
@@ -29,9 +29,6 @@
 | 路径                                                          | 类型 | 读              | 写 / 其他                         |
 | ------------------------------------------------------------- | ---- | --------------- | --------------------------------- |
 | `/group/<gid>/settings/visibility`                            | f    | 文本            | `group.editSettings`              |
-| `/group/<gid>/settings/memberRole`                            | f    | role 名         | `roles.manage` / 分配权限         |
-| `/group/<gid>/settings/nonMemberRole`                         | f    | role 名         | owner                             |
-| `/group/<gid>/settings/formerOwnerRole`                       | f    | role 名         | owner                             |
 | `/group/<gid>/settings/roles`                                 | d    | readdir role 名 | 拒绝                              |
 | `/group/<gid>/settings/roles/<name>`                          | d    | readdir 字段    | rename 改名；rmdir 删除自定义角色 |
 | `/group/<gid>/settings/roles/<name>/rank`                     | f    | 数字文本        | `roles.manage`；写 rank 建角色    |
@@ -40,8 +37,9 @@
 
 - `owner` 行锁定：rank/permissions 写一律拒绝；
 - `owner` / `admin` / `member` / `visitor` 不能 rename/delete；自定义角色可以 rename/rmdir；
-- 被成员或 `memberRole` / `nonMemberRole` / `formerOwnerRole` 引用的角色不能删除；
-- rename 会同步成员记录和上述三个角色设置字段。
+- 被任何成员使用的角色不能删除；
+- 新成员固定使用 `member` 角色，未加入者固定使用 `visitor` 角色，原群主转让后固定变为 `admin` 角色。
+- `owner` / `admin` / `member` / `visitor` 四个系统角色都不可 rename/delete。
 
 ## 4. members
 
@@ -53,7 +51,7 @@
 - 目标不存在时 write = `not found`；members 不能直接新建；
 - 成员只能由邀请兑换或申请审批通过产生；
 - 目标为 owner 时 write/unlink 一律拒绝；
-- role 不能写成 `owner` 或 `nonMemberRole`。
+- role 不能写成 `owner` 或 `visitor`。
 
 ## 5. messages
 
@@ -78,10 +76,10 @@
 | `/group/<gid>/invites/<code>/createdBy` | f    | uid 文本                                  | 拒绝                                                                |
 | `/group/<gid>/invites/<code>/expiresAt` | f    | 毫秒时间戳文本                            | 拒绝                                                                |
 
-- 邀请不带 role；兑换统一使用 `settings.memberRole`；
+- 邀请不带 role；兑换统一使用 `member` 角色；
 - 每个 invite 只能使用一次，兑换和删除在同一事务；
 - 创建后 24 小时过期；过期后 read/readdir 不返回；
-- 非成员创建邀请需要其 `nonMemberRole` 有 `invites.manage`；
+- 非成员创建邀请需要 `visitor` 角色有 `invites.manage`；
 - 邀请兑换只需要持有 code，不要求 `invites.manage`。
 
 ## 7. applications
@@ -91,7 +89,7 @@
 | `/group/<gid>/applications`       | d    | `applications.read`；readdir 返回 uid        | write 拒绝                                                                      |
 | `/group/<gid>/applications/<uid>` | f    | 本人读自己的；其他人需要 `applications.read` | 本人写 `pending`；`applications.manage` 写 `approved` / `rejected`；unlink 撤回 |
 
-- 申请通过时按 `settings.memberRole` 创建成员，然后删除申请；
+- 申请通过时按 `member` 角色创建成员，然后删除申请；
 - `rejected` 直接删除申请，不保留 rejected 状态；
 - 申请通过是 members 的第二条创建路径。
 

@@ -1,6 +1,6 @@
 # Group 模型
 
-> 状态：已实现资源文件 + 可变角色表；成员只能邀请兑换/申请通过；未加入者使用 nonMemberRole。
+> 状态：已实现资源文件 + 可变角色表；成员只能邀请兑换/申请通过；未加入者固定使用 visitor。
 > 依据：本轮讨论的选择。
 
 ## 1. 已确认的方向
@@ -10,7 +10,7 @@
 | 范围     | 群 + 消息                                                     |
 | 加群方式 | 只能邀请或申请审批；**不能直接加人、没有公开加入**            |
 | 角色     | 可变角色表；owner 锁定，admin/member/visitor 预设，可新增角色 |
-| 未加入者 | 统一使用 `nonMemberRole`（默认 visitor）                      |
+| 未加入者 | 统一使用固定角色 `visitor`                                    |
 | 可见性   | 只有 private/public，仅表示是否出现在 discover                |
 | 数据库   | **不和账户共库**，群单独组织                                  |
 | 多群     | 物理上按群拆分，索引单独存                                    |
@@ -40,15 +40,12 @@ type Message = {
 type GroupSettings = {
   visibility: 'private' | 'public';
   roles: Record<RoleName, Role>;
-  memberRole: RoleName; // 申请通过后的默认成员角色
-  nonMemberRole: RoleName; // 所有未加入者使用的角色
-  formerOwnerRole: RoleName; // 转让后旧 owner 的角色
 };
 ```
 
 - 群主也在 members 里，role 为 `owner`；
 - `members/<uid>` 自身存 `role`：读它返回角色，改它需要 `members.write`；
-- `nonMemberRole` 是未加入者的统一角色，默认 `visitor`；
+- 未加入者固定使用 `visitor` 角色；
 - `visibility` 只有 `private` / `public`，只控制 discover，不再控制字段读权限；
 - 一个群只有 `owner` / `admin` / `member` 等成员角色，`visitor` 不是成员角色；
 - `gid` 是唯一标识符，所有操作/路径都用它；
@@ -163,9 +160,6 @@ CREATE TABLE messages (
 type GroupSettings = {
   visibility: 'private' | 'public';
   roles: Record<RoleName, Role>;
-  memberRole: RoleName;
-  nonMemberRole: RoleName;
-  formerOwnerRole: RoleName;
 };
 
 type Role = {
@@ -179,9 +173,6 @@ type Role = {
 ```text
 visibility = private
 roles = 预设 owner/admin/member/visitor
-memberRole = member
-nonMemberRole = visitor
-formerOwnerRole = admin
 ```
 
 - 没有 join 开关；能否创建邀请看 `invites.manage`，能否申请看 `applications.apply`；
@@ -197,7 +188,7 @@ formerOwnerRole = admin
 
 - visibility 只表示可发现性，不直接控制字段读权限；
 - 读群名、成员、消息由 `group.read` / `members.read` / `messages.read` 决定；
-- 非成员也使用 `nonMemberRole` 的权限，所以 private 群如果知道 gid，仍可能被 `group.read` 读到；
+- 非成员也使用固定 `visitor` 角色的权限，所以 private 群如果知道 gid，仍可能被 `group.read` 读到；
 - 没有 `meta`。
 
 ### 4.3 角色
@@ -206,8 +197,8 @@ formerOwnerRole = admin
 
 - `owner` 整行锁定：权限固定、rank 固定 1000、不能删除、不能分配给其他成员；
 - `admin` / `member` / `visitor` 是预设角色名，权限和 rank 可以修改，但不能 rename 或删除；
-- `visitor` 是所有未加入者使用的 `nonMemberRole`，不是成员角色，不能分配给成员；
-- 可以新增自定义角色；自定义角色可以 rename（同步成员和默认角色引用）和删除（必须未被成员或默认角色设置引用）；
+- `visitor` 是所有未加入者固定使用的角色，不是成员角色，不能分配给成员；
+- 可以新增自定义角色；自定义角色可以 rename（同步成员记录）和删除（必须未被成员使用）；
 - 所有权限判断都从 `settings.roles` 读，不再写 `if role === 'admin'`；
 - 详细权限、rank、角色表写入规则见 [group-permissions.pseudo.md](group-permissions.pseudo.md)。
 
@@ -235,7 +226,7 @@ formerOwnerRole = admin
 - 默认 `admin` 和 owner 都没有“直接加人”的权限；加人只能靠邀请兑换或申请通过；
 - 群主转让：`write /group/<gid>/owner { uid }`；
 - 目标必须是成员；
-- 旧群主默认降为 `formerOwnerRole`（预设 `admin`）；
+- 旧群主固定降为 `admin`；
 - 一个群只有一个 `owner`；
 - owner 不能被移除，包括 owner 自己 `unlink /members/<owner>`；owner 也不能直接退出。
 
@@ -287,7 +278,7 @@ formerOwnerRole = admin
   - 这样 owner/admin 也不能在别人不知情时直接把人拉进群；
 - `members/<uid>` 的写权限：
   - `members.write` 且目标 rank 低于自己，可以改已有成员的角色；
-  - 不能把角色改成 owner 或 `nonMemberRole`；
+  - 不能把角色改成 owner 或 visitor；
 - `members/<uid>` 的 unlink：
   - `members.manage` 且目标 rank 低于自己可以移除；
   - 本人 `members.leave` 可以退出；
@@ -295,13 +286,13 @@ formerOwnerRole = admin
 - `invites`：
   - `write /invites {}` 需要 `invites.manage`，write 无返回值；
   - 服务端生成 code，随后对同一个 fd `read` 得到 code 文本；
-  - 邀请不带 role；兑换时统一使用 `settings.memberRole`，加入后再用 `members.write` 改角色；
+  - 邀请不带 role；兑换时统一使用 `member`，加入后再用 `members.write` 改角色；
   - `write /invites/<code> {}` 是非成员兑换邀请，持有 code 即可，write 无返回值；
   - 每个 invite 只能使用一次，兑换和删除同一事务；创建后 24 小时过期；
 - `applications/<uid>`：
   - 非成员本人写 `pending` 需要 `applications.apply`；
   - `applications.manage` 写 `approved` / `rejected`；
-  - `approved` 时按 `memberRole` 创建成员，然后删除申请；
+  - `approved` 时按 `member` 创建成员，然后删除申请；
   - `rejected` 直接删除申请；
   - 本人可以读自己的状态，也可以 unlink 撤回；
 - 群 gid 不可改，`rename` 始终拒绝；
@@ -335,8 +326,8 @@ write /group/<gid>/invites/<code> {}          # 持有 code 即可兑换；无�
 ```
 
 - 创建邀请需要 `invites.manage`；owner/admin 预设拥有；
-- 未加入者如果 `nonMemberRole` 有 `invites.manage`，也可以自己创建邀请；
-- 邀请不带 role；兑换时统一按 `settings.memberRole` 加入，之后再用 `members.write` 改角色；
+- 未加入者如果 `visitor` 有 `invites.manage`，也可以自己创建邀请；
+- 邀请不带 role；兑换时统一按 `member` 加入，之后再用 `members.write` 改角色；
 - 兑换不需要 `invites.manage`，持有 code 即可；
 - **每个 invite 只能使用一次**；
 - 撤销：`unlink /group/<gid>/invites/<code>`，需要 `invites.manage`。
@@ -350,7 +341,7 @@ write /group/<gid>/applications/<uid> { status: "approved" | "rejected" }
 
 - 申请人写自己的 `applications/<self>`，状态 `pending`；
 - 申请人可以读自己的状态；
-- 有 `applications.manage` 的角色审批；`approved` 时按 `settings.memberRole` 创建成员；
+- 有 `applications.manage` 的角色审批；`approved` 时按 `member` 创建成员；
 - 申请通过是创建成员的唯一另一条路径（另一条是邀请兑换）。
 
 ## 7. 消息
@@ -377,7 +368,7 @@ write /group/<gid>/applications/<uid> { status: "approved" | "rejected" }
 
 ## 9. 实现选择
 
-1. 群主转让后旧群主降为 `settings.formerOwnerRole`（预设 `admin`）。
+1. 群主转让后旧群主固定降为 `admin`。
 2. 邀请码单次使用，兑换后立即删除。
 3. `public` 只表示出现在 discover；`private` 不出现；没有 `meta`；字段访问由角色权限决定。
 4. 消息分页用 `readdir(fd, ReadDirOptions)`，按 mid 排序后 offset/limit。
@@ -386,5 +377,5 @@ write /group/<gid>/applications/<uid> { status: "approved" | "rejected" }
 7. 不再使用 `/apply`、`/join`、`/leave`：申请 = `applications/<self>` 写，兑换邀请 = `invites/<code>` 写，退出 = `members/<self>` unlink。
 8. mid 和邀请码都由服务端生成，因此保留 `write /messages` 和 `write /invites` 两个动作端点；其余群内操作全部走资源文件。
 9. 角色表是 `settings.roles`；owner 行锁定，admin/member/visitor 是预设但可改，可以新增角色；权限判断全部查表。
-10. `nonMemberRole` 是所有未加入者的角色；未加入者也能拥有 `invites.manage`、`applications.apply` 等权限。
+10. `visitor` 是所有未加入者的固定角色；未加入者也能拥有 `invites.manage`、`applications.apply` 等权限。
 11. `members` 不能直接创建；成员只能由邀请兑换或申请通过产生，owner/admin 也不能直接拉人。
