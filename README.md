@@ -77,6 +77,60 @@ return 'mounted';
 
 控制台只有 `run <file>`、`help`、`exit`，没有 list/mount/unmount/status。
 
+## stores 热重载
+
+kernel 支持常驻的 `onMount` / `onUnmount` 调试脚本。提供两者后，kernel 会监听
+`dist/stores.js` 的变化，并依次执行：
+
+```text
+重新加载 stores 模块
+→ 旧 stores 执行 onUnmount（自行 unmount + dispose）
+→ 切换 stores 模块
+→ 新 stores 执行 onMount（重新创建并 mount）
+```
+
+启动方式：
+
+```sh
+node --experimental-vm-modules --no-warnings=ExperimentalWarning dist/kernel.js \
+  --on-mount ./onmount.js \
+  --on-unmount ./onunmount.js
+```
+
+也可以用环境变量 `XWECHAT_ON_MOUNT` / `XWECHAT_ON_UNMOUNT`。两者没有同时提供时，
+不会启用热重载监听。
+
+示例 `onmount.js`：
+
+```js
+const account = new stores.AccountStore(kernel);
+stores.root.mount(Path.from('/account'), account);
+
+const group = new stores.GroupStore(kernel);
+stores.root.mount(Path.from('/group'), group);
+
+return 'mounted';
+```
+
+示例 `onunmount.js`：
+
+```js
+for (const value of ['/account', '/group']) {
+  const prefix = Path.from(value);
+  const store = prefix === undefined ? undefined : stores.root.get(prefix);
+  if (prefix === undefined || store === undefined) continue;
+
+  stores.root.unmount(prefix);
+  if (typeof store.dispose === 'function') store.dispose();
+}
+
+return 'unmounted';
+```
+
+旧 store 必须由 `onUnmount` 主动 unmount 和 dispose；kernel 不会替它关闭。
+unmount 会使该 prefix 下的旧 fd 失效，已建立的 WebSocket 和认证 token 可以继续使用，
+但客户端持有的旧 fd 和旧 watch fd 需要重新 open/watch。
+
 ## 多 kernel 与 socket
 
 每个 kernel 的 data/control socket 必须唯一。默认：
@@ -308,6 +362,8 @@ probe 报告只写 `tests/matrix/.generated/`，不进 git。
 | ------------------------ | -------------------------------------------------------- |
 | `XWECHAT_SOCKET`         | kernel unix socket 路径，默认 `/tmp/xwechat-kernel.sock` |
 | `XWECHAT_CONTROL_SOCKET` | kernel control socket，默认 `/tmp/xwechat-control.sock`  |
+| `XWECHAT_ON_MOUNT`       | 可选，常驻 onMount 调试脚本路径                          |
+| `XWECHAT_ON_UNMOUNT`     | 可选，常驻 onUnmount 调试脚本路径                        |
 | `XWECHAT_DATA_DIR`       | 数据根目录，默认 `./data`                                |
 | `XWECHAT_DB`             | AccountStore 的 SQLite 路径，默认 `<data>/accounts.db`   |
 | `XWECHAT_GROUPS_DIR`     | GroupStore 的根目录，默认 `<data>/groups`                |

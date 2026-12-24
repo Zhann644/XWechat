@@ -12,10 +12,6 @@ export type ModuleError =
 
 export class ModuleGraph {
   private readonly externals: Map<string, ModuleExports>;
-  private readonly loaded = new Map<
-    string,
-    Promise<ModuleExports | ModuleError>
-  >();
 
   constructor(externals: Map<string, ModuleExports>) {
     this.externals = externals;
@@ -36,11 +32,7 @@ export class ModuleGraph {
 
     if (found === undefined) return Promise.resolve('module not found');
 
-    const cached = this.loaded.get(found);
-    if (cached !== undefined) return cached;
-
     const run = this.evaluate(found);
-    this.loaded.set(found, run);
     return run;
   }
 
